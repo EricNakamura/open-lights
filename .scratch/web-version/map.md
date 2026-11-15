@@ -1,0 +1,37 @@
+# Versão web do fork LEGACY (Open Lights)
+
+## Destination
+
+Arquitetura fechada + spec de implementação do Open Lights — a versão web do fork LEGACY, com engine Rust validado por um oráculo de conformidade C++, app local (shell Tauri-like + React) na LAN do rig e paridade estreita-e-fiel faseada — pronta para virar um esforço de construção separado.
+
+## Notes
+
+- **Domínio**: ler `GLOSSARY.md` e `docs/adr/` antes de trabalhar. ADR-0001 (entrega local na rede do rig), ADR-0002 (engine Rust + oráculo), ADR-0003 (shell Tauri + React).
+- **Fonte de verdade**: o fork em `/Users/ericbafa/www/qlcplus-LEGACY` — alvo de paridade e oráculo de comportamento. Upstream e QLC+ 5 não contam.
+- **Skills**: `research` (fatos), `grilling` + `domain-modeling` (decisões), `prototype` (UI e spikes). Assets de pesquisa em `.scratch/web-version/research/`.
+- **Fixado**: estreito-e-fiel; harness de conformidade é gate por feature; o fork C++ segue em produção; ferramenta aberta (Apache 2.0); piso ~2015, 4–8 GB, Windows 10, + macOS; v1 Windows+macOS; UI React+Vite; entradas v1 mouse/teclado; Art-Net (≤2 universos); `.qxw`/`.qxf` round-trip; 1 operador por máquina; sem servidor central nem sync entre locais.
+- **Aceite-chave**: DMX idêntico tick a tick onde o harness compara; 50 Hz sustentados no piso de hardware.
+
+## Decisions so far
+
+<!-- índice: uma linha por ticket resolvido, com gist + link -->
+
+## Not yet specified
+
+<!-- névoa em direção ao destino; graduará em tickets -->
+
+- Desenho da UI React da Virtual Console (protótipo, biblioteca de widgets, tema) — depois da fatia v1.
+- Modelo de tempo 50 Hz no piso de hardware (jitter em Windows/macOS velhos) — graduará do desenho do engine.
+- Reuso do hub Rust do `easy-artnet-interface` na descoberta/autoconfig Art-Net.
+- Empacotamento, assinatura e atualização dos apps; distribuição para outros técnicos (Releases, docs).
+- i18n da UI; settings; logs/diagnóstico para técnicos.
+- Linux e mobile, se algum dia.
+
+## Out of scope
+
+<!-- trabalho além do destino; fechado, nunca gradua -->
+
+- QLC+ 5 / UI QML (`qmlui/`) — a paridade é com a linha 4.
+- Servidor central, hospedagem em VPN, estado compartilhado entre locais (ADR-0001).
+- Multi-operador simultâneo na mesma sessão — 1 cliente por máquina.
+- Sync automático de projetos entre locais — `.qxw` na mão.
