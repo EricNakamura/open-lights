@@ -1,0 +1,11 @@
+
+Q Light Controller Plus version 4.14.5 GIT
+This program is licensed under the terms of the Apache 2.0 license.
+Copyright (c) Heikki Junnila (hjunnila@users.sf.net)
+Copyright (c) Massimo Callegari (massimocallegari@yahoo.it)
+
+Populating font family aliases took 57 ms. Replace uses of missing font family "Sans Serif" with one that exists to avoid this cost. 
+This plugin does not support raise()
+QObject::connect: No such slot FixtureDefWatcher::scan() in /Users/ericbafa/www/qlcplus-LEGACY/ui/src/fixturedefwatcher.cpp:64
+No QtMultimedia backends found. Only QMediaDevices, QAudioDevice, QSoundEffect, QAudioSink, and QAudioSource are available.
+This plugin does not support propagateSizeHints()

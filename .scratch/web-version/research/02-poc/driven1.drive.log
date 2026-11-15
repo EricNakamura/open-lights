@@ -1,0 +1,14 @@
+[1.073] ws open
+[1.073] -> QLC+API|getFunctionsList
+[1.073] <- QLC+API|getFunctionsList|0|Static|1|Blue
+[1.475] -> QLC+API|getChannelsValues|1|1|8
+[1.476] <- QLC+API|getChannelsValues|1|0|1|0|2|0|0.#FF0000|0|3|0|0.#00FF00|0|4|0|0.#0000FF|0|5|0|3|0|6|0||0|7|0||0|8|0||0
+[1.878] -> QLC+API|setFunctionStatus|0|1
+[1.886] <- FUNCTION|0|Running
+[3.494] -> QLC+API|getChannelsValues|1|1|8
+[3.495] <- QLC+API|getChannelsValues|1|0|1|0|2|255|0.#FF0000|0|3|128|0.#00FF00|0|4|64|0.#0000FF|0|5|0|3|0|6|0||0|7|0||0|8|0||0
+[3.897] -> QLC+API|setFunctionStatus|0|0
+[3.907] <- FUNCTION|0|Stopped
+[4.912] -> CH|1|77
+[5.917] -> CH|1|0
+[6.327] <- 

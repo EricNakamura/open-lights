@@ -16,6 +16,8 @@ Arquitetura fechada + spec de implementação do Open Lights — a versão web d
 
 <!-- índice: uma linha por ticket resolvido, com gist + link -->
 
+- [Inventário de features para o faseamento](issues/01-inventario-de-features.md): ~198k LOC de alvo agrupados com essencialidade e origem; delta do fork em 10 pontos que mudam o plano; fases candidatas F0–F9 com gates.
+
 ## Not yet specified
 
 <!-- névoa em direção ao destino; graduará em tickets -->
