@@ -29,8 +29,11 @@ _Avoid_: DMX (DMX é o sinal físico final; Art-Net é o transporte de rede até
 **Nó Art-Net**:
 O hardware de saída (ex.: Easy ArtNet Interface) que recebe Art-Net e converte para DMX físico.
 
+**Harness de conformidade** (oráculo):
+O juiz da paridade: roda o mesmo `.qxw` no fork C++ (o *oráculo*, referência executável) e no engine Rust, e compara a saída DMX tick a tick. Uma feature só conta como pronta quando passa nele.
+
 **Engine**:
-O núcleo de tempo real do QLC+ LEGACY (MasterTimer a 50 Hz, funções, universos, plugins de I/O), reaproveitado pelo Open Lights.
+O núcleo de tempo real do QLC+ LEGACY (MasterTimer a 50 Hz, funções, universos, plugins de I/O). No Open Lights é reescrito em Rust (ADR-0002).
 _Avoid_: backend, servidor, núcleo
 
 **Virtual Console** (VC):
