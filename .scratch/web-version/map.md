@@ -17,6 +17,8 @@ Arquitetura fechada + spec de implementação do Open Lights — a versão web d
 <!-- índice: uma linha por ticket resolvido, com gist + link -->
 
 - [Inventário de features para o faseamento](issues/01-inventario-de-features.md): ~198k LOC de alvo agrupados com essencialidade e origem; delta do fork em 10 pontos que mudam o plano; fases candidatas F0–F9 com gates.
+- [Oráculo de conformidade executável](issues/02-oraculo-de-conformidade.md): viável e provado — captura Art-Net em 127.0.0.1 sem patch (~50 Hz, `Sequence` = índice de frame); contrato de diff (platôs exatos, rampas com tolerância); PoC em `research/02-poc/`.
+- [Corpus `.qxw`/`.qxf` real](issues/03-corpus-qxw.md): produção em `~/Documents/Legacy.qxw`; extensões do fork confirmadas por diff; round-trip semântico (XML não modelado volta opaco) como requisito.
 
 ## Not yet specified
 
