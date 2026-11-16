@@ -4,6 +4,7 @@ pub mod channel_preset;
 pub mod clock;
 pub mod collection;
 pub mod doc;
+pub mod edit;
 pub mod fadechannel;
 pub mod fixture_def;
 pub mod genericfader;

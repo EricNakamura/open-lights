@@ -77,6 +77,73 @@ pub enum Command {
         from: u32,
         count: u32,
     },
+    /// F2 — editores.
+    #[serde(rename = "scene.create")]
+    SceneCreate { name: String },
+    #[serde(rename = "scene.set_value")]
+    SceneSetValue {
+        id: u32,
+        fixture: u32,
+        channel: u32,
+        value: u8,
+    },
+    #[serde(rename = "scene.remove_value")]
+    SceneRemoveValue { id: u32, fixture: u32, channel: u32 },
+    #[serde(rename = "function.delete")]
+    FunctionDelete { id: u32 },
+    #[serde(rename = "function.rename")]
+    FunctionRename { id: u32, name: String },
+    #[serde(rename = "function.set_speed")]
+    FunctionSetSpeed {
+        id: u32,
+        fade_in: Option<u32>,
+        fade_out: Option<u32>,
+        duration: Option<u32>,
+    },
+    #[serde(rename = "rgbmatrix.set_property")]
+    RgbMatrixSetProperty {
+        id: u32,
+        name: String,
+        value: String,
+    },
+    #[serde(rename = "rgbmatrix.set_color")]
+    RgbMatrixSetColor {
+        id: u32,
+        index: u32,
+        argb: Option<u32>,
+    },
+    #[serde(rename = "rgbmatrix.preview")]
+    RgbMatrixPreview {
+        id: u32,
+        phase: f64,
+        /// Índice do passo para a cor do preview (editor); ausente = corrente.
+        step: Option<i32>,
+    },
+    #[serde(rename = "vc.set_geometry")]
+    VcSetGeometry {
+        id: u32,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    },
+    #[serde(rename = "vc.set_caption")]
+    VcSetCaption { id: u32, caption: String },
+    #[serde(rename = "vc.set_function")]
+    VcSetFunction { id: u32, function: Option<u32> },
+    /// DMX dump: cena nova com os valores correntes (pre-GM) dos canais.
+    #[serde(rename = "dmxdump.to_scene")]
+    DmxDumpToScene {
+        name: String,
+        nonzero_only: bool,
+        universe: Option<u32>,
+    },
+    #[serde(rename = "query.scene")]
+    QueryScene { id: u32 },
+    #[serde(rename = "query.rgbmatrix")]
+    QueryRgbMatrix { id: u32 },
+    #[serde(rename = "query.fixtures")]
+    QueryFixtures,
 }
 
 impl Command {
@@ -89,6 +156,9 @@ impl Command {
                 | Command::QueryWidgets
                 | Command::QueryFunctions
                 | Command::QueryChannels { .. }
+                | Command::QueryScene { .. }
+                | Command::QueryRgbMatrix { .. }
+                | Command::QueryFixtures
         )
     }
 
@@ -116,6 +186,22 @@ impl Command {
             Command::QueryWidgets => "query.widgets",
             Command::QueryFunctions => "query.functions",
             Command::QueryChannels { .. } => "query.channels",
+            Command::SceneCreate { .. } => "scene.create",
+            Command::SceneSetValue { .. } => "scene.set_value",
+            Command::SceneRemoveValue { .. } => "scene.remove_value",
+            Command::FunctionDelete { .. } => "function.delete",
+            Command::FunctionRename { .. } => "function.rename",
+            Command::FunctionSetSpeed { .. } => "function.set_speed",
+            Command::RgbMatrixSetProperty { .. } => "rgbmatrix.set_property",
+            Command::RgbMatrixSetColor { .. } => "rgbmatrix.set_color",
+            Command::RgbMatrixPreview { .. } => "rgbmatrix.preview",
+            Command::VcSetGeometry { .. } => "vc.set_geometry",
+            Command::VcSetCaption { .. } => "vc.set_caption",
+            Command::VcSetFunction { .. } => "vc.set_function",
+            Command::DmxDumpToScene { .. } => "dmxdump.to_scene",
+            Command::QueryScene { .. } => "query.scene",
+            Command::QueryRgbMatrix { .. } => "query.rgbmatrix",
+            Command::QueryFixtures => "query.fixtures",
         }
     }
 }
@@ -195,6 +281,45 @@ pub enum Event {
     /// Caminho/estado do projeto (respostas de load/save e início).
     #[serde(rename = "project.state")]
     ProjectState { path: String, dirty: bool },
+    /// F2 — editores: estado tipado por tipo de função.
+    #[serde(rename = "scene.state")]
+    SceneState {
+        id: u32,
+        name: String,
+        fade_in: u32,
+        fade_out: u32,
+        duration: u32,
+        values: Vec<SceneValueInfo>,
+    },
+    #[serde(rename = "rgbmatrix.state")]
+    RgbMatrixState {
+        id: u32,
+        name: String,
+        fade_in: u32,
+        fade_out: u32,
+        duration: u32,
+        speed_multiplier: f64,
+        blend_mode: String,
+        control_mode: String,
+        fixture_group: u32,
+        run_order: String,
+        backward: bool,
+        colors: Vec<ColorInfo>,
+        properties: Vec<PropertyInfo>,
+    },
+    /// Preview do editor por fase (`rgbmatrix.preview`).
+    #[serde(rename = "rgbmatrix.map")]
+    RgbMatrixMap {
+        id: u32,
+        phase: f64,
+        width: u32,
+        height: u32,
+        /// Cores ARGB em ordem de leitura (`y * width + x`).
+        pixels: Vec<u32>,
+    },
+    /// Inventário de fixtures (editores/patch).
+    #[serde(rename = "fixtures.list")]
+    FixturesList { fixtures: Vec<FixtureInfo> },
     /// Botão: 0 = Inactive, 127 = Monitoring, 255 = Active (webaccess §7).
     #[serde(rename = "widget.button")]
     ButtonState { id: u32, state: u8 },
@@ -237,4 +362,34 @@ pub struct FunctionInfo {
 pub struct ProjectInfo {
     pub path: String,
     pub dirty: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SceneValueInfo {
+    pub fixture: u32,
+    pub channel: u32,
+    pub value: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ColorInfo {
+    pub index: u32,
+    /// ARGB (como no `.qxw`); ausente quando a cor é inválida (removida).
+    pub argb: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PropertyInfo {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FixtureInfo {
+    pub id: u32,
+    pub name: String,
+    pub universe: u32,
+    pub address: u32,
+    pub channels: u32,
+    pub mode: String,
 }

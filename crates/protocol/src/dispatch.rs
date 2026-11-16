@@ -8,8 +8,8 @@ use openlights_engine::xml::Element;
 
 use crate::layout;
 use crate::schema::{
-    Command, DialValue, EngineMode, Event, FrameValue, FunctionInfo, FunctionStatus, ProjectInfo,
-    SpeeddialAction, WidgetValue,
+    ColorInfo, Command, DialValue, EngineMode, Event, FixtureInfo, FrameValue, FunctionInfo,
+    FunctionStatus, ProjectInfo, PropertyInfo, SceneValueInfo, SpeeddialAction, WidgetValue,
 };
 
 /// Contexto de projeto do despachante: o layout cru (só a UI lê) e o caminho.
@@ -27,6 +27,71 @@ pub struct DispatchContext {
 pub enum ProjectRequest {
     Load(String),
     Save,
+    /// F2 — editores: o host aplica no `Workspace` e recarrega o runtime.
+    Edit(EditRequest),
+}
+
+/// Mutações tipadas dos editores (o I/O e o runtime ficam com o host).
+#[derive(Debug, Clone, PartialEq)]
+pub enum EditRequest {
+    SceneCreate {
+        name: String,
+    },
+    SceneSetValue {
+        scene: u32,
+        fixture: u32,
+        channel: u32,
+        value: u8,
+    },
+    SceneRemoveValue {
+        scene: u32,
+        fixture: u32,
+        channel: u32,
+    },
+    FunctionDelete {
+        id: u32,
+    },
+    FunctionRename {
+        id: u32,
+        name: String,
+    },
+    FunctionSetSpeed {
+        id: u32,
+        fade_in: Option<u32>,
+        fade_out: Option<u32>,
+        duration: Option<u32>,
+    },
+    RgbMatrixSetProperty {
+        id: u32,
+        name: String,
+        value: String,
+    },
+    RgbMatrixSetColor {
+        id: u32,
+        index: u32,
+        argb: Option<u32>,
+    },
+    VcSetGeometry {
+        id: u32,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    },
+    VcSetCaption {
+        id: u32,
+        caption: String,
+    },
+    VcSetFunction {
+        id: u32,
+        function: Option<u32>,
+    },
+    /// Dump do DMX corrente (pre-GM) dos canais das fixtures para uma cena nova.
+    DmxDump {
+        name: String,
+        nonzero_only: bool,
+        universe: Option<u32>,
+    },
 }
 
 /// Aplica um comando (sem contexto de projeto — testes e runner headless).
@@ -333,8 +398,276 @@ pub fn apply_command_ctx(
         } => {
             events.push(channels_values(timer, *universe, *from, *count));
         }
+        Command::SceneCreate { name } => {
+            context.request = Some(ProjectRequest::Edit(EditRequest::SceneCreate {
+                name: name.clone(),
+            }));
+        }
+        Command::SceneSetValue {
+            id,
+            fixture,
+            channel,
+            value,
+        } => {
+            if timer.scene_template(*id).is_none() {
+                error(&mut events, format!("cena {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::SceneSetValue {
+                    scene: *id,
+                    fixture: *fixture,
+                    channel: *channel,
+                    value: *value,
+                }));
+            }
+        }
+        Command::SceneRemoveValue {
+            id,
+            fixture,
+            channel,
+        } => {
+            if timer.scene_template(*id).is_none() {
+                error(&mut events, format!("cena {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::SceneRemoveValue {
+                    scene: *id,
+                    fixture: *fixture,
+                    channel: *channel,
+                }));
+            }
+        }
+        Command::FunctionDelete { id } => {
+            if !timer
+                .function_info()
+                .iter()
+                .any(|(function, _, _)| function == id)
+            {
+                error(&mut events, format!("função {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::FunctionDelete {
+                    id: *id,
+                }));
+            }
+        }
+        Command::FunctionRename { id, name } => {
+            if !timer
+                .function_info()
+                .iter()
+                .any(|(function, _, _)| function == id)
+            {
+                error(&mut events, format!("função {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::FunctionRename {
+                    id: *id,
+                    name: name.clone(),
+                }));
+            }
+        }
+        Command::FunctionSetSpeed {
+            id,
+            fade_in,
+            fade_out,
+            duration,
+        } => {
+            if timer.scene_template(*id).is_none() && timer.matrix_template(*id).is_none() {
+                error(&mut events, format!("função {id} não é cena nem matriz"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::FunctionSetSpeed {
+                    id: *id,
+                    fade_in: *fade_in,
+                    fade_out: *fade_out,
+                    duration: *duration,
+                }));
+            }
+        }
+        Command::RgbMatrixSetProperty { id, name, value } => {
+            if timer.matrix_template(*id).is_none() {
+                error(&mut events, format!("matriz {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::RgbMatrixSetProperty {
+                    id: *id,
+                    name: name.clone(),
+                    value: value.clone(),
+                }));
+            }
+        }
+        Command::RgbMatrixSetColor { id, index, argb } => {
+            if timer.matrix_template(*id).is_none() {
+                error(&mut events, format!("matriz {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::RgbMatrixSetColor {
+                    id: *id,
+                    index: *index,
+                    argb: *argb,
+                }));
+            }
+        }
+        Command::RgbMatrixPreview { id, phase, step } => {
+            let phase = phase.clamp(0.0, 1.0);
+            match timer.preview_matrix(*id, phase, *step) {
+                Some((width, height, map)) => {
+                    let pixels = map
+                        .iter()
+                        .flat_map(|row| row.iter().copied())
+                        .collect::<Vec<u32>>();
+                    events.push(Event::RgbMatrixMap {
+                        id: *id,
+                        phase,
+                        width,
+                        height,
+                        pixels,
+                    });
+                }
+                None => error(&mut events, format!("matriz {id} não existe")),
+            }
+        }
+        Command::VcSetGeometry {
+            id,
+            x,
+            y,
+            width,
+            height,
+        } => {
+            context.request = Some(ProjectRequest::Edit(EditRequest::VcSetGeometry {
+                id: *id,
+                x: *x,
+                y: *y,
+                width: *width,
+                height: *height,
+            }));
+        }
+        Command::VcSetCaption { id, caption } => {
+            context.request = Some(ProjectRequest::Edit(EditRequest::VcSetCaption {
+                id: *id,
+                caption: caption.clone(),
+            }));
+        }
+        Command::VcSetFunction { id, function } => {
+            if let Some(function) = function {
+                if !timer
+                    .function_info()
+                    .iter()
+                    .any(|(candidate, _, _)| candidate == function)
+                {
+                    error(&mut events, format!("função {function} não existe"));
+                }
+            }
+            if events
+                .iter()
+                .all(|event| !matches!(event, Event::Error { .. }))
+            {
+                context.request = Some(ProjectRequest::Edit(EditRequest::VcSetFunction {
+                    id: *id,
+                    function: *function,
+                }));
+            }
+        }
+        Command::DmxDumpToScene {
+            name,
+            nonzero_only,
+            universe,
+        } => {
+            context.request = Some(ProjectRequest::Edit(EditRequest::DmxDump {
+                name: name.clone(),
+                nonzero_only: *nonzero_only,
+                universe: *universe,
+            }));
+        }
+        Command::QueryScene { id } => match timer.scene_template(*id) {
+            Some(scene) => events.push(scene_state(scene)),
+            None => error(&mut events, format!("cena {id} não existe")),
+        },
+        Command::QueryRgbMatrix { id } => match timer.matrix_template(*id) {
+            Some(matrix) => events.push(matrix_state(matrix)),
+            None => error(&mut events, format!("matriz {id} não existe")),
+        },
+        Command::QueryFixtures => {
+            let fixtures = timer
+                .doc
+                .fixtures()
+                .iter()
+                .map(|fixture| FixtureInfo {
+                    id: fixture.id,
+                    name: fixture.name.clone(),
+                    universe: fixture.universe,
+                    address: fixture.address,
+                    channels: fixture.channels as u32,
+                    mode: fixture.mode.clone(),
+                })
+                .collect();
+            events.push(Event::FixturesList { fixtures });
+        }
     }
     events
+}
+
+fn scene_state(scene: &openlights_engine::scene::Scene) -> Event {
+    Event::SceneState {
+        id: scene.id,
+        name: scene.name.clone(),
+        fade_in: scene.fade_in,
+        fade_out: scene.fade_out,
+        duration: scene.duration,
+        values: scene
+            .values()
+            .iter()
+            .map(|value| SceneValueInfo {
+                fixture: value.fixture,
+                channel: value.channel,
+                value: value.value,
+            })
+            .collect(),
+    }
+}
+
+fn matrix_state(matrix: &openlights_engine::rgbmatrix::RgbMatrix) -> Event {
+    use openlights_engine::rgbmatrix::{ControlMode, RunOrder};
+    use openlights_engine::universe::BlendMode;
+    let blend_mode = match matrix.blend_mode {
+        BlendMode::Normal => "normal",
+        BlendMode::Mask => "mask",
+        BlendMode::Additive => "additive",
+        BlendMode::Subtractive => "subtractive",
+    };
+    let control_mode = match matrix.control_mode {
+        ControlMode::Rgb => "rgb",
+        ControlMode::White => "white",
+        ControlMode::Amber => "amber",
+        ControlMode::Uv => "uv",
+        ControlMode::Dimmer => "dimmer",
+        ControlMode::Shutter => "shutter",
+    };
+    let run_order = match matrix.run_order {
+        RunOrder::Loop => "loop",
+        RunOrder::PingPong => "ping_pong",
+        RunOrder::SingleShot => "single_shot",
+    };
+    Event::RgbMatrixState {
+        id: matrix.id,
+        name: matrix.name.clone(),
+        fade_in: matrix.fade_in,
+        fade_out: matrix.fade_out,
+        duration: matrix.duration,
+        speed_multiplier: matrix.speed_multiplier,
+        blend_mode: blend_mode.to_string(),
+        control_mode: control_mode.to_string(),
+        fixture_group: matrix.fixture_group,
+        run_order: run_order.to_string(),
+        backward: matrix.backward,
+        colors: (0..5)
+            .map(|index| ColorInfo {
+                index: index as u32,
+                argb: matrix.color_argb(index as usize),
+            })
+            .collect(),
+        properties: matrix
+            .properties()
+            .iter()
+            .map(|(name, value)| PropertyInfo {
+                name: name.clone(),
+                value: value.clone(),
+            })
+            .collect(),
+    }
 }
 
 fn engine_mode(timer: &MasterTimer) -> EngineMode {
@@ -737,6 +1070,151 @@ mod tests {
         context.request = None;
         apply_command_ctx(&Command::EngineSaveProject, &mut timer, &mut context, 1);
         assert_eq!(context.request, Some(ProjectRequest::Save));
+    }
+
+    #[test]
+    fn edit_commands_validate_and_request() {
+        let mut timer = toggle_scene_timer();
+        let mut context = DispatchContext::default();
+
+        // Cena inexistente → error, sem request.
+        let events = apply_command_ctx(
+            &Command::SceneSetValue {
+                id: 99,
+                fixture: 0,
+                channel: 5,
+                value: 10,
+            },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        assert!(matches!(events[1], Event::Error { .. }));
+        assert!(context.request.is_none());
+
+        // Cena existente → request tipada.
+        apply_command_ctx(
+            &Command::SceneSetValue {
+                id: 0,
+                fixture: 0,
+                channel: 5,
+                value: 10,
+            },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::SceneSetValue {
+                scene: 0,
+                fixture: 0,
+                channel: 5,
+                value: 10
+            }))
+        );
+
+        // Matriz de 1 grupo sem script → preview funciona? (script do corpus)
+        let mut timer = toggle_scene_timer();
+        let events = apply_command_ctx(
+            &Command::RgbMatrixPreview {
+                id: 0,
+                phase: 0.5,
+                step: None,
+            },
+            &mut timer,
+            &mut context,
+            1,
+        );
+        assert!(matches!(events[1], Event::Error { .. })); // não é matriz
+
+        // Query fixtures funciona.
+        let events = apply_command_ctx(&Command::QueryFixtures, &mut timer, &mut context, 2);
+        let fixtures = events
+            .iter()
+            .find_map(|event| match event {
+                Event::FixturesList { fixtures } => Some(fixtures.clone()),
+                _ => None,
+            })
+            .expect("fixtures");
+        assert_eq!(fixtures.len(), 1);
+        assert_eq!(fixtures[0].channels, 6);
+        assert_eq!(fixtures[0].mode, "6ch");
+    }
+
+    #[test]
+    fn matrix_query_and_preview_use_the_script() {
+        let workspace = Workspace::load(include_str!("../../engine/testdata/Legacy.qxw")).unwrap();
+        let mut timer = MasterTimer::new(
+            &workspace,
+            &openlights_engine::doc::FixtureDefCache::new(),
+            &ScriptCache::load_dirs(&[std::path::PathBuf::from("../engine/testdata")]),
+        );
+        let mut context = DispatchContext::default();
+        let events = apply_command_ctx(
+            &Command::QueryRgbMatrix { id: 4 },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        let matrix = events
+            .iter()
+            .find_map(|event| match event {
+                Event::RgbMatrixState {
+                    id,
+                    control_mode,
+                    blend_mode,
+                    properties,
+                    colors,
+                    ..
+                } => Some((
+                    *id,
+                    control_mode.clone(),
+                    blend_mode.clone(),
+                    properties.clone(),
+                    colors.clone(),
+                )),
+                _ => None,
+            })
+            .expect("matriz");
+        assert_eq!(matrix.0, 4);
+        assert_eq!(matrix.1, "dimmer");
+        assert_eq!(matrix.2, "subtractive");
+        assert!(
+            matrix
+                .3
+                .iter()
+                .any(|property| property.name == "resolution")
+        );
+        assert_eq!(matrix.4[0].argb, Some(0xFFFF_FFFF));
+        assert_eq!(matrix.4[1].argb, None); // corpus não tem cor 1
+
+        // Preview: mapa 8x1 do grupo com a fase do script.
+        let events = apply_command_ctx(
+            &Command::RgbMatrixPreview {
+                id: 4,
+                phase: 0.022004889975550123,
+                step: None,
+            },
+            &mut timer,
+            &mut context,
+            1,
+        );
+        let map = events
+            .iter()
+            .find_map(|event| match event {
+                Event::RgbMatrixMap {
+                    width,
+                    height,
+                    pixels,
+                    ..
+                } => Some((*width, *height, pixels.clone())),
+                _ => None,
+            })
+            .expect("map");
+        assert_eq!((map.0, map.1, map.2.len()), (8, 1, 8));
+        // A cor do script (branca) × a onda: primeiro pixel = cinza 219.
+        assert_eq!(map.2[0], 0x00DBDBDB);
     }
 
     #[test]

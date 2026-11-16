@@ -338,6 +338,40 @@ impl RgbMatrix {
         self.colors[0].unwrap_or(DEFAULT_START)
     }
 
+    /// Cores em ARGB por índice (0..=4); `None` = inválida (default do Qt).
+    pub fn color_argb(&self, index: usize) -> Option<u32> {
+        self.colors.get(index)?.map(|color| {
+            ((color.r as u32) << 16) | ((color.g as u32) << 8) | color.b as u32 | 0xFF00_0000
+        })
+    }
+
+    pub fn properties(&self) -> &[(String, String)] {
+        &self.properties
+    }
+
+    pub fn script_name(&self) -> Option<&str> {
+        self.script.as_ref().map(|script| script.name())
+    }
+
+    /// `previewMap` (`rgbmatrix.cpp:331-359`): renderiza numa fase, reusando o
+    /// script — o editor vê o passo atual sem mexer em fader nenhum. A cor é a
+    /// do passo (`color_for_step`), como o `initializeDirection` do editor.
+    pub fn preview_map(
+        &mut self,
+        size: (u32, u32),
+        phase: f64,
+        step: i32,
+        map: &mut Vec<Vec<u32>>,
+    ) {
+        self.calculate_color_delta();
+        let color = self.color_for_step(step).unwrap_or(self.step_color);
+        let Some(script) = &mut self.script else {
+            return;
+        };
+        script.set_step_float(phase);
+        script.rgb_map(size.0 as usize, size.1 as usize, color.packed(), map);
+    }
+
     /// `algorithmStepsCount` (spec §3): `rgbMapStepCount(tamanho do grupo)`.
     pub fn refresh_steps_count(&mut self, width: u32, height: u32) {
         self.steps_count = match &self.script {
@@ -362,22 +396,28 @@ impl RgbMatrix {
     }
 
     /// `updateStepColor` (spec §2.3): divisão **inteira** (trunca para zero) + clamp.
-    fn update_step_color(&mut self) {
+    /// `stepsCount <= 0` mantém a cor anterior.
+    fn color_for_step(&self, index: i32) -> Option<Rgb> {
         if self.steps_count <= 0 {
-            return; // mantém a cor anterior
+            return None;
         }
         let start = self.start_color();
         if self.steps_count == 1 {
-            self.step_color = start;
-            return;
+            return Some(start);
         }
         let divisor = self.steps_count - 1;
-        let index = self.step_index;
-        self.step_color = Rgb {
+        let index = index.clamp(0, divisor);
+        Some(Rgb {
             r: (start.r as i32 + self.delta.0 * index / divisor).clamp(0, 255) as u8,
             g: (start.g as i32 + self.delta.1 * index / divisor).clamp(0, 255) as u8,
             b: (start.b as i32 + self.delta.2 * index / divisor).clamp(0, 255) as u8,
-        };
+        })
+    }
+
+    fn update_step_color(&mut self) {
+        if let Some(color) = self.color_for_step(self.step_index) {
+            self.step_color = color;
+        }
     }
 
     fn initialize_direction(&mut self) {

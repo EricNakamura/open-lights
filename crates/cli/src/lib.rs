@@ -16,6 +16,7 @@ use openlights_engine::fixture_def::FixtureDef;
 use openlights_engine::mastertimer::{MasterTimer, Mode};
 use openlights_engine::rgbmatrix::ScriptCache;
 use openlights_engine::workspace::Workspace;
+use openlights_protocol::dispatch::EditRequest;
 use openlights_protocol::{
     CommandLog, DispatchContext, Event, ProjectRequest, ProtocolServer, apply_command_ctx,
 };
@@ -171,6 +172,7 @@ fn run_loop(
                 context.request.take(),
                 &mut workspace,
                 &mut timer,
+                &mut context,
                 defs,
                 scripts,
                 project,
@@ -212,6 +214,7 @@ fn run_project_request(
     request: Option<ProjectRequest>,
     workspace: &mut Workspace,
     timer: &mut MasterTimer,
+    context: &mut DispatchContext,
     defs: &FixtureDefCache,
     scripts: &ScriptCache,
     project: &mut String,
@@ -226,6 +229,7 @@ fn run_project_request(
                 }
                 *workspace = new_workspace;
                 *timer = new_timer;
+                context.virtual_console = workspace.virtual_console.clone();
                 *project = path.clone();
                 eprintln!("projeto carregado: {path}");
                 vec![Event::ProjectState { path, dirty: false }]
@@ -255,7 +259,343 @@ fn run_project_request(
                 }
             }
         }
+        Some(ProjectRequest::Edit(edit)) => {
+            let events = apply_edit(edit, workspace, timer, scripts);
+            if timer.project_dirty() {
+                let mut events = events;
+                events.push(Event::ProjectState {
+                    path: timer.project_path().to_string(),
+                    dirty: true,
+                });
+                context.virtual_console = workspace.virtual_console.clone();
+                return events;
+            }
+            events
+        }
         None => Vec::new(),
+    }
+}
+
+/// Aplica uma edição no `Workspace` e recarrega o runtime afetado.
+fn apply_edit(
+    edit: EditRequest,
+    workspace: &mut Workspace,
+    timer: &mut MasterTimer,
+    scripts: &ScriptCache,
+) -> Vec<Event> {
+    use openlights_engine::edit;
+    let error = |reason: String| {
+        vec![Event::Error {
+            command: "edit".into(),
+            reason,
+        }]
+    };
+    match edit {
+        EditRequest::SceneCreate { name } => {
+            let id = edit::scene_create(workspace, &name);
+            let element = function_element(workspace, id);
+            timer.reload_scene(&element);
+            timer.set_project_dirty(true);
+            vec![
+                functions_list(timer),
+                Event::SceneState {
+                    id,
+                    name: function_name(workspace, id),
+                    fade_in: 0,
+                    fade_out: 0,
+                    duration: 0,
+                    values: Vec::new(),
+                },
+            ]
+        }
+        EditRequest::SceneSetValue {
+            scene,
+            fixture,
+            channel,
+            value,
+        } => match edit::scene_set_value(workspace, scene, fixture, channel, value) {
+            Ok(()) => {
+                timer.reload_scene(&function_element(workspace, scene));
+                timer.set_project_dirty(true);
+                vec![scene_state(timer, scene)]
+            }
+            Err(edit_error) => error(edit_error.to_string()),
+        },
+        EditRequest::SceneRemoveValue {
+            scene,
+            fixture,
+            channel,
+        } => match edit::scene_remove_value(workspace, scene, fixture, channel) {
+            Ok(()) => {
+                timer.reload_scene(&function_element(workspace, scene));
+                timer.set_project_dirty(true);
+                vec![scene_state(timer, scene)]
+            }
+            Err(edit_error) => error(edit_error.to_string()),
+        },
+        EditRequest::FunctionDelete { id } => match edit::function_delete(workspace, id) {
+            Ok(()) => {
+                timer.forget_function(id);
+                timer.set_project_dirty(true);
+                vec![functions_list(timer)]
+            }
+            Err(edit_error) => error(edit_error.to_string()),
+        },
+        EditRequest::FunctionRename { id, name } => {
+            match edit::function_rename(workspace, id, &name) {
+                Ok(()) => {
+                    timer.set_project_dirty(true);
+                    vec![functions_list(timer)]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
+        EditRequest::FunctionSetSpeed {
+            id,
+            fade_in,
+            fade_out,
+            duration,
+        } => match edit::function_set_speed(workspace, id, fade_in, fade_out, duration) {
+            Ok(()) => {
+                let element = function_element(workspace, id);
+                if timer.scene_template(id).is_some() {
+                    timer.reload_scene(&element);
+                }
+                if timer.matrix_template(id).is_some() {
+                    timer.reload_matrix(&element, scripts);
+                }
+                timer.set_project_dirty(true);
+                vec![function_speed_state(timer, id)]
+            }
+            Err(edit_error) => error(edit_error.to_string()),
+        },
+        EditRequest::RgbMatrixSetProperty { id, name, value } => {
+            match edit::rgbmatrix_set_property(workspace, id, &name, &value) {
+                Ok(()) => {
+                    timer.reload_matrix(&function_element(workspace, id), scripts);
+                    timer.set_project_dirty(true);
+                    vec![matrix_state_event(timer, id)]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
+        EditRequest::RgbMatrixSetColor { id, index, argb } => {
+            match edit::rgbmatrix_set_color(workspace, id, index, argb) {
+                Ok(()) => {
+                    timer.reload_matrix(&function_element(workspace, id), scripts);
+                    timer.set_project_dirty(true);
+                    vec![matrix_state_event(timer, id)]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
+        EditRequest::VcSetGeometry {
+            id,
+            x,
+            y,
+            width,
+            height,
+        } => match edit::vc_set_geometry(workspace, id, x, y, width, height) {
+            Ok(()) => {
+                timer.set_project_dirty(true);
+                vec![widgets_list(workspace)]
+            }
+            Err(edit_error) => error(edit_error.to_string()),
+        },
+        EditRequest::VcSetCaption { id, caption } => {
+            match edit::vc_set_caption(workspace, id, &caption) {
+                Ok(()) => {
+                    timer.set_project_dirty(true);
+                    vec![widgets_list(workspace)]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
+        EditRequest::VcSetFunction { id, function } => {
+            match edit::vc_set_function(workspace, id, function) {
+                Ok(()) => {
+                    timer.vc_set_widget_function(id, function);
+                    timer.set_project_dirty(true);
+                    vec![widgets_list(workspace)]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
+        EditRequest::DmxDump {
+            name,
+            nonzero_only,
+            universe,
+        } => dmx_dump(workspace, timer, &name, nonzero_only, universe),
+    }
+}
+
+/// DMX dump (`dmxdumpfactory.cpp:213-290`): os valores correntes (pre-GM) dos
+/// canais das fixtures viram uma cena nova. `nonzero_only` pula zeros.
+fn dmx_dump(
+    workspace: &mut Workspace,
+    timer: &mut MasterTimer,
+    name: &str,
+    nonzero_only: bool,
+    universe: Option<u32>,
+) -> Vec<Event> {
+    use openlights_engine::edit;
+    let mut dump: Vec<(u32, u32, u8)> = Vec::new();
+    for fixture in timer.doc.fixtures() {
+        if let Some(universe) = universe {
+            if fixture.universe != universe {
+                continue;
+            }
+        }
+        for channel in 0..fixture.channels as u32 {
+            let address = (fixture.address + channel) as usize % 512;
+            let value = timer.doc.universes()[fixture.universe as usize].pre_gm_value(address);
+            if nonzero_only && value == 0 {
+                continue;
+            }
+            dump.push((fixture.id, channel, value));
+        }
+    }
+    let id = edit::scene_create(workspace, name);
+    for (fixture, channel, value) in dump {
+        let _ = edit::scene_set_value(workspace, id, fixture, channel, value);
+    }
+    timer.reload_scene(&function_element(workspace, id));
+    timer.set_project_dirty(true);
+    vec![functions_list(timer), scene_state(timer, id)]
+}
+
+fn function_element(workspace: &Workspace, id: u32) -> openlights_engine::xml::Element {
+    workspace
+        .engine
+        .functions
+        .iter()
+        .find(|function| function.id() == id)
+        .map(|function| function.element.clone())
+        .unwrap_or_else(|| openlights_engine::xml::Element::new("Function"))
+}
+
+fn function_name(workspace: &Workspace, id: u32) -> String {
+    workspace
+        .engine
+        .functions
+        .iter()
+        .find(|function| function.id() == id)
+        .and_then(|function| function.element.attr("Name"))
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn functions_list(timer: &MasterTimer) -> Event {
+    Event::FunctionsList {
+        functions: timer
+            .function_info()
+            .iter()
+            .map(
+                |(id, name, kind)| openlights_protocol::schema::FunctionInfo {
+                    id: *id,
+                    name: name.clone(),
+                    kind: kind.clone(),
+                    running: timer.is_running(*id),
+                },
+            )
+            .collect(),
+    }
+}
+
+fn scene_state(timer: &MasterTimer, id: u32) -> Event {
+    let scene = timer.scene_template(id).expect("cena recém-carregada");
+    Event::SceneState {
+        id,
+        name: scene.name.clone(),
+        fade_in: scene.fade_in,
+        fade_out: scene.fade_out,
+        duration: scene.duration,
+        values: scene
+            .values()
+            .iter()
+            .map(|value| openlights_protocol::schema::SceneValueInfo {
+                fixture: value.fixture,
+                channel: value.channel,
+                value: value.value,
+            })
+            .collect(),
+    }
+}
+
+fn function_speed_state(timer: &MasterTimer, id: u32) -> Event {
+    if timer.matrix_template(id).is_some() {
+        matrix_state_event(timer, id)
+    } else {
+        scene_state(timer, id)
+    }
+}
+
+fn matrix_state_event(timer: &MasterTimer, id: u32) -> Event {
+    use openlights_engine::rgbmatrix::{ControlMode, RunOrder};
+    use openlights_engine::universe::BlendMode;
+    let matrix = timer.matrix_template(id).expect("matriz recém-carregada");
+    let blend_mode = match matrix.blend_mode {
+        BlendMode::Normal => "normal",
+        BlendMode::Mask => "mask",
+        BlendMode::Additive => "additive",
+        BlendMode::Subtractive => "subtractive",
+    };
+    let control_mode = match matrix.control_mode {
+        ControlMode::Rgb => "rgb",
+        ControlMode::White => "white",
+        ControlMode::Amber => "amber",
+        ControlMode::Uv => "uv",
+        ControlMode::Dimmer => "dimmer",
+        ControlMode::Shutter => "shutter",
+    };
+    let run_order = match matrix.run_order {
+        RunOrder::Loop => "loop",
+        RunOrder::PingPong => "ping_pong",
+        RunOrder::SingleShot => "single_shot",
+    };
+    Event::RgbMatrixState {
+        id,
+        name: matrix.name.clone(),
+        fade_in: matrix.fade_in,
+        fade_out: matrix.fade_out,
+        duration: matrix.duration,
+        speed_multiplier: matrix.speed_multiplier,
+        blend_mode: blend_mode.to_string(),
+        control_mode: control_mode.to_string(),
+        fixture_group: matrix.fixture_group,
+        run_order: run_order.to_string(),
+        backward: matrix.backward,
+        colors: (0..5)
+            .map(|index| openlights_protocol::schema::ColorInfo {
+                index: index as u32,
+                argb: matrix.color_argb(index as usize),
+            })
+            .collect(),
+        properties: matrix
+            .properties()
+            .iter()
+            .map(|(name, value)| openlights_protocol::schema::PropertyInfo {
+                name: name.clone(),
+                value: value.clone(),
+            })
+            .collect(),
+    }
+}
+
+fn widgets_list(workspace: &Workspace) -> Event {
+    let layout = workspace
+        .virtual_console
+        .as_ref()
+        .map(openlights_protocol::layout::parse)
+        .unwrap_or(openlights_protocol::VcLayout {
+            width: 1920,
+            height: 1080,
+            widgets: Vec::new(),
+        });
+    Event::WidgetsList {
+        width: layout.width,
+        height: layout.height,
+        widgets: layout.widgets,
     }
 }
 

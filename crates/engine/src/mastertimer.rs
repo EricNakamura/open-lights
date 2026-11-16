@@ -843,6 +843,79 @@ impl MasterTimer {
         self.matrix_defs.get(&id)
     }
 
+    // ── Edição (F2): o host aplica no `Workspace` e chama daqui ────────────
+
+    /// Recarrega o template de cena (valores/velocidades editados).
+    pub fn reload_scene(&mut self, element: &crate::xml::Element) {
+        if let Some(scene) = Scene::from_element(element) {
+            self.scene_defs.insert(scene.id, scene);
+        }
+    }
+
+    /// Recarrega o template de matriz (propriedades/cores/velocidades).
+    pub fn reload_matrix(&mut self, element: &crate::xml::Element, scripts: &ScriptCache) {
+        if let Some(matrix) = RgbMatrix::from_element(element, scripts) {
+            self.matrix_defs.insert(matrix.id, matrix);
+        }
+    }
+
+    /// Esquece um template (função apagada).
+    pub fn forget_function(&mut self, id: u32) {
+        self.scene_defs.remove(&id);
+        self.matrix_defs.remove(&id);
+        self.collection_defs.remove(&id);
+    }
+
+    /// Recarrega a VC inteira (geometria é lida do XML; a semântica re-instancia).
+    pub fn reload_vc(&mut self, element: &crate::xml::Element) {
+        self.vc = crate::vc::VirtualConsole::from_element(element);
+    }
+
+    /// Atualiza a função de um widget sem re-instanciar a VC (F2).
+    pub fn vc_set_widget_function(&mut self, id: u32, function: Option<u32>) {
+        for button in &mut self.vc.buttons {
+            if button.id == id {
+                button.function = function;
+                return;
+            }
+        }
+        for slider in &mut self.vc.sliders {
+            if slider.id == id {
+                if let SliderMode::Playback { function: current } = &mut slider.mode {
+                    *current = function.unwrap_or(u32::MAX);
+                }
+                return;
+            }
+        }
+    }
+
+    /// Preview do editor (F2): roda o algoritmo numa fase, sem tocar faders
+    /// (`RGBMatrix::previewMap`, `rgbmatrix.cpp:331-359`).
+    pub fn preview_matrix(
+        &mut self,
+        id: u32,
+        phase: f64,
+        step: Option<i32>,
+    ) -> Option<(u32, u32, Vec<Vec<u32>>)> {
+        let size = self
+            .matrix_defs
+            .get(&id)
+            .and_then(|matrix| self.doc.fixture_group(matrix.fixture_group))
+            .map(|group| group.size)?;
+        let matrix = self.matrix_defs.get_mut(&id)?;
+        // O fork calcula `m_stepsCount` no load (`setFixtureGroup`/`setAlgorithm`);
+        // aqui o template só o recalcula no `preRun` — o preview faz o mesmo.
+        matrix.refresh_steps_count(size.0, size.1);
+        let step = step.unwrap_or(if matrix.backward {
+            matrix.steps_count().saturating_sub(1)
+        } else {
+            0
+        });
+        let mut map = Vec::new();
+        matrix.preview_map(size, phase, step, &mut map);
+        Some((size.0, size.1, map))
+    }
+
     /// Matriz rodando (fase/`stepIndex` para testes e diagnóstico).
     pub fn running_matrix(&self, id: u32) -> Option<&RgbMatrix> {
         self.running

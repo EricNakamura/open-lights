@@ -32,6 +32,8 @@ pub struct RuntimeFixture {
     pub universe: u32,
     pub address: u32,
     pub channels: usize,
+    /// Modo da def (`<Mode>` do `.qxw`).
+    pub mode: String,
     pub channel_info: Vec<ChannelInfo>,
     /// Canais (relativos) por head, do modo da def (ex.: MiniLED `[0,2,3,4,5,1]`).
     pub heads: Vec<Vec<u32>>,
@@ -249,6 +251,7 @@ impl Doc {
             universe: spec.universe,
             address: spec.address,
             channels: spec.channels,
+            mode: spec.mode.to_string(),
             channel_info,
             heads,
             exclude_fade: spec.exclude_fade,
