@@ -1,9 +1,10 @@
 name: CI
 
+# Trigger manual: runs em repos privados estão bloqueadas no nível da conta
+# (startup_failure em todos os repos privados, incl. Dependabot). Reativar o
+# push quando o estado de billing for resolvido — ver .scratch/construcao/issues/01.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
