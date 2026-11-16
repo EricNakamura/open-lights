@@ -1,6 +1,7 @@
 //! Núcleo do Open Lights: sem I/O e sem UI (`SPEC.md` §Arquitetura).
 
 pub mod channel_preset;
+pub mod chaser;
 pub mod clock;
 pub mod collection;
 pub mod doc;

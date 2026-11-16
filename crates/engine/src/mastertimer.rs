@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 
+use crate::chaser::{Chaser, ChaserRun};
 use crate::collection::Collection;
 use crate::doc::{Doc, FixtureDefCache};
 use crate::fadechannel::{self, INVALID};
@@ -26,11 +27,62 @@ pub enum Mode {
     Operate,
 }
 
-/// Um dos três tipos rodáveis do v1 (a entrada da lista de funções).
+/// Um dos tipos rodáveis do v1 (a entrada da lista de funções).
 enum RunningFunction {
     Scene(Scene),
     RgbMatrix(RgbMatrix),
     Collection(CollectionRun),
+    Chaser(ChaserRun),
+}
+
+/// `<BeatGenerator>` do `InputOutputMap` (spec f3a §2): só o `Internal` bate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BeatClock {
+    pub enabled: bool,
+    pub bpm: u32,
+    /// ms desde a última batida (carrega o delta, como o `m_lastBeatOffset`).
+    timer_ms: u32,
+}
+
+impl BeatClock {
+    pub fn from_map(map: Option<&crate::xml::Element>) -> Self {
+        let beat_generator = map.and_then(|map| map.child("BeatGenerator"));
+        let beat_type = beat_generator
+            .and_then(|element| element.attr("BeatType"))
+            .unwrap_or("Disabled");
+        let bpm = beat_generator
+            .and_then(|element| element.attr("BPM"))
+            .and_then(|value| value.parse::<u32>().ok())
+            .unwrap_or(0);
+        Self {
+            enabled: beat_type == "Internal" && bpm > 0,
+            bpm,
+            timer_ms: 0,
+        }
+    }
+
+    /// Duração da batida em ms (`60000/BPM`; 0 sem gerador).
+    pub fn beat_ms(&self) -> u32 {
+        if self.enabled {
+            (60000 / self.bpm).max(1)
+        } else {
+            0
+        }
+    }
+
+    /// Avança o relógio e diz se este tick é uma batida (`MasterTimer::isBeat`).
+    pub fn tick(&mut self, elapsed_ms: u32) -> bool {
+        if !self.enabled {
+            return false;
+        }
+        let duration = (60000 / self.bpm).max(1);
+        self.timer_ms = self.timer_ms.saturating_add(elapsed_ms);
+        if self.timer_ms >= duration {
+            self.timer_ms -= duration; // carrega o delta (m_lastBeatOffset)
+            return true;
+        }
+        false
+    }
 }
 
 /// Estado de runtime da coleção: filhos na ordem do `<Step>` e os que ainda
@@ -61,6 +113,10 @@ pub struct MasterTimer {
     scene_defs: HashMap<u32, Scene>,
     matrix_defs: HashMap<u32, RgbMatrix>,
     collection_defs: HashMap<u32, Collection>,
+    chaser_defs: HashMap<u32, Chaser>,
+    /// `<BeatGenerator>` (Internal/BPM); `beat` vale para o tick corrente.
+    beat_clock: BeatClock,
+    beat: bool,
     /// A lista de funções rodando, na ordem de entrada.
     running: Vec<Running>,
     /// `m_startQueue`: drenada no fim da fase de funções (`preRun` + `write`).
@@ -87,6 +143,7 @@ impl MasterTimer {
         let mut scene_defs = HashMap::new();
         let mut matrix_defs = HashMap::new();
         let mut collection_defs = HashMap::new();
+        let mut chaser_defs = HashMap::new();
         for function in &workspace.engine.functions {
             match function.kind {
                 FunctionKind::Scene => {
@@ -102,6 +159,11 @@ impl MasterTimer {
                 FunctionKind::Collection => {
                     if let Some(collection) = Collection::from_element(&function.element) {
                         collection_defs.insert(collection.id, collection);
+                    }
+                }
+                FunctionKind::Chaser => {
+                    if let Some(chaser) = Chaser::from_element(&function.element) {
+                        chaser_defs.insert(chaser.id, chaser);
                     }
                 }
                 _ => {}
@@ -141,6 +203,9 @@ impl MasterTimer {
             scene_defs,
             matrix_defs,
             collection_defs,
+            chaser_defs,
+            beat_clock: BeatClock::from_map(workspace.engine.input_output_map.as_ref()),
+            beat: false,
             running: Vec::new(),
             start_queue: Vec::new(),
             flashing: Vec::new(),
@@ -341,7 +406,8 @@ impl MasterTimer {
         }
         let known = self.scene_defs.contains_key(&id)
             || self.matrix_defs.contains_key(&id)
-            || self.collection_defs.contains_key(&id);
+            || self.collection_defs.contains_key(&id)
+            || self.chaser_defs.contains_key(&id);
         if !known {
             return false;
         }
@@ -435,6 +501,8 @@ impl MasterTimer {
     /// Um frame: funções (`write` + dreno da fila) → sources → universos.
     /// Devolve o `hasChanged` por universo (o `dataChanged` do patch de saída).
     pub fn tick(&mut self, elapsed_ms: u32) -> Vec<bool> {
+        // A batida nasce no início do tick e vale para ele (f3a §2).
+        self.beat = self.beat_clock.tick(elapsed_ms);
         self.timer_tick_functions();
         self.run_sources();
         let changed: Vec<bool> = self
@@ -459,12 +527,16 @@ impl MasterTimer {
             {
                 let running = &mut self.running;
                 let doc = &mut self.doc;
+                let scene_defs = &self.scene_defs;
+                let beat = self.beat;
                 for index in 0..running.len() {
                     let entry = &mut running[index];
                     if entry.stopped {
                         remove.push(index);
                         stopped_a_function = true;
-                    } else if first_iteration && !write_running(&mut entry.function, doc) {
+                    } else if first_iteration
+                        && !write_running(&mut entry.function, doc, scene_defs, beat)
+                    {
                         entry.stopped = true; // `stop(master)` durante o write
                     }
                 }
@@ -494,6 +566,7 @@ impl MasterTimer {
             RunningFunction::Collection(mut run) => {
                 children = std::mem::take(&mut run.running_children)
             }
+            RunningFunction::Chaser(mut run) => run.post_run(&mut self.doc),
         }
         // `slotChildStopped`: nenhuma coleção segura um filho já parado.
         for running in &mut self.running {
@@ -557,6 +630,18 @@ impl MasterTimer {
             for child in children {
                 self.start_queue.push(child); // `Collection::preRun`
             }
+            return;
+        }
+        if let Some(template) = self.chaser_defs.get(&id) {
+            let mut run = ChaserRun::new(template.clone());
+            // O dreno do fork dá o primeiro `write` no mesmo tick (a cena já faz
+            // isso via `Scene::write` no `prepare_and_push`).
+            let wrote = run.write(&mut self.doc, &self.scene_defs, self.beat, TICK_MS);
+            self.running.push(Running {
+                id,
+                function: RunningFunction::Chaser(run),
+                stopped: !wrote,
+            });
         }
     }
 
@@ -596,6 +681,7 @@ impl MasterTimer {
                 RunningFunction::Scene(scene) => scene.set_intensity(doc, intensity),
                 RunningFunction::RgbMatrix(matrix) => matrix.set_intensity(doc, intensity),
                 RunningFunction::Collection(_) => {} // v1: não propaga aos filhos
+                RunningFunction::Chaser(_) => {}     // idem (o Cue List traz o fader)
             }
         }
         if let Some(template) = self.scene_defs.get_mut(&id) {
@@ -828,9 +914,20 @@ impl MasterTimer {
                         }
                     }
                     RunningFunction::Collection(_) => {}
+                    RunningFunction::Chaser(_) => {}
                 }
             }
         }
+    }
+
+    /// Passo corrente de um chaser rodando (UI/diagnóstico).
+    pub fn chaser_step(&self, id: u32) -> Option<i32> {
+        self.running
+            .iter()
+            .find_map(|running| match &running.function {
+                RunningFunction::Chaser(run) if running.id == id => Some(run.current_step_index()),
+                _ => None,
+            })
     }
 
     /// Template da cena (leitura — protocolo e testes).
@@ -982,7 +1079,12 @@ impl MasterTimer {
 }
 
 /// `write()` da função do tick; `false` = `stop(master)` pedido no meio do write.
-fn write_running(function: &mut RunningFunction, doc: &mut Doc) -> bool {
+fn write_running(
+    function: &mut RunningFunction,
+    doc: &mut Doc,
+    scenes: &HashMap<u32, Scene>,
+    beat: bool,
+) -> bool {
     match function {
         RunningFunction::Scene(scene) => {
             scene.write(doc); // só a primeira write cria faders (fork)
@@ -991,6 +1093,7 @@ fn write_running(function: &mut RunningFunction, doc: &mut Doc) -> bool {
         RunningFunction::RgbMatrix(matrix) => matrix.write(doc, TICK_MS),
         // `Collection::write` para quando todos os filhos pararam.
         RunningFunction::Collection(run) => !run.running_children.is_empty(),
+        RunningFunction::Chaser(run) => run.write(doc, scenes, beat, TICK_MS),
     }
 }
 
@@ -1033,6 +1136,96 @@ mod tests {
         let mut timer = MasterTimer::new(&workspace, &defs(), &scripts());
         timer.set_mode(Mode::Operate); // operação (Design gateia os widgets)
         timer
+    }
+
+    /// Chaser dentro do timer: start para a função, passos avançam no tick e o
+    /// fim do SingleShot para sozinho (com o fade-out).
+    #[test]
+    fn chaser_runs_on_the_timer() {
+        let timer = make_timer(
+            "<Function ID=\"0\" Type=\"Scene\" Name=\"A\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,255</FixtureVal></Function>\
+             <Function ID=\"1\" Type=\"Scene\" Name=\"B\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,100</FixtureVal></Function>\
+             <Function ID=\"10\" Type=\"Chaser\" Name=\"C\"><Tempo>Time</Tempo><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><Direction>Forward</Direction><RunOrder>SingleShot</RunOrder><SpeedModes FadeIn=\"Common\" FadeOut=\"Common\" Duration=\"PerStep\"/><Step Number=\"0\" FadeIn=\"0\" Hold=\"40\" FadeOut=\"0\">0</Step><Step Number=\"1\" FadeIn=\"0\" Hold=\"40\" FadeOut=\"0\">1</Step></Function>",
+            "",
+        );
+        let mut timer = timer;
+        assert!(timer.start_function(10));
+        timer.tick(20); // passo 0 (elapsed 20)
+        assert_eq!(channel(&timer, 0), 255);
+        timer.tick(20); // elapsed 40
+        timer.tick(20); // fecha o 0 → passo 1
+        assert_eq!(channel(&timer, 0), 100);
+        timer.tick(20);
+        timer.tick(20); // fecha o 1 → SingleShot termina
+        timer.tick(20); // postRun (stop com fade)
+        assert!(!timer.is_running(10));
+        timer.tick(20);
+        assert_eq!(channel(&timer, 0), 0, "fade-out do fim");
+    }
+
+    /// Chaser em Beats: passos contam batidas (o cenário do gate, com os mesmos
+    /// números) e um print do passo por tick para conferir contra o oráculo.
+    #[test]
+    fn chaser_beats_step_timing() {
+        let xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine><InputOutputMap><BeatGenerator BeatType=\"Internal\" BPM=\"150\"/><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>".to_string()
+            + FIXTURE
+            + "<Function ID=\"21\" Type=\"Scene\" Name=\"A\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,10,2,0</FixtureVal></Function>\
+               <Function ID=\"22\" Type=\"Scene\" Name=\"B\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,200,2,255</FixtureVal></Function>\
+               <Function ID=\"23\" Type=\"Scene\" Name=\"C\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,255,2,0</FixtureVal></Function>\
+               <Function ID=\"24\" Type=\"Chaser\" Name=\"Ch\"><Tempo>Beats</Tempo><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"1000\"/><Direction>Forward</Direction><RunOrder>Loop</RunOrder><SpeedModes FadeIn=\"PerStep\" FadeOut=\"PerStep\" Duration=\"PerStep\"/>\
+               <Step Number=\"0\" FadeIn=\"1000\" Hold=\"2000\" FadeOut=\"500\">21</Step>\
+               <Step Number=\"1\" FadeIn=\"0\" Hold=\"1000\" FadeOut=\"1000\">22</Step>\
+               <Step Number=\"2\" FadeIn=\"500\" Hold=\"1500\" FadeOut=\"0\">23</Step></Function></Engine></Workspace>";
+        let workspace = Workspace::load(&xml).unwrap();
+        let mut timer = MasterTimer::new(&workspace, &defs(), &scripts());
+        timer.set_mode(Mode::Operate);
+        assert!(timer.start_function(24));
+        let mut events: Vec<(u64, i32)> = Vec::new();
+        let mut previous = None;
+        for tick in 1..=200u64 {
+            timer.tick(20);
+            if let Some(step) = timer.chaser_step(24) {
+                if previous != Some(step) {
+                    events.push((tick, step));
+                    previous = Some(step);
+                }
+            }
+        }
+        // A = 3000 milli-beats = 3 batidas (60 ticks), B = 1000 (20), C = 2000 (40).
+        assert_eq!(
+            events.iter().take(5).cloned().collect::<Vec<_>>(),
+            vec![(1, 0), (60, 1), (80, 2), (120, 0), (180, 1)],
+            "troca de passo fora da grade das batidas: {events:?}"
+        );
+    }
+
+    /// `<BeatGenerator Internal BPM>`: batida a cada 60000/BPM ms, com carrego.
+    #[test]
+    fn beat_clock_internal() {
+        let mut clock = BeatClock {
+            enabled: true,
+            bpm: 150, // 400 ms
+            timer_ms: 0,
+        };
+        let mut beats = 0;
+        for _ in 0..20 {
+            if clock.tick(20) {
+                beats += 1;
+            }
+        }
+        assert_eq!(beats, 1, "400 ms = 20 ticks");
+        // Um tick atrasado (dt de 25) carrega o delta para o próximo.
+        let mut offset_clock = BeatClock {
+            enabled: true,
+            bpm: 150,
+            timer_ms: 0,
+        };
+        assert!(!offset_clock.tick(395));
+        assert!(offset_clock.tick(25)); // 420 ≥ 400, carrega 20
+        for _ in 0..18 {
+            assert!(!offset_clock.tick(20));
+        }
+        assert!(offset_clock.tick(20), "o delta de 20 correu a grade");
     }
 
     fn corpus_timer() -> MasterTimer {
