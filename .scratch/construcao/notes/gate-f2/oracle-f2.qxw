@@ -1,0 +1,759 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE Workspace>
+<Workspace xmlns="http://www.qlcplus.org/Workspace" CurrentWindow="VirtualConsole">
+ <Creator>
+  <Name>Q Light Controller Plus</Name>
+  <Version>4.14.5 GIT</Version>
+  <Author>Eric Masaro Nakamura Bafa</Author>
+ </Creator>
+ <Engine Autostart="21">
+  <InputOutputMap>
+   <BeatGenerator BeatType="Disabled" BPM="0"/>
+   <NetworkServer Type="Native" AutoStart="False" Name="" Password=""/>
+   <Universe Name="Universe 1" ID="0">
+    <Output Plugin="ArtNet" Name="OpenLights harness" UID="" Line="0">
+     <PluginParameters outputIP="127.0.0.1" outputUni="0" transmitMode="Full"/>
+    </Output>
+   </Universe>
+   <Universe Name="Universe 2" ID="1"/>
+   <Universe Name="Universe 3" ID="2"/>
+   <Universe Name="Universe 4" ID="3"/>
+  </InputOutputMap>
+  <Fixture>
+   <Manufacturer>Generic</Manufacturer>
+   <Model>MiniLED</Model>
+   <Mode>6ch</Mode>
+   <ID>0</ID>
+   <Name>MiniLED #1</Name>
+   <Universe>0</Universe>
+   <Address>0</Address>
+   <Channels>6</Channels>
+  </Fixture>
+  <Fixture>
+   <Manufacturer>Generic</Manufacturer>
+   <Model>MiniLED</Model>
+   <Mode>6ch</Mode>
+   <ID>1</ID>
+   <Name>MiniLED #2</Name>
+   <Universe>0</Universe>
+   <Address>16</Address>
+   <Channels>6</Channels>
+  </Fixture>
+  <Fixture>
+   <Manufacturer>Generic</Manufacturer>
+   <Model>MiniLED</Model>
+   <Mode>6ch</Mode>
+   <ID>2</ID>
+   <Name>MiniLED #3</Name>
+   <Universe>0</Universe>
+   <Address>32</Address>
+   <Channels>6</Channels>
+  </Fixture>
+  <Fixture>
+   <Manufacturer>Generic</Manufacturer>
+   <Model>MiniLED</Model>
+   <Mode>6ch</Mode>
+   <ID>3</ID>
+   <Name>MiniLED #4</Name>
+   <Universe>0</Universe>
+   <Address>48</Address>
+   <Channels>6</Channels>
+  </Fixture>
+  <Fixture>
+   <Manufacturer>Generic</Manufacturer>
+   <Model>MiniLED</Model>
+   <Mode>6ch</Mode>
+   <ID>4</ID>
+   <Name>MiniLED #5</Name>
+   <Universe>0</Universe>
+   <Address>64</Address>
+   <Channels>6</Channels>
+  </Fixture>
+  <Fixture>
+   <Manufacturer>Generic</Manufacturer>
+   <Model>MiniLED</Model>
+   <Mode>6ch</Mode>
+   <ID>5</ID>
+   <Name>MiniLED #6</Name>
+   <Universe>0</Universe>
+   <Address>80</Address>
+   <Channels>6</Channels>
+  </Fixture>
+  <Fixture>
+   <Manufacturer>Generic</Manufacturer>
+   <Model>MiniLED</Model>
+   <Mode>6ch</Mode>
+   <ID>6</ID>
+   <Name>MiniLED #7</Name>
+   <Universe>0</Universe>
+   <Address>96</Address>
+   <Channels>6</Channels>
+  </Fixture>
+  <Fixture>
+   <Manufacturer>Generic</Manufacturer>
+   <Model>Generic Smoke</Model>
+   <Mode>Normal</Mode>
+   <ID>8</ID>
+   <Name>Generic Smoke</Name>
+   <Universe>0</Universe>
+   <Address>410</Address>
+   <Channels>2</Channels>
+  </Fixture>
+  <Fixture>
+   <Manufacturer>Generic</Manufacturer>
+   <Model>MiniLED</Model>
+   <Mode>6ch</Mode>
+   <ID>9</ID>
+   <Name>MiniLED</Name>
+   <Universe>0</Universe>
+   <Address>112</Address>
+   <Channels>6</Channels>
+  </Fixture>
+  <FixtureGroup ID="0">
+   <Name>MiniLED H</Name>
+   <Size X="8" Y="1"/>
+   <Head X="0" Y="0" Fixture="0">0</Head>
+   <Head X="1" Y="0" Fixture="1">0</Head>
+   <Head X="2" Y="0" Fixture="2">0</Head>
+   <Head X="3" Y="0" Fixture="3">0</Head>
+   <Head X="4" Y="0" Fixture="4">0</Head>
+   <Head X="5" Y="0" Fixture="5">0</Head>
+   <Head X="6" Y="0" Fixture="6">0</Head>
+   <Head X="7" Y="0" Fixture="9">0</Head>
+  </FixtureGroup>
+  <FixtureGroup ID="1">
+   <Name>miniled hard H</Name>
+   <Size X="27" Y="1"/>
+   <Head X="0" Y="0" Fixture="0">0</Head>
+   <Head X="1" Y="0" Fixture="1">0</Head>
+   <Head X="2" Y="0" Fixture="2">0</Head>
+   <Head X="3" Y="0" Fixture="3">0</Head>
+   <Head X="4" Y="0" Fixture="4">0</Head>
+   <Head X="5" Y="0" Fixture="5">0</Head>
+   <Head X="6" Y="0" Fixture="6">0</Head>
+   <Head X="7" Y="0" Fixture="9">0</Head>
+  </FixtureGroup>
+  <ChannelsGroup ID="0" Name="dimmer" Value="0">0,0,1,0,2,0,3,0,4,0,5,0,6,0,9,0</ChannelsGroup>
+  <ChannelsGroup ID="1" Name="rgbw" Value="0">0,2,0,3,0,4,1,2,1,3,1,4,2,2,2,3,2,4,3,2,3,3,3,4,4,2,4,3,4,4,5,2,5,3,5,4,6,2,6,3,6,4,9,2,9,3,9,4</ChannelsGroup>
+  <ChannelsGroup ID="2" Name="strobe" Value="0">0,1,1,1,2,1,3,1,4,1,5,1,6,1,9,1</ChannelsGroup>
+  <ChannelsGroup ID="3" Name="whitebar" Value="0">0,5,1,5,2,5,3,5,4,5,5,5,6,5,9,5</ChannelsGroup>
+  <Function ID="0" Type="Scene" Name="MiniLED - Black - Scene">
+   <Speed FadeIn="0" FadeOut="64" Duration="0"/>
+  </Function>
+  <Function ID="1" Type="Scene" Name="Smoke ON">
+   <Speed FadeIn="0" FadeOut="1" Duration="0"/>
+   <FixtureVal ID="8">0,6</FixtureVal>
+  </Function>
+  <Function ID="2" Type="Scene" Name="MiniLED BLUE">
+   <Speed FadeIn="0" FadeOut="1" Duration="0"/>
+   <ChannelGroupsVal>1,0</ChannelGroupsVal>
+   <FixtureVal ID="0">2,0,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="1">2,0,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="2">2,0,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="3">2,0,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="4">2,0,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="5">2,0,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="6">2,0,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="9">2,0,3,0,4,255,5,0</FixtureVal>
+  </Function>
+  <Function ID="3" Type="Scene" Name="MiniLED - OFF">
+   <Speed FadeIn="0" FadeOut="1" Duration="0"/>
+  </Function>
+  <Function ID="4" Type="RGBMatrix" Name="Sine" BlendMode="Subtractive">
+   <Speed FadeIn="550" FadeOut="860" Duration="818"/>
+   <Direction>Forward</Direction>
+   <RunOrder>Loop</RunOrder>
+   <Algorithm Type="RGBLua">Onda Sine Continua</Algorithm>
+   <SpeedMultiplier>0.9</SpeedMultiplier>
+   <Color Index="0">4294967295</Color>
+   <ControlMode>Dimmer</ControlMode>
+   <FixtureGroup>0</FixtureGroup>
+   <Property Name="orientation" Value="Horizontal"/>
+   <Property Name="resolution" Value="12"/>
+  </Function>
+  <Function ID="5" Type="Scene" Name="MiniLED ON">
+   <Speed FadeIn="0" FadeOut="0" Duration="0"/>
+   <ChannelGroupsVal>0,0</ChannelGroupsVal>
+   <FixtureVal ID="0">0,255,1,0</FixtureVal>
+   <FixtureVal ID="1">0,255,1,0</FixtureVal>
+   <FixtureVal ID="2">0,255,1,0</FixtureVal>
+   <FixtureVal ID="3">0,255,1,0</FixtureVal>
+   <FixtureVal ID="4">0,255,1,0</FixtureVal>
+   <FixtureVal ID="5">0,255,1,0</FixtureVal>
+   <FixtureVal ID="6">0,255,1,0</FixtureVal>
+   <FixtureVal ID="9">0,255,1,0</FixtureVal>
+  </Function>
+  <Function ID="6" Type="Scene" Name="MiniLED RED">
+   <Speed FadeIn="0" FadeOut="1" Duration="0"/>
+   <ChannelGroupsVal>1,0</ChannelGroupsVal>
+   <FixtureVal ID="0">2,255,3,0,4,0,5,0</FixtureVal>
+   <FixtureVal ID="1">2,255,3,0,4,0,5,0</FixtureVal>
+   <FixtureVal ID="2">2,255,3,0,4,0,5,0</FixtureVal>
+   <FixtureVal ID="3">2,255,3,0,4,0,5,0</FixtureVal>
+   <FixtureVal ID="4">2,255,3,0,4,0,5,0</FixtureVal>
+   <FixtureVal ID="5">2,255,3,0,4,0,5,0</FixtureVal>
+   <FixtureVal ID="6">2,255,3,0,4,0,5,0</FixtureVal>
+   <FixtureVal ID="9">2,255,3,0,4,0,5,0</FixtureVal>
+  </Function>
+  <Function ID="7" Type="Scene" Name="MiniLED Strobe">
+   <Speed FadeIn="0" FadeOut="2" Duration="0"/>
+   <ChannelGroupsVal>2,0</ChannelGroupsVal>
+   <FixtureVal ID="0">1,237</FixtureVal>
+   <FixtureVal ID="1">1,237</FixtureVal>
+   <FixtureVal ID="2">1,237</FixtureVal>
+   <FixtureVal ID="3">1,237</FixtureVal>
+   <FixtureVal ID="4">1,237</FixtureVal>
+   <FixtureVal ID="5">1,237</FixtureVal>
+   <FixtureVal ID="6">1,237</FixtureVal>
+   <FixtureVal ID="9">1,237</FixtureVal>
+  </Function>
+  <Function ID="8" Type="RGBMatrix" Name="Sine (Copy)">
+   <Speed FadeIn="70" FadeOut="251" Duration="1078"/>
+   <Direction>Forward</Direction>
+   <RunOrder>Loop</RunOrder>
+   <Algorithm Type="RGBLua">Onda Sine Continua</Algorithm>
+   <SpeedMultiplier>2</SpeedMultiplier>
+   <Color Index="0">4294967295</Color>
+   <ControlMode>White</ControlMode>
+   <FixtureGroup>0</FixtureGroup>
+   <Property Name="resolution" Value="16"/>
+  </Function>
+  <Function ID="9" Type="Scene" Name="MiniLED AMBAR">
+   <Speed FadeIn="0" FadeOut="1" Duration="0"/>
+   <ChannelGroupsVal>1,0</ChannelGroupsVal>
+   <FixtureVal ID="0">2,255,3,143,4,0,5,0</FixtureVal>
+   <FixtureVal ID="1">2,255,3,143,4,0,5,0</FixtureVal>
+   <FixtureVal ID="2">2,255,3,143,4,0,5,0</FixtureVal>
+   <FixtureVal ID="3">2,255,3,143,4,0,5,0</FixtureVal>
+   <FixtureVal ID="4">2,255,3,143,4,0,5,0</FixtureVal>
+   <FixtureVal ID="5">2,255,3,143,4,0,5,0</FixtureVal>
+   <FixtureVal ID="6">2,255,3,143,4,0,5,0</FixtureVal>
+   <FixtureVal ID="9">2,255,3,143,4,0,5,0</FixtureVal>
+  </Function>
+  <Function ID="10" Type="Scene" Name="MiniLED ROXO">
+   <Speed FadeIn="0" FadeOut="1" Duration="0"/>
+   <ChannelGroupsVal>1,0</ChannelGroupsVal>
+   <FixtureVal ID="0">2,165,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="1">2,165,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="2">2,165,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="3">2,165,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="4">2,165,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="5">2,165,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="6">2,165,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="9">2,165,3,0,4,255,5,0</FixtureVal>
+  </Function>
+  <Function ID="11" Type="Scene" Name="MiniLED VERDE">
+   <Speed FadeIn="0" FadeOut="1" Duration="0"/>
+   <ChannelGroupsVal>1,0</ChannelGroupsVal>
+   <FixtureVal ID="0">2,0,3,255,4,0,5,0</FixtureVal>
+   <FixtureVal ID="1">2,0,3,255,4,0,5,0</FixtureVal>
+   <FixtureVal ID="2">2,0,3,255,4,0,5,0</FixtureVal>
+   <FixtureVal ID="3">2,0,3,255,4,0,5,0</FixtureVal>
+   <FixtureVal ID="4">2,0,3,255,4,0,5,0</FixtureVal>
+   <FixtureVal ID="5">2,0,3,255,4,0,5,0</FixtureVal>
+   <FixtureVal ID="6">2,0,3,255,4,0,5,0</FixtureVal>
+   <FixtureVal ID="9">2,0,3,255,4,0,5,0</FixtureVal>
+  </Function>
+  <Function ID="12" Type="Scene" Name="MiniLED CIANO">
+   <Speed FadeIn="0" FadeOut="1" Duration="0"/>
+   <ChannelGroupsVal>1,0</ChannelGroupsVal>
+   <FixtureVal ID="0">2,0,3,255,4,255,5,0</FixtureVal>
+   <FixtureVal ID="1">2,0,3,255,4,255,5,0</FixtureVal>
+   <FixtureVal ID="2">2,0,3,255,4,255,5,0</FixtureVal>
+   <FixtureVal ID="3">2,0,3,255,4,255,5,0</FixtureVal>
+   <FixtureVal ID="4">2,0,3,255,4,255,5,0</FixtureVal>
+   <FixtureVal ID="5">2,0,3,255,4,255,5,0</FixtureVal>
+   <FixtureVal ID="6">2,0,3,255,4,255,5,0</FixtureVal>
+   <FixtureVal ID="9">2,0,3,255,4,255,5,0</FixtureVal>
+  </Function>
+  <Function ID="13" Type="Scene" Name="MiniLED MAGENTA">
+   <Speed FadeIn="0" FadeOut="1" Duration="0"/>
+   <ChannelGroupsVal>1,0</ChannelGroupsVal>
+   <FixtureVal ID="0">2,255,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="1">2,255,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="2">2,255,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="3">2,255,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="4">2,255,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="5">2,255,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="6">2,255,3,0,4,255,5,0</FixtureVal>
+   <FixtureVal ID="9">2,255,3,0,4,255,5,0</FixtureVal>
+  </Function>
+  <Function ID="14" Type="Scene" Name="MiniLED WHITE ALL">
+   <Speed FadeIn="0" FadeOut="1" Duration="0"/>
+   <ChannelGroupsVal>1,0</ChannelGroupsVal>
+   <FixtureVal ID="0">2,255,3,255,4,255,5,0</FixtureVal>
+   <FixtureVal ID="1">2,255,3,255,4,255,5,0</FixtureVal>
+   <FixtureVal ID="2">2,255,3,255,4,255,5,0</FixtureVal>
+   <FixtureVal ID="3">2,255,3,255,4,255,5,0</FixtureVal>
+   <FixtureVal ID="4">2,255,3,255,4,255,5,0</FixtureVal>
+   <FixtureVal ID="5">2,255,3,255,4,255,5,0</FixtureVal>
+   <FixtureVal ID="6">2,255,3,255,4,255,5,0</FixtureVal>
+   <FixtureVal ID="9">2,255,3,255,4,255,5,0</FixtureVal>
+  </Function>
+  <Function ID="15" Type="RGBMatrix" Name="White Pulse">
+   <Speed FadeIn="1" FadeOut="0" Duration="465"/>
+   <Direction>Forward</Direction>
+   <RunOrder>SingleShot</RunOrder>
+   <Algorithm Type="RGBLua">Onda Sine Continua</Algorithm>
+   <Color Index="0">4294967295</Color>
+   <ControlMode>White</ControlMode>
+   <FixtureGroup>0</FixtureGroup>
+   <Property Name="resolution" Value="16"/>
+  </Function>
+  <Function ID="16" Type="Scene" Name="MiniLED WHITE ALL BAR">
+   <Speed FadeIn="0" FadeOut="1" Duration="0"/>
+   <ChannelGroupsVal>3,0</ChannelGroupsVal>
+   <FixtureVal ID="0">5,255</FixtureVal>
+   <FixtureVal ID="1">5,255</FixtureVal>
+   <FixtureVal ID="2">5,255</FixtureVal>
+   <FixtureVal ID="3">5,255</FixtureVal>
+   <FixtureVal ID="4">5,255</FixtureVal>
+   <FixtureVal ID="5">5,255</FixtureVal>
+   <FixtureVal ID="6">5,255</FixtureVal>
+   <FixtureVal ID="9">5,255</FixtureVal>
+  </Function>
+  <Function ID="17" Type="Scene" Name="Base">
+   <Speed FadeIn="0" FadeOut="1" Duration="0"/>
+   <ChannelGroupsVal>1,0</ChannelGroupsVal>
+   <FixtureVal ID="0">0,156,2,255,3,217,4,126,5,82</FixtureVal>
+   <FixtureVal ID="1">0,156,2,255,3,217,4,126,5,82</FixtureVal>
+   <FixtureVal ID="2">0,156,2,255,3,217,4,126,5,82</FixtureVal>
+   <FixtureVal ID="3">0,156,2,255,3,217,4,126,5,82</FixtureVal>
+   <FixtureVal ID="4">0,156,2,255,3,217,4,126,5,82</FixtureVal>
+   <FixtureVal ID="5">0,156,2,255,3,217,4,126,5,82</FixtureVal>
+   <FixtureVal ID="6">0,156,2,255,3,217,4,126,5,82</FixtureVal>
+   <FixtureVal ID="9">0,156,2,255,3,217,4,126,5,82</FixtureVal>
+  </Function>
+  <Function ID="18" Type="Scene" Name="New Scene 18">
+   <Speed FadeIn="0" FadeOut="0" Duration="0"/>
+  </Function>
+  <Function ID="19" Type="Scene" Name="MiniLED ON Fadeout">
+   <Speed FadeIn="0" FadeOut="338" Duration="0"/>
+   <ChannelGroupsVal>0,0</ChannelGroupsVal>
+   <FixtureVal ID="0">0,255,1,0</FixtureVal>
+   <FixtureVal ID="1">0,255,1,0</FixtureVal>
+   <FixtureVal ID="2">0,255,1,0</FixtureVal>
+   <FixtureVal ID="3">0,255,1,0</FixtureVal>
+   <FixtureVal ID="4">0,255,1,0</FixtureVal>
+   <FixtureVal ID="5">0,255,1,0</FixtureVal>
+   <FixtureVal ID="6">0,255,1,0</FixtureVal>
+   <FixtureVal ID="9">0,255,1,0</FixtureVal>
+  </Function>
+  <Function ID="20" Type="Scene" Name="New Scene 20">
+   <Speed FadeIn="0" FadeOut="0" Duration="0"/>
+  </Function>
+  <Function ID="21" Type="Scene" Name="Gate F2">
+   <Speed FadeIn="1000" FadeOut="0" Duration="0"/>
+   <FixtureVal ID="0">0,10</FixtureVal>
+   <FixtureVal ID="1">0,40</FixtureVal>
+   <FixtureVal ID="2">0,90</FixtureVal>
+   <FixtureVal ID="3">0,130</FixtureVal>
+   <FixtureVal ID="4">0,170</FixtureVal>
+   <FixtureVal ID="5">0,210</FixtureVal>
+   <FixtureVal ID="6">0,240</FixtureVal>
+   <FixtureVal ID="9">0,255</FixtureVal>
+  </Function>
+  <Function ID="22" Type="Scene" Name="Gate F2 Dump">
+   <Speed FadeIn="0" FadeOut="0" Duration="0"/>
+   <FixtureVal ID="0">0,77</FixtureVal>
+  </Function>
+  <Monitor DisplayMode="0" ShowLabels="0">
+   <Font>Arial,12,-1,5,400,0,0,0,0,0,0,0,0,0,0,1,,0,0</Font>
+   <ChannelStyle>0</ChannelStyle>
+   <ValueStyle>1</ValueStyle>
+   <Grid Width="5" Height="3" Depth="5" Units="0"/>
+  </Monitor>
+ </Engine>
+ <VirtualConsole>
+  <Frame Caption="">
+   <Appearance>
+    <FrameStyle>None</FrameStyle>
+    <ForegroundColor>Default</ForegroundColor>
+    <BackgroundColor>Default</BackgroundColor>
+    <BackgroundImage>None</BackgroundImage>
+    <Font>Default</Font>
+   </Appearance>
+   <Frame Caption="" ID="0">
+    <Appearance>
+     <FrameStyle>Sunken</FrameStyle>
+     <ForegroundColor>Default</ForegroundColor>
+     <BackgroundColor>Default</BackgroundColor>
+     <BackgroundImage>None</BackgroundImage>
+     <Font>Default</Font>
+    </Appearance>
+    <WindowState Visible="True" X="0" Y="80" Width="320" Height="240"/>
+    <AllowChildren>False</AllowChildren>
+    <AllowResize>True</AllowResize>
+    <ShowHeader>False</ShowHeader>
+    <ShowEnableButton>True</ShowEnableButton>
+    <Collapsed>False</Collapsed>
+    <Disabled>False</Disabled>
+    <Button Caption="White pulse" ID="1" Icon="">
+     <WindowState Visible="True" X="0" Y="0" Width="80" Height="80"/>
+     <Appearance>
+      <FrameStyle>None</FrameStyle>
+      <ForegroundColor>Default</ForegroundColor>
+      <BackgroundColor>Default</BackgroundColor>
+      <BackgroundImage>None</BackgroundImage>
+      <Font>Default</Font>
+     </Appearance>
+     <Function ID="15"/>
+     <Action Override="0" ForceLTP="0">Flash</Action>
+     <Key>E</Key>
+     <Intensity Adjust="False">100</Intensity>
+    </Button>
+    <Button Caption="MiniLED ON" ID="2" Icon="">
+     <WindowState Visible="True" X="80" Y="0" Width="80" Height="80"/>
+     <Appearance>
+      <FrameStyle>None</FrameStyle>
+      <ForegroundColor>Default</ForegroundColor>
+      <BackgroundColor>Default</BackgroundColor>
+      <BackgroundImage>None</BackgroundImage>
+      <Font>Default</Font>
+     </Appearance>
+     <Function ID="5"/>
+     <Action>Toggle</Action>
+     <Intensity Adjust="False">100</Intensity>
+    </Button>
+    <Button Caption="100% Pulse" ID="3" Icon="">
+     <WindowState Visible="True" X="160" Y="0" Width="80" Height="80"/>
+     <Appearance>
+      <FrameStyle>None</FrameStyle>
+      <ForegroundColor>Default</ForegroundColor>
+      <BackgroundColor>Default</BackgroundColor>
+      <BackgroundImage>None</BackgroundImage>
+      <Font>Default</Font>
+     </Appearance>
+     <Function ID="19"/>
+     <Action Override="0" ForceLTP="0">Flash</Action>
+     <Key>R</Key>
+     <Intensity Adjust="False">100</Intensity>
+    </Button>
+    <Button Caption="MiniLED Strobe" ID="4" Icon="">
+     <WindowState Visible="True" X="240" Y="0" Width="80" Height="80"/>
+     <Appearance>
+      <FrameStyle>None</FrameStyle>
+      <ForegroundColor>Default</ForegroundColor>
+      <BackgroundColor>Default</BackgroundColor>
+      <BackgroundImage>None</BackgroundImage>
+      <Font>Default</Font>
+     </Appearance>
+     <Function ID="7"/>
+     <Action Override="0" ForceLTP="0">Flash</Action>
+     <Key>Space</Key>
+     <Intensity Adjust="False">100</Intensity>
+    </Button>
+    <Button Caption="Sine" ID="5" Icon="">
+     <WindowState Visible="True" X="0" Y="80" Width="80" Height="80"/>
+     <Appearance>
+      <FrameStyle>None</FrameStyle>
+      <ForegroundColor>Default</ForegroundColor>
+      <BackgroundColor>Default</BackgroundColor>
+      <BackgroundImage>None</BackgroundImage>
+      <Font>Default</Font>
+     </Appearance>
+     <Function ID="4"/>
+     <Action>Toggle</Action>
+     <Key>S</Key>
+     <Intensity Adjust="False">100</Intensity>
+    </Button>
+    <Button Caption="Front Pulse" ID="6" Icon="">
+     <WindowState Visible="True" X="80" Y="80" Width="80" Height="80"/>
+     <Appearance>
+      <FrameStyle>Raised</FrameStyle>
+      <ForegroundColor>Default</ForegroundColor>
+      <BackgroundColor>Default</BackgroundColor>
+      <BackgroundImage>None</BackgroundImage>
+      <Font>Default</Font>
+     </Appearance>
+     <Function ID="16"/>
+     <Action Override="1" ForceLTP="0">Flash</Action>
+     <Key>F</Key>
+     <Intensity Adjust="False">100</Intensity>
+    </Button>
+    <Button Caption="White Radar" ID="7" Icon="">
+     <WindowState Visible="True" X="160" Y="80" Width="80" Height="80"/>
+     <Appearance>
+      <FrameStyle>None</FrameStyle>
+      <ForegroundColor>Default</ForegroundColor>
+      <BackgroundColor>Default</BackgroundColor>
+      <BackgroundImage>None</BackgroundImage>
+      <Font>Default</Font>
+     </Appearance>
+     <Function ID="8"/>
+     <Action>Toggle</Action>
+     <Key>W</Key>
+     <Intensity Adjust="False">100</Intensity>
+    </Button>
+    <Button Caption="MiniLED WHITE ALL" ID="8" Icon="">
+     <WindowState Visible="True" X="240" Y="80" Width="80" Height="80"/>
+     <Appearance>
+      <FrameStyle>None</FrameStyle>
+      <ForegroundColor>Default</ForegroundColor>
+      <BackgroundColor>Default</BackgroundColor>
+      <BackgroundImage>None</BackgroundImage>
+      <Font>Default</Font>
+     </Appearance>
+     <Function ID="14"/>
+     <Action Override="0" ForceLTP="0">Flash</Action>
+     <Key>Q</Key>
+     <Intensity Adjust="False">100</Intensity>
+    </Button>
+   </Frame>
+   <SpeedDial Caption="Sine" ID="9">
+    <WindowState Visible="True" X="0" Y="320" Width="160" Height="240"/>
+    <Appearance>
+     <FrameStyle>Sunken</FrameStyle>
+     <ForegroundColor>Default</ForegroundColor>
+     <BackgroundColor>4279703319</BackgroundColor>
+     <BackgroundImage>None</BackgroundImage>
+     <Font>Default</Font>
+    </Appearance>
+    <Visibility>127</Visibility>
+    <AbsoluteValue Minimum="0" Maximum="10000"/>
+    <Time>818</Time>
+    <Key>+</Key>
+    <Function FadeIn="0" FadeOut="0" Duration="6">4</Function>
+    <Preset ID="18" Factor="1">
+     <Name>1x</Name>
+     <Value>1000</Value>
+    </Preset>
+    <Preset ID="19" Factor="2">
+     <Name>2x</Name>
+     <Value>1000</Value>
+    </Preset>
+    <Preset ID="20" Factor="4">
+     <Name>4x</Name>
+     <Value>1000</Value>
+    </Preset>
+    <Preset ID="21" Factor="8">
+     <Name>8x</Name>
+     <Value>1000</Value>
+    </Preset>
+    <Preset ID="22" Factor="-2">
+     <Name>1/2x</Name>
+     <Value>1000</Value>
+    </Preset>
+    <Preset ID="23" Factor="-4">
+     <Name>1/4x</Name>
+     <Value>1000</Value>
+    </Preset>
+   </SpeedDial>
+   <Slider Caption="Global Transition" ID="10" WidgetStyle="Slider" InvertedAppearance="false">
+    <WindowState Visible="True" X="1040" Y="80" Width="80" Height="320"/>
+    <Appearance>
+     <FrameStyle>Sunken</FrameStyle>
+     <ForegroundColor>Default</ForegroundColor>
+     <BackgroundColor>Default</BackgroundColor>
+     <BackgroundImage>None</BackgroundImage>
+     <Font>Default</Font>
+    </Appearance>
+    <SliderMode ValueDisplayStyle="Exact" ClickAndGoType="None">GlobalTransition</SliderMode>
+    <Level LowLimit="0" HighLimit="255" Value="0"/>
+    <Playback>
+     <Function>4294967295</Function>
+    </Playback>
+   </Slider>
+   <Button Caption="smoke" ID="19" Icon="">
+    <WindowState Visible="True" X="400" Y="160" Width="50" Height="50"/>
+    <Appearance>
+     <FrameStyle>None</FrameStyle>
+     <ForegroundColor>Default</ForegroundColor>
+     <BackgroundColor>Default</BackgroundColor>
+     <BackgroundImage>None</BackgroundImage>
+     <Font>Default</Font>
+    </Appearance>
+    <Function ID="1"/>
+    <Action Override="0" ForceLTP="0">Flash</Action>
+    <Key>\</Key>
+    <Intensity Adjust="False">100</Intensity>
+   </Button>
+   <SpeedDial Caption="White Radar" ID="20">
+    <WindowState Visible="True" X="160" Y="320" Width="160" Height="240"/>
+    <Appearance>
+     <FrameStyle>Sunken</FrameStyle>
+     <ForegroundColor>Default</ForegroundColor>
+     <BackgroundColor>4279703319</BackgroundColor>
+     <BackgroundImage>None</BackgroundImage>
+     <Font>Default</Font>
+    </Appearance>
+    <Visibility>127</Visibility>
+    <AbsoluteValue Minimum="0" Maximum="10000"/>
+    <Time>1078</Time>
+    <Key>+</Key>
+    <Function FadeIn="0" FadeOut="0" Duration="6">8</Function>
+    <Preset ID="16" Factor="4">
+     <Name>4x</Name>
+     <Value>1000</Value>
+    </Preset>
+    <Preset ID="17" Factor="2">
+     <Name>2x</Name>
+     <Value>1000</Value>
+    </Preset>
+    <Preset ID="18" Factor="1">
+     <Name>1x</Name>
+     <Value>1000</Value>
+    </Preset>
+    <Preset ID="19" Factor="8">
+     <Name>8x</Name>
+     <Value>1000</Value>
+    </Preset>
+   </SpeedDial>
+   <Button Caption="Base" ID="22" Icon="">
+    <WindowState Visible="True" X="320" Y="240" Width="50" Height="50"/>
+    <Appearance>
+     <FrameStyle>None</FrameStyle>
+     <ForegroundColor>Default</ForegroundColor>
+     <BackgroundColor>Default</BackgroundColor>
+     <BackgroundImage>None</BackgroundImage>
+     <Font>Default</Font>
+    </Appearance>
+    <Function ID="17"/>
+    <Action>Toggle</Action>
+    <Intensity Adjust="False">100</Intensity>
+   </Button>
+   <SpeedDial Caption="White Pulse" ID="23">
+    <WindowState Visible="True" X="480" Y="320" Width="160" Height="160"/>
+    <Appearance>
+     <FrameStyle>Sunken</FrameStyle>
+     <ForegroundColor>Default</ForegroundColor>
+     <BackgroundColor>4279703319</BackgroundColor>
+     <BackgroundImage>None</BackgroundImage>
+     <Font>Default</Font>
+    </Appearance>
+    <Visibility>65663</Visibility>
+    <AbsoluteValue Minimum="0" Maximum="10000"/>
+    <Time>465</Time>
+    <Function FadeIn="0" FadeOut="0" Duration="6">15</Function>
+   </SpeedDial>
+   <Frame Caption="" ID="11">
+    <Appearance>
+     <FrameStyle>Sunken</FrameStyle>
+     <ForegroundColor>Default</ForegroundColor>
+     <BackgroundColor>Default</BackgroundColor>
+     <BackgroundImage>None</BackgroundImage>
+     <Font>Default</Font>
+    </Appearance>
+    <WindowState Visible="True" X="480" Y="0" Width="480" Height="320"/>
+    <AllowChildren>False</AllowChildren>
+    <AllowResize>False</AllowResize>
+    <ShowHeader>False</ShowHeader>
+    <ShowEnableButton>True</ShowEnableButton>
+    <Collapsed>False</Collapsed>
+    <Disabled>False</Disabled>
+    <Button Caption="MiniLED AMBAR" ID="12" Icon="">
+     <WindowState Visible="True" X="80" Y="80" Width="80" Height="80"/>
+     <Appearance>
+      <FrameStyle>None</FrameStyle>
+      <ForegroundColor>Default</ForegroundColor>
+      <BackgroundColor>Default</BackgroundColor>
+      <BackgroundImage>None</BackgroundImage>
+      <Font>Default</Font>
+     </Appearance>
+     <Function ID="9"/>
+     <Action>Toggle</Action>
+     <Intensity Adjust="False">100</Intensity>
+    </Button>
+    <Button Caption="MiniLED BLUE" ID="13" Icon="">
+     <WindowState Visible="True" X="160" Y="80" Width="80" Height="80"/>
+     <Appearance>
+      <FrameStyle>None</FrameStyle>
+      <ForegroundColor>Default</ForegroundColor>
+      <BackgroundColor>Default</BackgroundColor>
+      <BackgroundImage>None</BackgroundImage>
+      <Font>Default</Font>
+     </Appearance>
+     <Function ID="2"/>
+     <Action>Toggle</Action>
+     <Intensity Adjust="False">100</Intensity>
+    </Button>
+    <Button Caption="MiniLED CIANO" ID="14" Icon="">
+     <WindowState Visible="True" X="240" Y="80" Width="80" Height="80"/>
+     <Appearance>
+      <FrameStyle>None</FrameStyle>
+      <ForegroundColor>Default</ForegroundColor>
+      <BackgroundColor>Default</BackgroundColor>
+      <BackgroundImage>None</BackgroundImage>
+      <Font>Default</Font>
+     </Appearance>
+     <Function ID="12"/>
+     <Action>Toggle</Action>
+     <Intensity Adjust="False">100</Intensity>
+    </Button>
+    <Button Caption="MiniLED MAGENTA" ID="15" Icon="">
+     <WindowState Visible="True" X="320" Y="80" Width="80" Height="80"/>
+     <Appearance>
+      <FrameStyle>None</FrameStyle>
+      <ForegroundColor>Default</ForegroundColor>
+      <BackgroundColor>Default</BackgroundColor>
+      <BackgroundImage>None</BackgroundImage>
+      <Font>Default</Font>
+     </Appearance>
+     <Function ID="13"/>
+     <Action>Toggle</Action>
+     <Intensity Adjust="False">100</Intensity>
+    </Button>
+    <Button Caption="MiniLED RED" ID="16" Icon="">
+     <WindowState Visible="True" X="80" Y="160" Width="80" Height="80"/>
+     <Appearance>
+      <FrameStyle>None</FrameStyle>
+      <ForegroundColor>Default</ForegroundColor>
+      <BackgroundColor>Default</BackgroundColor>
+      <BackgroundImage>None</BackgroundImage>
+      <Font>Default</Font>
+     </Appearance>
+     <Function ID="6"/>
+     <Action>Toggle</Action>
+     <Intensity Adjust="False">100</Intensity>
+    </Button>
+    <Button Caption="MiniLED ROXO" ID="17" Icon="">
+     <WindowState Visible="True" X="160" Y="160" Width="80" Height="80"/>
+     <Appearance>
+      <FrameStyle>None</FrameStyle>
+      <ForegroundColor>Default</ForegroundColor>
+      <BackgroundColor>Default</BackgroundColor>
+      <BackgroundImage>None</BackgroundImage>
+      <Font>Default</Font>
+     </Appearance>
+     <Function ID="10"/>
+     <Action>Toggle</Action>
+     <Intensity Adjust="False">100</Intensity>
+    </Button>
+    <Button Caption="MiniLED VERDE" ID="18" Icon="">
+     <WindowState Visible="True" X="240" Y="160" Width="80" Height="80"/>
+     <Appearance>
+      <FrameStyle>None</FrameStyle>
+      <ForegroundColor>Default</ForegroundColor>
+      <BackgroundColor>Default</BackgroundColor>
+      <BackgroundImage>None</BackgroundImage>
+      <Font>Default</Font>
+     </Appearance>
+     <Function ID="11"/>
+     <Action>Toggle</Action>
+     <Intensity Adjust="False">100</Intensity>
+    </Button>
+    <Button Caption="Button 25" ID="25" Icon="">
+     <WindowState Visible="True" X="320" Y="160" Width="80" Height="80"/>
+     <Appearance>
+      <FrameStyle>None</FrameStyle>
+      <ForegroundColor>Default</ForegroundColor>
+      <BackgroundColor>Default</BackgroundColor>
+      <BackgroundImage>None</BackgroundImage>
+      <Font>Default</Font>
+     </Appearance>
+     <Function ID="4294967295"/>
+     <Action>Toggle</Action>
+     <Intensity Adjust="False">100</Intensity>
+    </Button>
+   </Frame>
+  </Frame>
+  <Properties>
+   <Size Width="1920" Height="1080"/>
+   <Grid X="80" Y="80" Visible="1" Snap="1"/>
+   <GrandMaster Visible="1" ChannelMode="Intensity" ValueMode="Reduce" SliderMode="Normal"/>
+  </Properties>
+ </VirtualConsole>
+ <SimpleDesk>
+  <Engine/>
+ </SimpleDesk>
+</Workspace>
