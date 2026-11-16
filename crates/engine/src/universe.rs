@@ -361,6 +361,16 @@ impl Universe {
         changed
     }
 
+    /// `Universe::setFaderFadeOut` (spec f11 §6): fade do timeout nos faders de
+    /// **função** (widgets de VC não são pegos — `parentFunctionID` inválido).
+    pub fn fade_out_function_faders(&mut self, timeout_ms: u32) {
+        for fader in &mut self.faders {
+            if fader.parent_function_id() != u32::MAX {
+                fader.set_fade_out(true, timeout_ms);
+            }
+        }
+    }
+
     pub fn channel_mask(&self, address: usize) -> u8 {
         if address >= UNIVERSE_SIZE {
             0

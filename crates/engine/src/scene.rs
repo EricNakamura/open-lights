@@ -20,6 +20,8 @@ pub struct Scene {
     pub name: String,
     pub fade_in: u32,
     pub fade_out: u32,
+    /// Duração (SpeedDial; a matriz usa como tempo do passo — Scene não usa no v1).
+    pub duration: u32,
     /// `Function::adjustIntensity` do fork: o Playback slider dirige a intensidade.
     pub intensity: f64,
     values: Vec<SceneValue>,
@@ -43,6 +45,10 @@ impl Scene {
             .unwrap_or(0);
         let fade_out = speed
             .and_then(|speed| speed.attr("FadeOut"))
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0);
+        let duration = speed
+            .and_then(|speed| speed.attr("Duration"))
             .and_then(|value| value.parse().ok())
             .unwrap_or(0);
 
@@ -82,6 +88,7 @@ impl Scene {
             name: element.attr("Name").unwrap_or_default().to_string(),
             fade_in,
             fade_out,
+            duration,
             values,
             channel_group_values,
             faders: Vec::new(),
@@ -336,6 +343,7 @@ mod tests {
             name: "S".into(),
             fade_in,
             fade_out,
+            duration: 0,
             intensity: 1.0,
             values: values
                 .into_iter()

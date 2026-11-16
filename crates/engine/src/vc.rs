@@ -1,9 +1,7 @@
 //! Operação da Virtual Console no engine (v1): Button (Toggle/Flash), Slider
-//! (Level/Playback/GlobalTransition). SpeedDial, páginas e blackout entram nas
-//! fatias seguintes (spec `notes/f11-semantica-vc.md`).
-//!
-//! O XML da VC continua sendo gravado como lido (R5); aqui só se extrai o que a
-//! **operação** precisa.
+//! (Level/Playback/GlobalTransition), SpeedDial (`Factor` + presets) e Frame
+//! (páginas são estado puro: não param funções nem desligam DMX).
+//! Spec `notes/f11-semantica-vc.md`; o XML da VC segue gravado como lido (R5).
 
 use crate::doc::Doc;
 use crate::fadechannel::{self, FadeChannel};
@@ -51,7 +49,7 @@ pub enum SliderMode {
     Playback {
         function: u32,
     },
-    /// Sem efeito DMX direto (ajusta a intensidade dos filhos do Frame — fatia 2b).
+    /// Sem efeito DMX direto (ajusta a intensidade dos filhos do Frame).
     Submaster,
     /// Alimenta `Doc::global_transition_time` (spec §2/V7).
     GlobalTransition,
@@ -84,12 +82,67 @@ impl VcSlider {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct VcFrame {
+    pub id: u32,
+    pub pages: u32,
+    pub current_page: u32,
+}
+
+/// Tabela ×1000 do enum do fork (`vcspeeddialfunction.cpp:115-136`): None,
+/// Zero, 1/16…16. Índice 0 = não controla o atributo.
+pub const SPEED_MULTIPLIERS: [u32; 11] = [0, 0, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+
+#[derive(Debug, Clone, Copy)]
+pub struct SpeedDialFunction {
+    pub function: u32,
+    pub fade_in: u8,
+    pub fade_out: u8,
+    pub duration: u8,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct SpeedDialPreset {
+    pub id: u32,
+    pub value: u32,
+    pub factor: i32,
+}
+
+#[derive(Debug, Clone)]
+pub struct VcSpeedDial {
+    pub id: u32,
+    pub caption: String,
+    /// Valor do dial em ms.
+    pub value: u32,
+    /// `Factor` corrente (frear `< 0` divide o tempo; acelerar `> 0` multiplica).
+    pub factor: i32,
+    pub presets: Vec<SpeedDialPreset>,
+    pub functions: Vec<SpeedDialFunction>,
+}
+
+impl VcSpeedDial {
+    /// `m_factoredValue` (spec §4.3): `factor > 0` multiplica, `factor < 0`
+    /// divide — decisão do Eric: o `Factor` multiplica o **tempo** (replicar).
+    pub fn factored_value(&self) -> u32 {
+        let value = self.value as i64;
+        let factored = if self.factor > 0 {
+            value * i64::from(self.factor)
+        } else if self.factor < 0 {
+            value / i64::from(self.factor.unsigned_abs())
+        } else {
+            value
+        };
+        factored.clamp(0, i64::from(u32::MAX)) as u32
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct VirtualConsole {
     pub buttons: Vec<VcButton>,
     pub sliders: Vec<VcSlider>,
+    pub speed_dials: Vec<VcSpeedDial>,
+    pub frames: Vec<VcFrame>,
     pub labels: usize,
-    pub frames: usize,
 }
 
 impl VirtualConsole {
@@ -104,7 +157,9 @@ impl VirtualConsole {
     fn walk(&mut self, element: &Element) {
         match element.name.as_str() {
             "Frame" | "SoloFrame" => {
-                self.frames += 1;
+                if let Some(frame) = parse_frame(element) {
+                    self.frames.push(frame);
+                }
                 for child in children_elements(element) {
                     self.walk(child);
                 }
@@ -119,8 +174,13 @@ impl VirtualConsole {
                     self.sliders.push(slider);
                 }
             }
+            "SpeedDial" => {
+                if let Some(dial) = parse_speed_dial(element) {
+                    self.speed_dials.push(dial);
+                }
+            }
             "Label" => self.labels += 1,
-            _ => {} // SpeedDial/CueList/… e desconhecidos: próximas fatias
+            _ => {} // CueList/Clock/… e desconhecidos: próximas fatias
         }
     }
 
@@ -134,6 +194,22 @@ impl VirtualConsole {
 
     pub fn slider(&self, id: u32) -> Option<&VcSlider> {
         self.sliders.iter().find(|slider| slider.id == id)
+    }
+
+    pub fn speed_dial(&self, id: u32) -> Option<&VcSpeedDial> {
+        self.speed_dials.iter().find(|dial| dial.id == id)
+    }
+
+    pub fn speed_dial_mut(&mut self, id: u32) -> Option<&mut VcSpeedDial> {
+        self.speed_dials.iter_mut().find(|dial| dial.id == id)
+    }
+
+    pub fn frame(&self, id: u32) -> Option<&VcFrame> {
+        self.frames.iter().find(|frame| frame.id == id)
+    }
+
+    pub fn frame_mut(&mut self, id: u32) -> Option<&mut VcFrame> {
+        self.frames.iter_mut().find(|frame| frame.id == id)
     }
 
     /// `setSliderValue(value, scale=false, external=true)` para Level/Playback
@@ -324,5 +400,75 @@ fn parse_slider(element: &Element) -> Option<VcSlider> {
         level_changed: false,
         playback_counter: 0,
         faders: Vec::new(),
+    })
+}
+
+fn parse_frame(element: &Element) -> Option<VcFrame> {
+    let id = element.attr("ID").and_then(|value| value.parse().ok())?; // a raiz não tem ID
+    let multipage = element.child("Multipage");
+    let pages = multipage
+        .and_then(|multipage| multipage.attr("PagesNum"))
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(1);
+    let current_page = multipage
+        .and_then(|multipage| multipage.attr("CurrentPage"))
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    Some(VcFrame {
+        id,
+        pages,
+        current_page,
+    })
+}
+
+fn parse_speed_dial(element: &Element) -> Option<VcSpeedDial> {
+    let id = element.attr("ID").and_then(|value| value.parse().ok())?;
+    let value = element
+        .child("Time")
+        .map(|time| time.text().trim().parse().unwrap_or(0))
+        .unwrap_or(0);
+    let presets = element
+        .children_named("Preset")
+        .filter_map(|preset| {
+            Some(SpeedDialPreset {
+                id: preset.attr("ID")?.parse().ok()?,
+                value: preset
+                    .child("Value")
+                    .map(|value| value.text().trim().parse().unwrap_or(0))
+                    .unwrap_or(0),
+                factor: preset
+                    .attr("Factor")
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(0),
+            })
+        })
+        .collect();
+    let functions = element
+        .children_named("Function")
+        .filter_map(|function| {
+            Some(SpeedDialFunction {
+                function: function.attr("ID")?.parse().ok()?,
+                fade_in: function
+                    .attr("FadeIn")
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(0),
+                fade_out: function
+                    .attr("FadeOut")
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(0),
+                duration: function
+                    .attr("Duration")
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(0),
+            })
+        })
+        .collect();
+    Some(VcSpeedDial {
+        id,
+        caption: element.attr("Caption").unwrap_or_default().to_string(),
+        value,
+        factor: 1,
+        presets,
+        functions,
     })
 }

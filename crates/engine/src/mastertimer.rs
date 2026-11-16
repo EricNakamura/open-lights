@@ -21,6 +21,8 @@ pub struct MasterTimer {
     running: Vec<(u32, Scene)>,
     /// Cenas em flash (DMXSource próprio, fora da lista de funções).
     flashing: Vec<(u32, Scene)>,
+    /// `setBlackout`: flag do patch — troca o buffer enviado (spec f11 §6).
+    pub blackout: bool,
 }
 
 impl MasterTimer {
@@ -45,6 +47,7 @@ impl MasterTimer {
             scene_defs,
             running: Vec::new(),
             flashing: Vec::new(),
+            blackout: false,
         }
     }
 
@@ -266,6 +269,145 @@ impl MasterTimer {
         }
         self.sync_button_states();
     }
+
+    // ── SpeedDial (spec f11 §4/V5) ──────────────────────────────────────────
+
+    /// `widget.set_value {ms}`: gira o dial aplicando o `Factor` corrente.
+    pub fn vc_speeddial_set_value(&mut self, id: u32, ms: u32) {
+        if let Some(dial) = self.vc.speed_dial_mut(id) {
+            dial.value = ms;
+        }
+        self.apply_speed_dial(id);
+    }
+
+    /// `widget.preset {preset_id}`: preset relativo muda o `Factor`; preset
+    /// fixo seta o valor absoluto do dial.
+    pub fn vc_speeddial_preset(&mut self, id: u32, preset_id: u32) {
+        let preset = self
+            .vc
+            .speed_dial(id)
+            .and_then(|dial| dial.presets.iter().find(|preset| preset.id == preset_id).copied());
+        let Some(preset) = preset else {
+            return;
+        };
+        if let Some(dial) = self.vc.speed_dial_mut(id) {
+            if preset.factor != 0 {
+                dial.factor = preset.factor;
+            } else {
+                dial.value = preset.value;
+            }
+        }
+        self.apply_speed_dial(id);
+    }
+
+    /// `tap()` do dial: em cenas é no-op (`Function::tap` base).
+    pub fn vc_speeddial_tap(&mut self, _id: u32) {}
+
+    fn apply_speed_dial(&mut self, id: u32) {
+        let Some(dial) = self.vc.speed_dial(id) else {
+            return;
+        };
+        let ms = dial.factored_value();
+        let functions = dial.functions.clone();
+        for entry in functions {
+            let fade_in = scale_speed(ms, entry.fade_in);
+            let fade_out = scale_speed(ms, entry.fade_out);
+            let duration = scale_speed(ms, entry.duration);
+            if let Some(template) = self.scene_defs.get_mut(&entry.function) {
+                if let Some(value) = fade_in {
+                    template.fade_in = value;
+                }
+                if let Some(value) = fade_out {
+                    template.fade_out = value;
+                }
+                if let Some(value) = duration {
+                    template.duration = value;
+                }
+            }
+            if let Some((_, scene)) = self
+                .running
+                .iter_mut()
+                .find(|(running_id, _)| *running_id == entry.function)
+            {
+                if let Some(value) = fade_in {
+                    scene.fade_in = value;
+                }
+                if let Some(value) = fade_out {
+                    scene.fade_out = value;
+                }
+                if let Some(value) = duration {
+                    scene.duration = value;
+                }
+            }
+        }
+    }
+
+    /// Template da função (leitura — protocolo e testes).
+    pub fn scene_template(&self, id: u32) -> Option<&Scene> {
+        self.scene_defs.get(&id)
+    }
+
+    // ── GM / blackout / páginas / panic (spec f11 §5/§6/V6) ────────────────
+
+    pub fn set_grandmaster(&mut self, value: u8) {
+        for universe in self.doc.universes_mut() {
+            let mut grandmaster = universe.grandmaster();
+            grandmaster.value = value;
+            universe.set_grandmaster(grandmaster);
+        }
+    }
+
+    pub fn set_grandmaster_modes(
+        &mut self,
+        channel_mode: crate::universe::GmChannelMode,
+        value_mode: crate::universe::GmValueMode,
+    ) {
+        for universe in self.doc.universes_mut() {
+            let mut grandmaster = universe.grandmaster();
+            grandmaster.channel_mode = channel_mode;
+            grandmaster.value_mode = value_mode;
+            universe.set_grandmaster(grandmaster);
+        }
+    }
+
+    /// `setBlackout` (spec f11 §6): o engine segue calculando; o que muda é o
+    /// buffer enviado (HTP → 0, LTP → último valor).
+    pub fn set_blackout(&mut self, on: bool) {
+        self.blackout = on;
+    }
+
+    pub fn output_for(&self, universe: usize) -> &[u8] {
+        if self.blackout {
+            self.doc.universes()[universe].blackout_output()
+        } else {
+            self.doc.universes()[universe].output()
+        }
+    }
+
+    /// `fadeAndStopAll` (spec f11 §6): fade do timeout nos faders de função e o
+    /// stop — o `handleFadersEnd` de cada cena re-escreve o fade (quirk do fork).
+    pub fn fade_and_stop_all(&mut self, timeout_ms: u32) {
+        for universe in self.doc.universes_mut() {
+            universe.fade_out_function_faders(timeout_ms);
+        }
+        self.stop_all();
+    }
+
+    /// `frame.set_page`: não para funções nem desliga DMX (spec f11 §1.4/V6c).
+    pub fn vc_set_page(&mut self, id: u32, page: u32) {
+        if let Some(frame) = self.vc.frame_mut(id) {
+            frame.current_page = page.min(frame.pages.saturating_sub(1));
+        }
+    }
+}
+
+/// `ms × (multipliers[i] / 1000)` truncado (índice 0 = não controla).
+fn scale_speed(ms: u32, index: u8) -> Option<u32> {
+    let multiplier = *crate::vc::SPEED_MULTIPLIERS.get(index as usize)?;
+    if index == 0 {
+        return None;
+    }
+    Some((ms as f64 * (multiplier as f64 / 1000.0)) as u32)
 }
 
 #[cfg(test)]
@@ -461,5 +603,106 @@ mod tests {
         for address in 0..6 {
             assert_eq!(channel(&timer, address), 0); // defaults do registro, nada escrito
         }
+    }
+
+    /// V5: SpeedDial com `Factor` do corpus — o Factor multiplica o **tempo**
+    /// (decisão do Eric): 818 × 2 = 1636 ms por passo.
+    #[test]
+    fn v5_speed_dial_factor_scales_time() {
+        let mut timer = make_timer(
+            "<Function ID=\"4\" Type=\"Scene\" Name=\"M\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,255</FixtureVal></Function>",
+            "<SpeedDial ID=\"9\" Caption=\"D\"><Time>818</Time><Function ID=\"4\" FadeIn=\"0\" FadeOut=\"0\" Duration=\"6\"/><Preset ID=\"1\" Factor=\"2\"><Value>0</Value></Preset><Preset ID=\"2\" Factor=\"-2\"><Value>0</Value></Preset><Preset ID=\"3\"><Value>1000</Value></Preset></SpeedDial><Frame><Button ID=\"20\"><Function ID=\"4\"/><Action>Toggle</Action></Button></Frame>",
+        );
+        // Preset 2x: 818 × 2 = 1636 (Duration="6" = One → ×1000/1000)
+        timer.vc_speeddial_preset(9, 1);
+        assert_eq!(timer.vc.speed_dial(9).unwrap().factored_value(), 1636);
+        assert_eq!(timer.scene_template(4).unwrap().duration, 1636);
+        assert_eq!(timer.scene_template(4).unwrap().fade_in, 0); // FadeIn="0" = não controla
+
+        // Preset 1/2x: 818 / 2 = 409
+        timer.vc_speeddial_preset(9, 2);
+        assert_eq!(timer.scene_template(4).unwrap().duration, 409);
+
+        // Girar o dial para 1000 com Factor=2 → 2000
+        timer.vc_speeddial_preset(9, 1);
+        timer.vc_speeddial_set_value(9, 1000);
+        assert_eq!(timer.scene_template(4).unwrap().duration, 2000);
+
+        // Preset fixo (factor 0) seta o valor absoluto
+        timer.vc_speeddial_preset(9, 3);
+        assert_eq!(timer.vc.speed_dial(9).unwrap().factored_value(), 2000); // 1000 × factor 2 corrente
+
+        // A cena continua rodando com o SpeedDial ativo (duration não afeta cena)
+        timer.vc_press(20);
+        for _ in 0..5 {
+            timer.tick(20);
+        }
+        assert_eq!(channel(&timer, 0), 255);
+    }
+
+    /// V6a: blackout troca o buffer (HTP → 0, LTP → último valor).
+    #[test]
+    fn v6a_blackout_swaps_output_buffer() {
+        let mut timer = make_timer(
+            "<Function ID=\"0\" Type=\"Scene\" Name=\"A\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,200,1,200</FixtureVal></Function>",
+            "<Frame><Button ID=\"20\"><Function ID=\"0\"/><Action>Toggle</Action></Button></Frame>",
+        );
+        timer.vc_press(20);
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 200);
+        assert_eq!(timer.output_for(0)[1], 200);
+
+        timer.set_blackout(true);
+        assert_eq!(timer.output_for(0)[0], 0); // HTP → 0
+        assert_eq!(timer.output_for(0)[1], 200); // LTP → último valor
+        timer.set_blackout(false);
+        assert_eq!(timer.output_for(0)[0], 200);
+    }
+
+    /// V6b: GM reducedor (half-up) e o modo Limit.
+    #[test]
+    fn v6b_grand_master_reduce_and_limit() {
+        use crate::universe::{GmChannelMode, GmValueMode};
+
+        let mut timer = make_timer(
+            "<Function ID=\"0\" Type=\"Scene\" Name=\"A\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,200,1,100</FixtureVal></Function>",
+            "<Frame><Button ID=\"20\"><Function ID=\"0\"/><Action>Toggle</Action></Button></Frame>",
+        );
+        timer.vc_press(20);
+        timer.tick(20);
+        assert_eq!(timer.doc.universes()[0].post_gm_value(0), 200);
+
+        timer.set_grandmaster(128);
+        assert_eq!(timer.doc.universes()[0].post_gm_value(0), 100); // floor(200×0,50196)
+        assert_eq!(timer.doc.universes()[0].post_gm_value(1), 100); // shutter intocado
+
+        timer.set_grandmaster_modes(GmChannelMode::AllChannels, GmValueMode::Reduce);
+        assert_eq!(timer.doc.universes()[0].post_gm_value(1), 50);
+
+        timer.set_grandmaster_modes(GmChannelMode::Intensity, GmValueMode::Limit);
+        assert_eq!(timer.doc.universes()[0].post_gm_value(0), 128); // min(200, 128)
+    }
+
+    /// V6c + panic: página não para função; fade-and-stop-all com o quirk do postRun.
+    #[test]
+    fn v6c_pages_and_fade_and_stop_all() {
+        let mut timer = make_timer(
+            "<Function ID=\"0\" Type=\"Scene\" Name=\"A\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,200</FixtureVal></Function>",
+            "<Frame ID=\"1\"><Multipage PagesNum=\"2\" CurrentPage=\"0\" PagesLoop=\"true\"/><Button ID=\"20\"><Function ID=\"0\"/><Action>Toggle</Action></Button></Frame>",
+        );
+        timer.vc_press(20);
+        timer.tick(20);
+        assert_eq!(channel(&timer, 0), 200);
+
+        timer.vc_set_page(1, 1); // troca de página: nada para
+        assert_eq!(timer.vc.frame(1).unwrap().current_page, 1);
+        timer.tick(20);
+        assert_eq!(channel(&timer, 0), 200); // função continua e o DMX segue
+        assert!(timer.is_running(0));
+
+        timer.fade_and_stop_all(30000); // o postRun re-escreve o fade (quirk): 0 em 1 tick
+        timer.tick(20);
+        assert_eq!(channel(&timer, 0), 0);
+        assert!(!timer.is_running(0));
     }
 }
