@@ -38,6 +38,8 @@ pub struct GenericFader {
     /// Id da função-pai (`Function::invalidId` = `u32::MAX`).
     fid: u32,
     name: String,
+    /// Handle local no universo (atribuído por `Universe::request_fader`).
+    universe_fader_id: u64,
 }
 
 impl GenericFader {
@@ -55,6 +57,7 @@ impl GenericFader {
             monitoring: false,
             fid: u32::MAX,
             name: String::new(),
+            universe_fader_id: 0,
         }
     }
 
@@ -136,6 +139,14 @@ impl GenericFader {
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    pub fn fader_id(&self) -> u64 {
+        self.universe_fader_id
+    }
+
+    pub fn set_fader_id(&mut self, id: u64) {
+        self.universe_fader_id = id;
     }
 
     pub fn is_empty(&self) -> bool {
@@ -467,5 +478,34 @@ mod tests {
         fader.set_paused(true);
         tick(&mut universe, &mut fader, 100);
         assert_eq!(fader.get(0, 10).unwrap().current(), after_first); // congelado
+    }
+
+    /// Lista do universo: prioridade ascendente, FIFO dentro da prioridade.
+    #[test]
+    fn universe_fader_list_priority_and_fifo() {
+        let mut universe = Universe::new();
+        let auto1 = universe.request_fader(FaderPriority::Auto);
+        let flashing = universe.request_fader(FaderPriority::Flashing);
+        let auto2 = universe.request_fader(FaderPriority::Auto);
+        assert_eq!(universe.fader_ids(), vec![auto1, auto2, flashing]);
+    }
+
+    /// `process_faders` roda os faders e remove os marcados (sem fade-out) no tick seguinte.
+    #[test]
+    fn process_faders_runs_and_removes_deleted() {
+        let mut universe = universe_with_intensity();
+        let fader_id = universe.request_fader(FaderPriority::Auto);
+        universe
+            .fader_mut(fader_id)
+            .unwrap()
+            .add(intensity_channel(120));
+
+        assert!(universe.process_faders(20));
+        assert_eq!(universe.pre_gm_value(10), 120);
+
+        universe.fader_mut(fader_id).unwrap().request_delete();
+        universe.process_faders(20);
+        assert!(universe.fader_ids().is_empty());
+        assert_eq!(universe.pre_gm_value(10), 0); // intensidade zerada, fader foi embora
     }
 }

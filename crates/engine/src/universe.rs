@@ -5,6 +5,7 @@
 //! passthrough, blend modes `Mask/Additive/Subtractive`, feedback/RDM.
 
 use crate::channel_preset::Group;
+use crate::genericfader::{FaderPriority, GenericFader};
 
 pub const UNIVERSE_SIZE: usize = 512;
 
@@ -75,6 +76,9 @@ pub struct Universe {
     /// Na v1 o GM é por universo; quando o mapa de I/O nascer, vira
     /// compartilhado (a fórmula não muda — spec §4).
     gm: GrandMaster,
+    /// Faders ativos, ordenados por (prioridade ascendente, FIFO) — spec §2.1.
+    faders: Vec<GenericFader>,
+    next_fader_id: u64,
 }
 
 impl Universe {
@@ -90,6 +94,8 @@ impl Universe {
             used_channels: 0,
             total_channels: 0,
             gm: GrandMaster::default(),
+            faders: Vec::new(),
+            next_fader_id: 0,
         }
     }
 
@@ -353,6 +359,64 @@ impl Universe {
                 .copy_from_slice(&self.post_gm[..self.used_channels]);
         }
         changed
+    }
+
+    pub fn channel_mask(&self, address: usize) -> u8 {
+        if address >= UNIVERSE_SIZE {
+            0
+        } else {
+            self.mask[address]
+        }
+    }
+
+    // ── Lista de faders (§2.1/§3.6) ─────────────────────────────────────────
+
+    /// Insere um fader ordenado por prioridade ascendente (FIFO na mesma
+    /// prioridade) e devolve o handle.
+    pub fn request_fader(&mut self, priority: FaderPriority) -> u64 {
+        let id = self.next_fader_id;
+        self.next_fader_id += 1;
+        let mut fader = GenericFader::new();
+        fader.set_priority(priority);
+        fader.set_fader_id(id);
+        let position = self
+            .faders
+            .iter()
+            .position(|fader| fader.priority() > priority)
+            .unwrap_or(self.faders.len());
+        self.faders.insert(position, fader);
+        id
+    }
+
+    pub fn fader_mut(&mut self, id: u64) -> Option<&mut GenericFader> {
+        self.faders.iter_mut().find(|fader| fader.fader_id() == id)
+    }
+
+    pub fn fader_ids(&self) -> Vec<u64> {
+        self.faders.iter().map(GenericFader::fader_id).collect()
+    }
+
+    /// `processFaders` (§3.6): zera a intensidade, remove os faders marcados
+    /// (sem fade-out) do tick anterior, roda os habilitados na ordem da lista
+    /// e devolve `hasChanged`.
+    pub fn process_faders(&mut self, elapsed_ms: u32) -> bool {
+        self.zero_intensity_channels();
+        let mut kept: Vec<GenericFader> = Vec::with_capacity(self.faders.len());
+        for mut fader in std::mem::take(&mut self.faders) {
+            if fader.delete_requested() && !fader.is_fading_out() {
+                fader.remove_all();
+                continue;
+            }
+            kept.push(fader);
+        }
+        for fader in kept.iter_mut() {
+            if !fader.is_enabled() {
+                continue;
+            }
+            fader.write(self, elapsed_ms);
+        }
+        self.faders = kept;
+        self.has_changed()
     }
 }
 
