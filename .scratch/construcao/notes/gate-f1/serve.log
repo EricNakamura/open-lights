@@ -1,2 +1,5 @@
-outputs Art-Net: [0]
-/Users/ericbafa/www/open-lights/.scratch/construcao/notes/gate-f1/oracle-f1.qxw: servindo em ws://127.0.0.1:19780 (token: gate-f1)
+/Users/ericbafa/www/open-lights/.scratch/construcao/notes/gate-f1/oracle-f1.qxw: servindo em ws://127.0.0.1:19780
+Art-Net: interface lo0 127.0.0.1 · broadcast 127.0.0.1 · universos [0]
+  universo 1 → Art-Net 0 · Full · destino 127.0.0.1:6454
+aviso Art-Net: a interface escolhida é a loopback (sem saída de rede); use --artnet-interface <ip do rig>
+cliente conectado (control)

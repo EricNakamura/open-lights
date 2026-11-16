@@ -5,7 +5,7 @@
 //! construído dentro da thread do engine; o chamador só recebe a porta e o
 //! controle de parada.
 
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -31,6 +31,8 @@ pub struct HostConfig {
     pub token: String,
     pub operate: bool,
     pub commands_log: Option<String>,
+    /// Rede do Art-Net (`--artnet-interface`).
+    pub artnet: ArtNetOptions,
 }
 
 pub struct HostHandle {
@@ -110,6 +112,7 @@ fn engine_thread(config: HostConfig, server: ProtocolServer, stop: Arc<AtomicBoo
         &server,
         &mut command_log,
         &stop,
+        &config.artnet,
     );
 }
 
@@ -172,6 +175,7 @@ fn run_loop(
     server: &ProtocolServer,
     command_log: &mut CommandLog,
     stop: &AtomicBool,
+    artnet: &ArtNetOptions,
 ) {
     // Saída Art-Net do patch (o app/venue precisa; o harness captura no 6454).
     let socket = match std::net::UdpSocket::bind("0.0.0.0:0") {
@@ -181,9 +185,15 @@ fn run_loop(
             return;
         }
     };
-    let (mut controller, patched) = configure_artnet(&workspace, socket, TransmitMode::Full);
+    // Sem `SO_BROADCAST` o kernel recusa o broadcast dirigido (10.0.0.255).
+    if let Err(error) = socket.set_broadcast(true) {
+        eprintln!("aviso: não consegui habilitar broadcast no socket: {error}");
+    }
+    let interfaces = openlights_artnet::interface::enumerate();
+    let (mut controller, patched, selected) =
+        configure_artnet(&workspace, socket, TransmitMode::Full, &interfaces, artnet);
     controller.open();
-    eprintln!("outputs Art-Net: {:?}", patched);
+    log_artnet_plan(&selected, &patched, &controller);
 
     let mut clock = RealClock::new();
     let mut tick_index: u64 = 0;
@@ -841,21 +851,33 @@ pub fn load_scripts(dir: Option<&str>) -> ScriptCache {
     ScriptCache::load_dirs(&[std::path::PathBuf::from(dir)])
 }
 
-/// Patch Art-Net do `.qxw` → controller: `PluginParameters.outputIP` (ou o
-/// `Name` quando é um IP) vira destino fixo; `outputUni`/`transmitMode` vêm do
-/// arquivo (fallback: o modo do CLI). Autoconfig por ArtPoll fica fora do v1.
+/// Opções de rede do Art-Net (CLI/shell).
+#[derive(Debug, Clone, Default)]
+pub struct ArtNetOptions {
+    /// `--artnet-interface <ip>`: força a interface (vence a `Line` do projeto).
+    pub interface_ip: Option<Ipv4Addr>,
+}
+
+/// Patch Art-Net do `.qxw` → controller. Semântica do fork
+/// (`plugins/artnet/src/artnetplugin.cpp`):
+///
+/// - a interface vem da `<Output Line="N">` (índice na lista de IPs ordenada
+///   lexicalmente) — o `Name` é **rótulo**, nunca destino;
+/// - o destino default de cada universo é o **broadcast da interface**
+///   (10.0.0.2/24 → 10.0.0.255), não `255.255.255.255`;
+/// - `PluginParameters.outputIP` manda unicast (estilo legado "x.y" incluso);
+///   `outputUni`/`transmitMode` vêm do arquivo (fallback: o modo do CLI).
+///
+/// Autoconfig por ArtPoll fica fora do v1; `ArtSync` idem.
 pub fn configure_artnet<S: UdpSink>(
     workspace: &Workspace,
     sink: S,
     mode: TransmitMode,
-) -> (LineController<S>, Vec<u32>) {
-    let mut controller = LineController::new(
-        sink,
-        "0.0.0.0".parse().expect("ip fixo"),
-        "255.255.255.255:6454".parse().expect("socket fixo"),
-        false,
-    );
-    let mut patched = Vec::new();
+    interfaces: &[openlights_artnet::Interface],
+    options: &ArtNetOptions,
+) -> (LineController<S>, Vec<u32>, openlights_artnet::Selected) {
+    // Universos com saída Art-Net, na ordem do arquivo.
+    let mut outputs: Vec<(u32, u16, TransmitMode, Option<String>, Option<usize>)> = Vec::new();
     if let Some(map) = &workspace.engine.input_output_map {
         for (index, universe) in map.children_named("Universe").enumerate() {
             let id = universe
@@ -869,14 +891,9 @@ pub fn configure_artnet<S: UdpSink>(
                 continue;
             }
             let params = output.child("PluginParameters");
-            let output_ip: Option<Ipv4Addr> = params
+            let output_ip = params
                 .and_then(|params| params.attr("outputIP"))
-                .and_then(|ip| ip.parse().ok())
-                .or_else(|| {
-                    output
-                        .attr("Name")
-                        .and_then(|name| name.parse::<Ipv4Addr>().ok())
-                });
+                .map(str::to_string);
             let artnet_universe = params
                 .and_then(|params| params.attr("outputUni"))
                 .and_then(|value| value.parse().ok())
@@ -885,18 +902,272 @@ pub fn configure_artnet<S: UdpSink>(
                 .and_then(|params| params.attr("transmitMode"))
                 .and_then(TransmitMode::from_name)
                 .unwrap_or(mode);
-            controller.add_output(id, artnet_universe, universe_mode, output_ip);
-            patched.push(id);
+            let line = output.attr("Line").and_then(|value| value.parse().ok());
+            outputs.push((id, artnet_universe, universe_mode, output_ip, line));
         }
     }
-    (controller, patched)
+
+    // Interface: `Line` do primeiro output (v1 = uma interface; divergência avisa).
+    let line = outputs.first().and_then(|output| output.4);
+    let mut warnings = Vec::new();
+    if outputs.iter().any(|output| output.4 != line) {
+        warnings
+            .push("patch com mais de uma Line: a interface veio do primeiro output".to_string());
+    }
+    let mut selected = openlights_artnet::select(interfaces, line, options.interface_ip)
+        .unwrap_or_else(|| openlights_artnet::Selected {
+            interface: openlights_artnet::Interface {
+                name: "loopback".into(),
+                ip: Ipv4Addr::LOCALHOST,
+                netmask: Ipv4Addr::new(255, 0, 0, 0),
+                broadcast: Some(Ipv4Addr::LOCALHOST),
+                loopback: true,
+            },
+            warnings: Vec::new(),
+        });
+    warnings.extend(selected.warnings.drain(..));
+    if selected.interface.loopback && interfaces.iter().any(|entry| entry.is_auto_candidate()) {
+        warnings.push(
+            "a interface escolhida é a loopback (sem saída de rede); use --artnet-interface <ip do rig>"
+                .to_string(),
+        );
+    }
+
+    let broadcast = std::net::SocketAddr::new(
+        IpAddr::V4(selected.interface.broadcast_addr()),
+        openlights_artnet::ARTNET_PORT,
+    );
+    let mut controller = LineController::new(sink, selected.interface.ip, broadcast, false);
+    let mut patched = Vec::new();
+    for (id, artnet_universe, universe_mode, output_ip, _line) in outputs {
+        let (destination, warning) =
+            openlights_artnet::destination(output_ip.as_deref(), &selected.interface);
+        if let Some(warning) = warning {
+            warnings.push(warning);
+        }
+        let user_output_ip = match destination {
+            openlights_artnet::Destination::Unicast(ip) => Some(ip),
+            openlights_artnet::Destination::Broadcast(_) => None,
+        };
+        controller.add_output(id, artnet_universe, universe_mode, user_output_ip);
+        patched.push(id);
+    }
+    selected.warnings = warnings;
+    (controller, patched, selected)
+}
+
+/// Linha de log do operador com o plano de rede do Art-Net.
+pub fn log_artnet_plan(
+    selected: &openlights_artnet::Selected,
+    patched: &[u32],
+    controller: &LineController<impl UdpSink>,
+) {
+    eprintln!(
+        "Art-Net: interface {} {} · broadcast {} · universos {:?}",
+        selected.interface.name,
+        selected.interface.ip,
+        selected.interface.broadcast_addr(),
+        patched
+    );
+    for output in controller.outputs() {
+        eprintln!(
+            "  universo {} → Art-Net {} · {} · destino {}",
+            output.qxw_universe + 1,
+            output.artnet_universe,
+            output.mode.name(),
+            output.destination()
+        );
+    }
+    for warning in &selected.warnings {
+        eprintln!("aviso Art-Net: {warning}");
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openlights_artnet::controller::UdpSink;
 
     const PROJECT: &str = "../engine/testdata/Legacy.qxw";
+
+    /// Sink que só grava os datagramas (destino incluído).
+    #[derive(Default)]
+    struct RecordingSink {
+        datagrams: std::cell::RefCell<Vec<(Vec<u8>, std::net::SocketAddr)>>,
+    }
+
+    impl UdpSink for RecordingSink {
+        fn send_to(
+            &mut self,
+            datagram: &[u8],
+            destination: std::net::SocketAddr,
+        ) -> std::io::Result<usize> {
+            self.datagrams
+                .borrow_mut()
+                .push((datagram.to_vec(), destination));
+            Ok(datagram.len())
+        }
+    }
+
+    fn interface(
+        name: &str,
+        ip: &str,
+        mask: &str,
+        broadcast: Option<&str>,
+    ) -> openlights_artnet::Interface {
+        openlights_artnet::Interface {
+            name: name.into(),
+            ip: ip.parse().unwrap(),
+            netmask: mask.parse().unwrap(),
+            broadcast: broadcast.map(|value| value.parse().unwrap()),
+            loopback: ip.starts_with("127."),
+        }
+    }
+
+    /// A rede do rig (10.0.0.2/24, gateway 10.0.0.1) + loopback, na ordem do fork.
+    fn venue_interfaces() -> Vec<openlights_artnet::Interface> {
+        let mut entries = vec![
+            interface("en0", "10.0.0.2", "255.255.255.0", Some("10.0.0.255")),
+            interface("lo0", "127.0.0.1", "255.0.0.0", None),
+        ];
+        openlights_artnet::sort_like_fork(&mut entries);
+        entries
+    }
+
+    /// `.qxw` mínimo com o patch pedido (o resto é vazio).
+    fn workspace_with_patch(output: &str) -> Workspace {
+        let xml = format!(
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine><InputOutputMap><Universe Name=\"U1\" ID=\"0\">{output}</Universe></InputOutputMap></Engine></Workspace>"
+        );
+        Workspace::load(&xml).unwrap()
+    }
+
+    fn destinations(sink: &RecordingSink) -> Vec<std::net::SocketAddr> {
+        sink.datagrams
+            .borrow()
+            .iter()
+            .filter(|(data, _)| data.starts_with(b"Art-Net\0\0P"))
+            .map(|(_, destination)| *destination)
+            .collect()
+    }
+
+    /// Regressão da venue: sem `outputIP`, o destino é o **broadcast da
+    /// interface** da Line — o `Name` do `<Output>` é rótulo, nunca destino.
+    #[test]
+    fn artnet_name_is_not_a_destination() {
+        let workspace = workspace_with_patch(
+            r#"<Output Plugin="ArtNet" Name="192.168.0.101" UID="" Line="0"/>"#,
+        );
+        let interfaces = venue_interfaces();
+        let (mut controller, patched, selected) = configure_artnet(
+            &workspace,
+            RecordingSink::default(),
+            TransmitMode::Full,
+            &interfaces,
+            &ArtNetOptions::default(),
+        );
+        assert_eq!(patched, vec![0]);
+        assert_eq!(
+            selected.interface.ip,
+            "10.0.0.2".parse::<std::net::Ipv4Addr>().unwrap()
+        );
+        assert!(selected.warnings.is_empty());
+        controller.write_universe(0, &[7, 0, 0], true);
+        let sent = destinations(controller.sink());
+        assert_eq!(sent.len(), 1);
+        assert_eq!(
+            sent[0].ip().to_string(),
+            "10.0.0.255",
+            "broadcast da interface"
+        );
+        assert_eq!(sent[0].port(), openlights_artnet::ARTNET_PORT);
+    }
+
+    /// `outputIP` continua unicast — e o estilo legado do fork vale.
+    #[test]
+    fn artnet_output_ip_unicast_and_legacy() {
+        let workspace = workspace_with_patch(
+            r#"<Output Plugin="ArtNet" Name="rig" UID="" Line="0"><PluginParameters outputIP="10.0.0.99" outputUni="3" transmitMode="Full"/></Output>"#,
+        );
+        let (mut controller, _, _) = configure_artnet(
+            &workspace,
+            RecordingSink::default(),
+            TransmitMode::Standard,
+            &venue_interfaces(),
+            &ArtNetOptions::default(),
+        );
+        controller.write_universe(0, &[1, 0, 0], true);
+        assert_eq!(
+            destinations(controller.sink())[0].to_string(),
+            "10.0.0.99:6454"
+        );
+
+        let legacy = workspace_with_patch(
+            r#"<Output Plugin="ArtNet" UID="" Line="0"><PluginParameters outputIP="0.10" transmitMode="Full"/></Output>"#,
+        );
+        let (mut controller, _, _) = configure_artnet(
+            &legacy,
+            RecordingSink::default(),
+            TransmitMode::Standard,
+            &venue_interfaces(),
+            &ArtNetOptions::default(),
+        );
+        controller.write_universe(0, &[1, 0, 0], true);
+        assert_eq!(
+            destinations(controller.sink())[0].to_string(),
+            "10.0.0.10:6454"
+        );
+    }
+
+    /// O override do CLI (`--artnet-interface`) vence a Line do projeto.
+    #[test]
+    fn artnet_cli_interface_overrides_line() {
+        let workspace =
+            workspace_with_patch(r#"<Output Plugin="ArtNet" Name="rig" UID="" Line="1"/>"#);
+        let interfaces = venue_interfaces();
+        // Line=1 = loopback (lista lexical: 10.0.0.2, 127.0.0.1).
+        let (_, _, selected) = configure_artnet(
+            &workspace,
+            RecordingSink::default(),
+            TransmitMode::Full,
+            &interfaces,
+            &ArtNetOptions::default(),
+        );
+        assert_eq!(selected.interface.ip.to_string(), "127.0.0.1");
+
+        let (_, _, selected) = configure_artnet(
+            &workspace,
+            RecordingSink::default(),
+            TransmitMode::Full,
+            &interfaces,
+            &ArtNetOptions {
+                interface_ip: Some("10.0.0.2".parse().unwrap()),
+            },
+        );
+        assert_eq!(selected.interface.ip.to_string(), "10.0.0.2");
+    }
+
+    /// Aviso quando a Line escolhe uma interface sem saída de rede (loopback).
+    #[test]
+    fn artnet_warns_when_line_picks_loopback() {
+        let workspace =
+            workspace_with_patch(r#"<Output Plugin="ArtNet" Name="rig" UID="" Line="1"/>"#);
+        let (_, _, selected) = configure_artnet(
+            &workspace,
+            RecordingSink::default(),
+            TransmitMode::Full,
+            &venue_interfaces(),
+            &ArtNetOptions::default(),
+        );
+        assert!(
+            selected
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("loopback")),
+            "esperava aviso de loopback: {:?}",
+            selected.warnings
+        );
+    }
 
     /// Sobe o host numa porta efêmera e derruba — o smoke de verdade é o
     /// `serve` com o cliente WebSocket (notes/f14/smoke-serve.mjs).
@@ -910,6 +1181,7 @@ mod tests {
             token: "test".into(),
             operate: false,
             commands_log: None,
+            artnet: ArtNetOptions::default(),
         })
         .expect("host");
         assert!(handle.port() > 0);
@@ -926,6 +1198,7 @@ mod tests {
             token: "t".into(),
             operate: false,
             commands_log: None,
+            artnet: ArtNetOptions::default(),
         })
         .err()
         .expect("erro esperado");

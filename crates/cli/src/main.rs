@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use openlights_artnet::{TransmitMode, UdpSink};
-use openlights_cli::{configure_artnet, load_defs, load_scripts};
+use openlights_cli::{ArtNetOptions, configure_artnet, load_defs, load_scripts};
 use openlights_engine::clock::{RealClock, TickSource};
 use openlights_engine::mastertimer::MasterTimer;
 use openlights_engine::workspace::Workspace;
@@ -26,10 +26,10 @@ fn main() -> ExitCode {
             eprintln!("  soak  [--ticks N] [--capture arquivo.csv]   mede o relógio de 50 Hz");
             eprintln!("  check --project arquivo.qxw                 carrega e resume um projeto");
             eprintln!(
-                "  run   --project arquivo.qxw [--fixtures dir] [--scripts dir] [--ticks N] [--mode Full] [--capture arquivo.csv]"
+                "  run   --project arquivo.qxw [--fixtures dir] [--scripts dir] [--ticks N] [--mode Full] [--capture arquivo.csv] [--artnet-interface IP]"
             );
             eprintln!(
-                "  serve --project arquivo.qxw [--fixtures dir] [--scripts dir] [--port N] [--token T] [--commands commands.jsonl] [--operate]"
+                "  serve --project arquivo.qxw [--fixtures dir] [--scripts dir] [--port N] [--token T] [--commands commands.jsonl] [--artnet-interface IP] [--operate]"
             );
             ExitCode::from(2)
         }
@@ -201,7 +201,11 @@ fn run(args: &[String]) -> ExitCode {
         );
     }
 
-    let (mut controller, patched) = configure_artnet(
+    let interfaces = openlights_artnet::interface::enumerate();
+    let artnet_options = ArtNetOptions {
+        interface_ip: flag(args, "--artnet-interface").and_then(|value| value.parse().ok()),
+    };
+    let (mut controller, patched, selected) = configure_artnet(
         &workspace,
         CsvSink {
             rows: Vec::new(),
@@ -209,8 +213,19 @@ fn run(args: &[String]) -> ExitCode {
             host_ns: 0,
         },
         mode,
+        &interfaces,
+        &artnet_options,
     );
     eprintln!("outputs casados: {:?} · modo {}", patched, mode.name());
+    eprintln!(
+        "interface: {} {} · broadcast {}",
+        selected.interface.name,
+        selected.interface.ip,
+        selected.interface.broadcast_addr()
+    );
+    for warning in &selected.warnings {
+        eprintln!("aviso Art-Net: {warning}");
+    }
 
     let universe_count = timer.doc.universes().len();
 
@@ -296,6 +311,9 @@ fn serve(args: &[String]) -> ExitCode {
         token: flag(args, "--token").unwrap_or_else(|| "openlights-dev".to_string()),
         operate: args.iter().any(|arg| arg == "--operate"),
         commands_log: flag(args, "--commands"),
+        artnet: ArtNetOptions {
+            interface_ip: flag(args, "--artnet-interface").and_then(|value| value.parse().ok()),
+        },
     }) {
         Ok(handle) => handle,
         Err(error) => {

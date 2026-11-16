@@ -5,14 +5,22 @@
 
 ## Antes do culto
 
-1. **App**: `./target/debug/openlights-app --project "~/Documents/SeuShow.qxw" --fixtures <dir> --scripts ~/Library/Application\ Support/QLC+/RGBScripts --operate`
+1. **App**: `./target/debug/openlights-app --project "$HOME/Documents/SeuShow.qxw" --fixtures "$HOME/Library/Application Support/QLC+/Fixtures" --scripts "$HOME/Library/Application Support/QLC+/RGBScripts" --artnet-interface 10.0.0.2 --operate`
    (o `--fixtures` pode ser a pasta de Fixtures do QLC+; o `--scripts` deve ser a
    mesma que o fork usa em produção).
 2. Verifique no app: `cliente conectado (control)`; a VC renderiza o layout
    real; o projeto é o certo (nome no cabeçalho).
-3. **Rede**: o app transmite Art-Net do patch do `.qxw` (outputIP do arquivo ou o
-   `Name` quando é IP). Confirme que os universos patcheados aparecem
-   (`outputs Art-Net: [...]`) e que os controladores respondem.
+3. **Rede**: o app loga o plano no stderr — `Art-Net: interface en0 10.0.0.2 ·
+   broadcast 10.0.0.255 · universos [0]` e uma linha por universo (uni Art-Net,
+   modo, destino). Confira:
+   - a interface é a do rig (`--artnet-interface 10.0.0.2` fixa; sem o flag vale
+     a `Line` do `.qxw`, que é um índice e muda de máquina);
+   - sem `outputIP` no `.qxw` o destino é o **broadcast da interface**
+     (`10.0.0.255:6454`) — nunca `255.255.255.255` nem o `Name` do arquivo;
+   - avisos (loopback escolhida, `Line` fora da faixa, `outputIP` inválido)
+     aparecem como `aviso Art-Net: ...` — corrija antes de subir.
+   Diagnóstico rápido da lista de interfaces: `cargo run -p
+   openlights-artnet --example interfaces`.
 4. **Banco**: o fork fica rodando com o mesmo show (e o mesmo patch) para trocar
    em qualquer problema — é o "fork de banco" combinado.
 

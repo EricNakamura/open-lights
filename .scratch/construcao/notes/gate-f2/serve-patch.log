@@ -1,4 +1,6 @@
 /Users/ericbafa/www/open-lights/.scratch/construcao/notes/gate-f2/patch-edited.qxw: servindo em ws://127.0.0.1:19800
-outputs Art-Net: [0]
+Art-Net: interface en0 192.168.1.49 · broadcast 192.168.1.255 · universos [0]
+  universo 1 → Art-Net 0 · Full · destino 192.168.1.255:6454
+aviso Art-Net: Line 2 fora da faixa (2 linhas); escolhendo automaticamente
 cliente conectado (control)
 projeto gravado: /Users/ericbafa/www/open-lights/.scratch/construcao/notes/gate-f2/patch-edited.qxw

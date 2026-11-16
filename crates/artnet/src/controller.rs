@@ -65,6 +65,13 @@ pub struct UniverseOutput {
     last_payload: Vec<u8>,
 }
 
+impl UniverseOutput {
+    /// Destino efetivo do ArtDmx (unicast do `outputIP` ou broadcast da interface).
+    pub fn destination(&self) -> SocketAddr {
+        self.destination
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Datagram {
     Ignored,

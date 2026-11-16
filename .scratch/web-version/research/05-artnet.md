@@ -215,13 +215,35 @@ O `outputmap/*` é um "patch default" que o app grava ao patchear no I/O manager
 3. Na carga do projeto, a resolução é **UID → nome → índice**: UID vazio (Art-Net nunca define) ⇒ tenta `outputs().indexOf(Name)`; se não achar, **fica com o `Line` do arquivo** (`inputoutputmap.cpp:502-522`). O fork **não avisa** quando cai no índice.
 4. `ArtNetPlugin/ifacewait` (default 0) faz o `requestLine` re-escanear as interfaces por até N segundos ao abrir uma linha que ainda não existe (`artnetplugin.cpp:109-126`) — útil quando o adaptador de rede sobe depois do app.
 
-**O que o módulo Rust deve fazer (recomendação do corpus §6, confirmada aqui)**
+**O que o módulo Rust faz (implementado na F0.5/2026-11-16 — `crates/artnet/src/interface.rs`)**
 
-- Replicar a lista e a resolução (UID → `Name` → `Line`), porque é o que faz o mesmo `.qxw` abrir igual nos dois engines.
-- **Avisar** quando a resolução: (a) casou pelo `Name`, (b) caiu no `Line` (diverge/não achou) — mensagem clara do tipo "linha 2 do arquivo era 192.168.0.101; interface não encontrada; usando a linha 2 (10.0.0.7)". Sem isso, o cenário do harness "mesmo `.qxw` em outra máquina" falha em silêncio.
+- A lista e a resolução (`Line` → índice da lista lexical) replicadas, porque é o que faz o
+  mesmo `.qxw` abrir igual nos dois engines. O `Name` é **rótulo**: nunca é destino (a versão
+  anterior do nosso `configure_artnet` o usava como fallback de unicast — quando a máquina do
+  venue não tem mais o IP do arquivo, o Art-Net ia para o endereço errado em silêncio).
+- **Destino default = broadcast da interface** (`10.0.0.2/24 → 10.0.0.255`), não
+  `255.255.255.255`: o kernel roteia pelo adaptador da sub-rede (o broadcast global sai pela
+  rota default, que pode ser o Wi-Fi). Loopback → `127.0.0.1`. `SO_BROADCAST` é obrigatório
+  no socket (sem ele o kernel recusa e o envio falha em silêncio).
+- **Avisos no log** (o operador precisa ver): `Line` fora da faixa, `--artnet-interface` que
+  não existe na máquina, `outputIP` inválido (mantém broadcast), patch com mais de uma `Line`,
+  e a interface escolhida sendo a loopback.
+- **Override explícito**: `--artnet-interface <ip>` no `serve`/`run`/app vence a `Line` do
+  projeto — o índice do fork é frágil (muda com a máquina), então o runbook do venue manda
+  fixar o IP do rig (ex.: `--artnet-interface 10.0.0.2`).
 - Persistir sempre `Name` (IP) + `Line` + `UID` vazio, igual ao fork; a identidade para a UI é o IP.
 - Expor a lista de linhas com um id estável para a UI (o IP) e o índice como detalhe — a UI do patch de saída do v1 (ticket 04) escolhe a linha por IP.
 - `ifacewait`: replicar como `artnet.iface_wait_s` (default 0). Sem isso, abrir em máquina cujo adaptador Ethernet sobe depois do app dá a mesma falha silenciosa do fork.
+
+**Evidência** (`crates/artnet/src/interface.rs` + `crates/cli`):
+
+- 9 testes no crate (broadcast por netmask/SO, ordem lexical, `Line`, override, auto-pick,
+  destino/legado/inválido, loopback ponta-a-ponta, broadcast dirigido ponta-a-ponta) + 4 no CLI
+  (o `Name` não é destino; `outputIP` unicast e legado; override; aviso de loopback).
+- Ao vivo nesta máquina (sem 10.0.0.x): patch do corpus (`Name="192.168.0.101"`, `Line="2"`,
+  sem `outputIP`) → `interface en0 192.168.1.49 · broadcast 192.168.1.255`, 150 pacotes
+  capturados em `0.0.0.0:6454` em 3 s; os gates (F1/F2/F3a) seguem verdes.
+- Probe: `cargo run -p openlights-artnet --example interfaces`.
 
 ---
 

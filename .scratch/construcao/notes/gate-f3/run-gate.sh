@@ -18,43 +18,44 @@ python3 build.py
 (cd "$REPO" && cargo build -q -p openlights-cli -p openlights-conformance)
 
 failures=0
+run_oracle() {
+  local scenario=$1
+  local out=$2
+  local log=$3
+  python3 "$POC" --seconds 10 --out "$out" > "$log" 2>&1 &
+  local cap=$!
+  sleep 1
+  QT_QPA_PLATFORM=offscreen "$QLC" -n -m -o "$PWD/cenarios/cenario-$scenario.qxw" -p > "$log.qlc" 2>&1 &
+  local sync=$!
+  sleep 8
+  kill "$sync" 2>/dev/null || true
+  wait "$cap" 2>/dev/null || true
+}
+
 for scenario in time beats pingpong; do
   echo "== cenário $scenario"
-  python3 "$POC" --seconds 8 --out "cpp-$scenario.csv" > "capture-$scenario.log" 2>&1 &
-  CAP=$!
-  sleep 1
-  QT_QPA_PLATFORM=offscreen "$QLC" -n -m -o "$PWD/cenarios/cenario-$scenario.qxw" -p > "qlc-$scenario.log" 2>&1 &
-  SYNC=$!
-  sleep 6
-  kill "$SYNC" 2>/dev/null || true
-  wait "$CAP" 2>/dev/null || true
+  # O oráculo roda duas vezes: a segunda é o baseline de ruído (o dt medido
+  # desloca as rampas; o oráculo não reproduz a si mesmo).
+  run_oracle "$scenario" "cpp-$scenario.csv" "capture-$scenario.log"
+  run_oracle "$scenario" "cpp-$scenario-b.csv" "capture-$scenario-b.log"
 
   "$REPO/target/debug/openlights" run --project "$PWD/cenarios/cenario-$scenario.qxw" \
     --fixtures "$FIXTURES" --scripts "$FIXTURES" --ticks 200 --mode Full \
     --capture "rust-$scenario.csv" > "run-$scenario.log" 2>&1
 
-  # Alinhamento: âncora no 1º frame que muda + melhor deslocamento pelo número
-  # de divergências do contrato (o `--align` sozinho erra 1 frame com fade).
+  echo "  ruído do oráculo:"
+  python3 align.py "cpp-$scenario.csv" "cpp-$scenario-b.csv" "cpp-$scenario-noise.csv" "cpp-$scenario-noise-b.csv" \
+    --binary "$REPO/target/debug/conformance" | sed 's/^/    /'
   python3 align.py "cpp-$scenario.csv" "rust-$scenario.csv" "cpp-$scenario-aligned.csv" "rust-$scenario-aligned.csv" \
-    --binary "$REPO/target/debug/conformance"
-  if "$REPO/target/debug/conformance" diff "cpp-$scenario-aligned.csv" "rust-$scenario-aligned.csv" --universe 0 --no-align; then
+    --binary "$REPO/target/debug/conformance" | sed 's/^/    /'
+  if python3 ../gate-f2/compare.py --oracle "cpp-$scenario.csv" --oracle2 "cpp-$scenario-b.csv" \
+    --rust "rust-$scenario.csv" --label F3a --binary "$REPO/target/debug/conformance"; then
     :
   else
     failures=$((failures + 1))
   fi
   echo
 done
-
-echo "== baseline (informativo): o oráculo contra ele mesmo — ele não se reproduz"
-python3 "$POC" --seconds 8 --out cpp-time-b.csv > /dev/null 2>&1 &
-CAP=$!
-sleep 1
-QT_QPA_PLATFORM=offscreen "$QLC" -n -m -o "$PWD/cenarios/cenario-time.qxw" -p > /dev/null 2>&1 &
-SYNC=$!
-sleep 6
-kill "$SYNC" 2>/dev/null || true
-wait "$CAP" 2>/dev/null || true
-"$REPO/target/debug/conformance" diff cpp-time.csv cpp-time-b.csv --universe 0 || true
 
 echo
 if [ "$failures" -eq 0 ]; then

@@ -2,7 +2,7 @@
 //! Art-Net) e a UI React em processo único. O token de sessão é gerado aqui e
 //! injetado na página antes do primeiro script (`window.__OPENLIGHTS__`).
 //!
-//! Uso: `openlights-app [--project arquivo.qxw] [--fixtures dir] [--scripts dir] [--operate]`
+//! Uso: `openlights-app [--project arquivo.qxw] [--fixtures dir] [--scripts dir] [--artnet-interface IP] [--operate]`
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -58,6 +58,9 @@ fn main() {
         token: token.clone(),
         operate: args.iter().any(|arg| arg == "--operate"),
         commands_log: None,
+        artnet: openlights_cli::ArtNetOptions {
+            interface_ip: flag(&args, "--artnet-interface").and_then(|value| value.parse().ok()),
+        },
     }) {
         Ok(host) => host,
         Err(error) => {

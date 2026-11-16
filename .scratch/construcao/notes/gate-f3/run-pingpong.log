@@ -1,4 +1,6 @@
 /Users/ericbafa/www/open-lights/.scratch/construcao/notes/gate-f3/cenarios/cenario-pingpong.qxw: 9 fixtures · 4 universos
 autostart: função 24 (1 rodando)
 outputs casados: [0] · modo Full
+interface: lo0 127.0.0.1 · broadcast 127.0.0.1
+aviso Art-Net: a interface escolhida é a loopback (sem saída de rede); use --artnet-interface <ip do rig>
 captura: rust-pingpong.csv (201 pacotes)
