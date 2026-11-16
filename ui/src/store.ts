@@ -4,6 +4,7 @@
 import type {
   EngineMode,
   Event,
+  FixtureDefInfo,
   FixtureInfo,
   FunctionInfo,
   RgbMatrixMapEvent,
@@ -37,6 +38,7 @@ export interface AppState {
   matrixMaps: Record<number, RgbMatrixMapEvent>;
   fixtures: FixtureInfo[];
   patch: UniversePatchInfo[];
+  fixtureDefs: FixtureDefInfo[];
 }
 
 export const initialState: AppState = {
@@ -62,6 +64,7 @@ export const initialState: AppState = {
   matrixMaps: {},
   fixtures: [],
   patch: [],
+  fixtureDefs: [],
 };
 
 export class AppStore {
@@ -178,6 +181,8 @@ export function reduce(state: AppState, event: Event): AppState {
       return { ...state, fixtures: event.fixtures };
     case "patch.list":
       return { ...state, patch: event.universes };
+    case "fixture_defs.list":
+      return { ...state, fixtureDefs: event.defs };
     case "ack":
     case "error":
       return state;

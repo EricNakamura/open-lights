@@ -36,8 +36,21 @@ function setup() {
   store.apply({
     event: "fixtures.list",
     fixtures: [
-      { id: 0, name: "F0", universe: 0, address: 0, channels: 6, mode: "6ch" },
-      { id: 1, name: "F1", universe: 0, address: 16, channels: 6, mode: "6ch" },
+      { id: 0, name: "F0", universe: 0, address: 0, channels: 6, mode: "6ch", manufacturer: "Generic", model: "MiniLED" },
+      { id: 1, name: "F1", universe: 0, address: 16, channels: 6, mode: "6ch", manufacturer: "Generic", model: "MiniLED" },
+    ],
+  });
+  store.apply({
+    event: "fixture_defs.list",
+    defs: [
+      {
+        manufacturer: "Generic",
+        model: "MiniLED",
+        modes: [
+          { name: "6ch", channels: 6 },
+          { name: "3ch", channels: 3 },
+        ],
+      },
     ],
   });
   return { client, sent, store };
@@ -157,6 +170,38 @@ describe("Editores — patch", () => {
       name.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
     });
     expect(sent).toContainEqual({ cmd: "fixture.set_patch", id: 0, name: "F0 renomeada" });
+
+    // Modo da fixture 0 (select com os modos da definição).
+    const modeSelect = container.querySelectorAll(".fixture-mode")[0] as HTMLSelectElement;
+    const selectSetter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
+    act(() => {
+      selectSetter.call(modeSelect, "3ch");
+      modeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(sent).toContainEqual({ cmd: "fixture.set_mode", id: 0, mode: "3ch" });
+
+    // Apagar fixture 1 (com confirm liberado).
+    const originalConfirm = window.confirm;
+    window.confirm = () => true;
+    const deleteButton = [...container.querySelectorAll("tbody button")].find(
+      (element) => element.textContent === "×",
+    )!;
+    act(() => deleteButton.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    window.confirm = originalConfirm;
+    expect(sent).toContainEqual({ cmd: "fixture.delete", id: 0 });
+
+    // Adicionar fixture: padrões = primeira definição/modo, universo 1, endereço 1.
+    const addButton = [...container.querySelectorAll(".add-fixture button")][0];
+    act(() => addButton.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(sent).toContainEqual({
+      cmd: "fixture.add",
+      manufacturer: "Generic",
+      model: "MiniLED",
+      mode: "6ch",
+      universe: 0,
+      address: 0,
+      name: "",
+    });
   });
 });
 

@@ -34,6 +34,9 @@ pub struct RuntimeFixture {
     pub channels: usize,
     /// Modo da def (`<Mode>` do `.qxw`).
     pub mode: String,
+    /// Fabricante/modelo do `<Fixture>` (para o diálogo de modo/definição).
+    pub manufacturer: String,
+    pub model: String,
     pub channel_info: Vec<ChannelInfo>,
     /// Canais (relativos) por head, do modo da def (ex.: MiniLED `[0,2,3,4,5,1]`).
     pub heads: Vec<Vec<u32>>,
@@ -136,6 +139,8 @@ pub struct FixtureSpec<'a> {
     pub address: u32,
     pub channels: usize,
     pub mode: &'a str,
+    pub manufacturer: &'a str,
+    pub model: &'a str,
     pub def: Option<&'a FixtureDef>,
     pub exclude_fade: Vec<usize>,
     pub forced_htp: Vec<usize>,
@@ -185,7 +190,7 @@ impl Doc {
         for fixture in &workspace.engine.fixtures {
             let manufacturer = fixture.manufacturer();
             let model = fixture.model();
-            let def = defs.get(&(manufacturer, model));
+            let def = defs.get(&(manufacturer.clone(), model.clone()));
             let name = fixture.name();
             let mode = fixture.mode();
             doc.add_fixture(FixtureSpec {
@@ -195,6 +200,8 @@ impl Doc {
                 address: fixture.address(),
                 channels: fixture.channels() as usize,
                 mode: &mode,
+                manufacturer: &manufacturer,
+                model: &model,
                 def,
                 exclude_fade: index_list(&fixture.element, "ExcludeFade"),
                 forced_htp: index_list(&fixture.element, "ForcedHTP"),
@@ -252,6 +259,8 @@ impl Doc {
             address: spec.address,
             channels: spec.channels,
             mode: spec.mode.to_string(),
+            manufacturer: spec.manufacturer.to_string(),
+            model: spec.model.to_string(),
             channel_info,
             heads,
             exclude_fade: spec.exclude_fade,
@@ -266,6 +275,11 @@ impl Doc {
 
     pub fn universes_mut(&mut self) -> &mut [Universe] {
         &mut self.universes
+    }
+
+    /// Fixture dona de um endereço absoluto (a primeira define o canal).
+    pub fn owner_of(&self, address: usize) -> Option<u32> {
+        self.owners.get(&address).copied()
     }
 
     pub fn fixtures(&self) -> &[RuntimeFixture] {
@@ -509,6 +523,8 @@ mod tests {
             address,
             channels: 6,
             mode: "6ch",
+            manufacturer: "Generic",
+            model: "MiniLED",
             def: Some(def),
             exclude_fade: vec![],
             forced_htp: vec![],
@@ -559,6 +575,8 @@ mod tests {
             address: 0,
             channels: 3,
             mode: "?",
+            manufacturer: "X",
+            model: "Y",
             def: None,
             exclude_fade: vec![],
             forced_htp: vec![],

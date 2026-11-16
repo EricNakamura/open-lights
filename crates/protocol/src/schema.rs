@@ -158,6 +158,24 @@ pub enum Command {
         output_uni: Option<u16>,
         transmit_mode: Option<String>,
     },
+    /// Adiciona/apaga fixture e troca o modo (definição resolvida no host).
+    #[serde(rename = "fixture.add")]
+    FixtureAdd {
+        manufacturer: String,
+        model: String,
+        mode: String,
+        universe: u32,
+        address: u32,
+        #[serde(default)]
+        name: String,
+    },
+    #[serde(rename = "fixture.delete")]
+    FixtureDelete { id: u32 },
+    #[serde(rename = "fixture.set_mode")]
+    FixtureSetMode { id: u32, mode: String },
+    /// Definições disponíveis (do `--fixtures`; para o diálogo de adicionar).
+    #[serde(rename = "query.fixture_defs")]
+    QueryFixtureDefs,
     #[serde(rename = "query.scene")]
     QueryScene { id: u32 },
     #[serde(rename = "query.rgbmatrix")]
@@ -182,6 +200,7 @@ impl Command {
                 | Command::QueryRgbMatrix { .. }
                 | Command::QueryFixtures
                 | Command::QueryPatch
+                | Command::QueryFixtureDefs
         )
     }
 
@@ -226,6 +245,10 @@ impl Command {
             Command::DmxDumpToScene { .. } => "dmxdump.to_scene",
             Command::FixtureSetPatch { .. } => "fixture.set_patch",
             Command::PatchSetOutput { .. } => "patch.set_output",
+            Command::FixtureAdd { .. } => "fixture.add",
+            Command::FixtureDelete { .. } => "fixture.delete",
+            Command::FixtureSetMode { .. } => "fixture.set_mode",
+            Command::QueryFixtureDefs => "query.fixture_defs",
             Command::QueryScene { .. } => "query.scene",
             Command::QueryRgbMatrix { .. } => "query.rgbmatrix",
             Command::QueryFixtures => "query.fixtures",
@@ -351,6 +374,9 @@ pub enum Event {
     /// Patch de saída por universo (F2).
     #[serde(rename = "patch.list")]
     PatchList { universes: Vec<UniversePatchInfo> },
+    /// Definições disponíveis (`--fixtures`).
+    #[serde(rename = "fixture_defs.list")]
+    FixtureDefsList { defs: Vec<FixtureDefInfo> },
     /// Botão: 0 = Inactive, 127 = Monitoring, 255 = Active (webaccess §7).
     #[serde(rename = "widget.button")]
     ButtonState { id: u32, state: u8 },
@@ -423,6 +449,8 @@ pub struct FixtureInfo {
     pub address: u32,
     pub channels: u32,
     pub mode: String,
+    pub manufacturer: String,
+    pub model: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -433,4 +461,17 @@ pub struct UniversePatchInfo {
     pub output_ip: Option<String>,
     pub output_uni: Option<u16>,
     pub transmit_mode: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FixtureDefInfo {
+    pub manufacturer: String,
+    pub model: String,
+    pub modes: Vec<FixtureModeInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FixtureModeInfo {
+    pub name: String,
+    pub channels: u32,
 }

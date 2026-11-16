@@ -63,6 +63,8 @@ export interface FixtureInfo {
   address: number;
   channels: number;
   mode: string;
+  manufacturer: string;
+  model: string;
 }
 
 export type SceneStateEvent = {
@@ -110,6 +112,12 @@ export interface UniversePatchInfo {
   transmit_mode: string | null;
 }
 
+export interface FixtureDefInfo {
+  manufacturer: string;
+  model: string;
+  modes: { name: string; channels: number }[];
+}
+
 export type Event =
   | { event: "welcome"; protocol: number; role: string }
   | { event: "ack"; command: string; tick: number }
@@ -119,6 +127,7 @@ export type Event =
   | RgbMatrixMapEvent
   | { event: "fixtures.list"; fixtures: FixtureInfo[] }
   | { event: "patch.list"; universes: UniversePatchInfo[] }
+  | { event: "fixture_defs.list"; defs: FixtureDefInfo[] }
   | { event: "state"; mode: EngineMode; blackout: boolean; grandmaster: number; global_transition_ms: number; universes: number; running: number[]; buttons: { id: number; value: number }[]; sliders: { id: number; value: number }[]; speed_dials: { id: number; ms: number; factor: number }[]; frames: { id: number; page: number }[]; project: { path: string; dirty: boolean } }
   | { event: "engine.state"; mode: EngineMode; blackout: boolean; grandmaster: number; global_transition_ms: number }
   | { event: "widgets.list"; width: number; height: number; widgets: WidgetInfo[] }
@@ -157,7 +166,11 @@ export type Command =
   | { cmd: "query.rgbmatrix"; id: number }
   | { cmd: "query.fixtures" }
   | { cmd: "query.patch" }
+  | { cmd: "query.fixture_defs" }
   | { cmd: "fixture.set_patch"; id: number; universe?: number; address?: number; name?: string }
+  | { cmd: "fixture.add"; manufacturer: string; model: string; mode: string; universe: number; address: number; name: string }
+  | { cmd: "fixture.delete"; id: number }
+  | { cmd: "fixture.set_mode"; id: number; mode: string }
   | { cmd: "patch.set_output"; universe: number; output_ip?: string; output_uni?: number; transmit_mode?: string }
   | { cmd: "scene.create"; name: string }
   | { cmd: "scene.set_value"; id: number; fixture: number; channel: number; value: number }

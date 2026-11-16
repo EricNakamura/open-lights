@@ -52,9 +52,21 @@ aplicável (dump/edição via round-trip + DMX). Ref.: `docs/plano-de-construcao
   - **Gate F2 PASSOU** (`notes/gate-f2/README.md`): editar pelo protocolo →
     salvar → derivar o cenário do arquivo editado → os dois engines com DMX
     idêntico (200 frames, delta máx 4, 0 divergências).
-- **Fora do v2 (vai para a F3 — “patch completo — overhaul F3 do inventário”)**:
-  abas Patch/Fixtures/Groups do fork, arrastar bloco, realce de sobreposição,
-  RDM, Channel Groups; adicionar/remover fixtures e mudar a definição (`.qxf`).
+- **Patch completo (fatia final)**: `fixture.add` (definição/modo resolvidos no
+  host pelo cache do `--fixtures`), `fixture.delete` (limpa valores de cena e
+  heads de grupo — `Scene::slotFixtureRemoved`), `fixture.set_mode` e
+  `query.fixture_defs` (lista para o diálogo); `FixtureInfo` ganhou
+  manufacturer/model; a UI tem o diálogo de adicionar, o select de modo por
+  fixture, o botão de apagar e a **matriz visual do universo com sobreposição
+  em vermelho**. Smoke real (`smoke-patch.mjs`): 13 checks (saída, editar,
+  adicionar sobreposta, modo 6ch→3ch, erros de definição/modo, apagar com
+  limpeza de cena, save). **Gate do patch PASSOU** (`run-patch-gate.sh`):
+  fixture sobreposta + HTP/LTP cruzados → **delta máx 0, 0 divergências**.
+- **Fora do v2 (registrado)**: abas Fixtures/Groups do fork, arrastar bloco,
+  renumber/repack, RDM (sem hardware na v1), Channel Groups, reload a quente de
+  `.qxf` e o editor de fixture embutido (o fork mantém o editor standalone; o
+  harness reusa os `.qxf` como estão — "round-trip de `.qxf` editado" só faz
+  sentido com o editor).
 
 ## Comments
 

@@ -20,6 +20,8 @@ pub struct DispatchContext {
     pub virtual_console: Option<Element>,
     /// `<InputOutputMap>` cru do projeto (patch de saída).
     pub input_output_map: Option<Element>,
+    /// Definições de fixture do `--fixtures` (diálogo de adicionar).
+    pub fixture_defs: Vec<crate::schema::FixtureDefInfo>,
     /// Pedido ao chamador (o loop do app/serve executa — precisa de filesystem).
     pub request: Option<ProjectRequest>,
     /// Projeto pronto para ser descrito nas respostas (`query.state`).
@@ -88,6 +90,21 @@ pub enum EditRequest {
         universe: Option<u32>,
         address: Option<u32>,
         name: Option<String>,
+    },
+    FixtureAdd {
+        manufacturer: String,
+        model: String,
+        mode: String,
+        universe: u32,
+        address: u32,
+        name: String,
+    },
+    FixtureDelete {
+        id: u32,
+    },
+    FixtureSetMode {
+        id: u32,
+        mode: String,
     },
     PatchSetOutput {
         universe: u32,
@@ -661,6 +678,48 @@ pub fn apply_command_ctx(
                 transmit_mode: transmit_mode.clone(),
             }));
         }
+        Command::FixtureAdd {
+            manufacturer,
+            model,
+            mode,
+            universe,
+            address,
+            name,
+        } => {
+            // A definição/modo vive no host (cache do `--fixtures`) — valida lá
+            // e emite `error` com a razão quando não existir.
+            context.request = Some(ProjectRequest::Edit(EditRequest::FixtureAdd {
+                manufacturer: manufacturer.clone(),
+                model: model.clone(),
+                mode: mode.clone(),
+                universe: *universe,
+                address: *address,
+                name: name.clone(),
+            }));
+        }
+        Command::FixtureDelete { id } => {
+            if timer.doc.fixture(*id).is_none() {
+                error(&mut events, format!("fixture {id} não existe"));
+            } else {
+                context.request =
+                    Some(ProjectRequest::Edit(EditRequest::FixtureDelete { id: *id }));
+            }
+        }
+        Command::FixtureSetMode { id, mode } => {
+            if timer.doc.fixture(*id).is_none() {
+                error(&mut events, format!("fixture {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::FixtureSetMode {
+                    id: *id,
+                    mode: mode.clone(),
+                }));
+            }
+        }
+        Command::QueryFixtureDefs => {
+            events.push(Event::FixtureDefsList {
+                defs: context.fixture_defs.clone(),
+            });
+        }
         Command::QueryScene { id } => match timer.scene_template(*id) {
             Some(scene) => events.push(scene_state(scene)),
             None => error(&mut events, format!("cena {id} não existe")),
@@ -717,6 +776,8 @@ pub fn apply_command_ctx(
                     address: fixture.address,
                     channels: fixture.channels as u32,
                     mode: fixture.mode.clone(),
+                    manufacturer: fixture.manufacturer.clone(),
+                    model: fixture.model.clone(),
                 })
                 .collect();
             events.push(Event::FixturesList { fixtures });
@@ -1340,6 +1401,103 @@ mod tests {
         assert_eq!((map.0, map.1, map.2.len()), (8, 1, 8));
         // A cor do script (branca) × a onda: primeiro pixel = cinza 219.
         assert_eq!(map.2[0], 0x00DBDBDB);
+    }
+
+    #[test]
+    fn fixture_commands_validate_and_request() {
+        use crate::schema::{FixtureDefInfo, FixtureModeInfo};
+        let mut timer = toggle_scene_timer();
+        let mut context = DispatchContext::default();
+
+        // Apagar fixture inexistente → error, sem request.
+        let events = apply_command_ctx(
+            &Command::FixtureDelete { id: 99 },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        assert!(matches!(events[1], Event::Error { .. }));
+        assert!(context.request.is_none());
+
+        // Apagar a existente → request.
+        apply_command_ctx(
+            &Command::FixtureDelete { id: 0 },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::FixtureDelete { id: 0 }))
+        );
+
+        // Adicionar passa direto (a definição é validada no host).
+        apply_command_ctx(
+            &Command::FixtureAdd {
+                manufacturer: "Generic".into(),
+                model: "MiniLED".into(),
+                mode: "6ch".into(),
+                universe: 0,
+                address: 100,
+                name: "Nova".into(),
+            },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::FixtureAdd {
+                manufacturer: "Generic".into(),
+                model: "MiniLED".into(),
+                mode: "6ch".into(),
+                universe: 0,
+                address: 100,
+                name: "Nova".into(),
+            }))
+        );
+
+        // Modo: valida a fixture.
+        let events = apply_command_ctx(
+            &Command::FixtureSetMode {
+                id: 99,
+                mode: "6ch".into(),
+            },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        assert!(matches!(events[1], Event::Error { .. }));
+        apply_command_ctx(
+            &Command::FixtureSetMode {
+                id: 0,
+                mode: "6ch".into(),
+            },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::FixtureSetMode {
+                id: 0,
+                mode: "6ch".into(),
+            }))
+        );
+
+        // As definições do contexto voltam na query.
+        context.fixture_defs = vec![FixtureDefInfo {
+            manufacturer: "Generic".into(),
+            model: "MiniLED".into(),
+            modes: vec![FixtureModeInfo {
+                name: "6ch".into(),
+                channels: 6,
+            }],
+        }];
+        let events = apply_command_ctx(&Command::QueryFixtureDefs, &mut timer, &mut context, 1);
+        assert!(events.contains(&Event::FixtureDefsList {
+            defs: context.fixture_defs.clone()
+        }));
     }
 
     #[test]

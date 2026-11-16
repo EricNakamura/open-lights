@@ -37,9 +37,33 @@ Mesmo contrato do gate-f0: rampas de 1 s toleradas (o dt medido do fork), platô
 exatos. O arquivo saiu do editor (não de um `.qxw` escrito à mão), então o gate
 cobre: criação/valores/velocidade de cena, dump de DMX e o round-trip do save.
 
+## Gate do patch (sobreposição) — `run-patch-gate.sh`
+
+O plano da F2 pede *"suite de patch (endereços sobrepostos, remap)"*. O driver
+(`patch-driver.mjs`) adiciona pelo protocolo uma fixture **sobreposta** à
+fixture 0 (universo 0, endereço 0) e monta a cena "Gate Patch" com valores
+cruzados no mesmo endereço:
+
+| endereço | fixture 0 | sobreposta | esperado |
+|---|---|---|---|
+| 0 (dimmer, HTP) | 200 | 100 | 200 |
+| 1 (strobe, LTP) | 0 | 77 | 77 |
+| 2 (red, HTP) | 0 | 128 + fixture 1=255 | 255 |
+
+```bash
+./run-patch-gate.sh
+```
+
+**PASSOU**: `comparados 200 · delta máximo 0 · divergências 0` — a ordem do
+arquivo define a dona do endereço, o HTP soma e o LTP do strobe vence iguais
+nos dois engines, com a fixture nova entrando **no fim** (a primeira segue
+dona, como o `Doc::addFixture` do fork).
+
 ## Limites
 
 - O editor da UI (React) é coberto pelos testes de render + comandos; o gate
   aqui é do **caminho engine+protocolo** (é ele que o harness pode replayar).
 - Edição de VC/patch não entram neste gate (cobertas por testes de engine e
   smoke); quando doer, um cenário com `vc.set_geometry` + captura fecha o ciclo.
+- O gate da F2 (edição) e o do patch (sobreposição) são os dois roteiros; o
+  `run-gate.sh` cobre o primeiro, o `run-patch-gate.sh` o segundo.

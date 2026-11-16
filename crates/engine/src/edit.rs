@@ -305,6 +305,128 @@ pub fn scene_remove_value(
 
 // ── Fixtures (patch) ───────────────────────────────────────────────────────
 
+/// Adiciona uma fixture (ordem do arquivo define sobreposições: a primeira dona
+/// do endereço vence, como o `Doc::addFixture` do fork). `channels` vem do modo
+/// da definição (o host consulta o cache e resolve o erro se não existir).
+#[allow(clippy::too_many_arguments)]
+pub fn fixture_add(
+    workspace: &mut Workspace,
+    manufacturer: &str,
+    model: &str,
+    mode: &str,
+    universe: u32,
+    address: u32,
+    name: &str,
+    channels: u32,
+) -> Result<u32, EditError> {
+    if address > 511 {
+        return Err(EditError::Invalid(format!(
+            "endereço {address} fora do universo"
+        )));
+    }
+    if channels == 0 || channels > 512 {
+        return Err(EditError::Invalid(format!("{channels} canais")));
+    }
+    if manufacturer.trim().is_empty() || model.trim().is_empty() {
+        return Err(EditError::Invalid("fabricante/modelo vazios".into()));
+    }
+    let id = workspace
+        .engine
+        .fixtures
+        .iter()
+        .map(|fixture| fixture.id())
+        .max()
+        .map(|max| max + 1)
+        .unwrap_or(0);
+    let name = if name.trim().is_empty() {
+        format!("{} #{}", model.trim(), id + 1)
+    } else {
+        name.trim().to_string()
+    };
+    // Ordem de gravação do fork (`Fixture::saveXML`).
+    let mut element = Element::new("Fixture");
+    for (tag, text) in [
+        ("Manufacturer", manufacturer.trim().to_string()),
+        ("Model", model.trim().to_string()),
+        ("Mode", mode.trim().to_string()),
+        ("ID", id.to_string()),
+        ("Name", name),
+        ("Universe", universe.to_string()),
+        ("Address", address.to_string()),
+        ("Channels", channels.to_string()),
+    ] {
+        let mut child = Element::new(tag);
+        child.children.push(Node::Text(text));
+        element.children.push(Node::Element(child));
+    }
+    workspace
+        .engine
+        .fixtures
+        .push(crate::workspace::Fixture { element });
+    Ok(id)
+}
+
+/// Apaga a fixture e as referências dela: valores de cena (o fork ouve
+/// `fixtureRemoved` em `Scene::slotFixtureRemoved`) e heads nos grupos.
+pub fn fixture_delete(workspace: &mut Workspace, id: u32) -> Result<(), EditError> {
+    let before = workspace.engine.fixtures.len();
+    workspace
+        .engine
+        .fixtures
+        .retain(|fixture| fixture.id() != id);
+    if workspace.engine.fixtures.len() == before {
+        return Err(EditError::FunctionNotFound(id));
+    }
+    for function in &mut workspace.engine.functions {
+        if function.kind != FunctionKind::Scene {
+            continue;
+        }
+        function.element.children.retain(|node| match node {
+            Node::Element(child) if child.name == "FixtureVal" => {
+                child.attr("ID").and_then(|v| v.parse::<u32>().ok()) != Some(id)
+            }
+            _ => true,
+        });
+    }
+    for group in &mut workspace.engine.fixture_groups {
+        group.children.retain(|node| match node {
+            Node::Element(child) if child.name == "Head" => {
+                child.attr("Fixture").and_then(|v| v.parse::<u32>().ok()) != Some(id)
+            }
+            _ => true,
+        });
+    }
+    Ok(())
+}
+
+/// Troca o modo da fixture (re-aplica a definição preservando a posição;
+/// `channels` vem da definição do modo).
+pub fn fixture_set_mode(
+    workspace: &mut Workspace,
+    id: u32,
+    mode: &str,
+    channels: u32,
+) -> Result<(), EditError> {
+    let fixture = workspace
+        .engine
+        .fixtures
+        .iter_mut()
+        .find(|fixture| fixture.id() == id)
+        .ok_or(EditError::FunctionNotFound(id))?;
+    let element = &mut fixture.element;
+    let position = element
+        .children
+        .iter()
+        .position(|node| matches!(node, Node::Element(child) if child.name == "Mode"));
+    set_child_text(element, "Mode", mode.trim(), position);
+    let position = element
+        .children
+        .iter()
+        .position(|node| matches!(node, Node::Element(child) if child.name == "Channels"));
+    set_child_text(element, "Channels", &channels.to_string(), position);
+    Ok(())
+}
+
 /// Patch da fixture: universo/endereço/nome (`u:a`, endereço 0-based). O fork
 /// permite sobreposição (a primeira define o canal) — não validamos colisão.
 pub fn fixture_set_patch(
@@ -994,6 +1116,92 @@ mod tests {
                 .count(),
             2
         );
+    }
+
+    fn fixture_of(workspace: &Workspace, id: u32) -> Element {
+        workspace
+            .engine
+            .fixtures
+            .iter()
+            .find(|fixture| fixture.id() == id)
+            .expect("fixture")
+            .element
+            .clone()
+    }
+
+    #[test]
+    fn fixture_add_delete_and_mode() {
+        let mut workspace = legacy();
+        // O corpus tem 0..6, 8 e 9 → o próximo id é 10.
+        let id = fixture_add(&mut workspace, "Generic", "MiniLED", "6ch", 1, 100, "", 6).unwrap();
+        assert_eq!(id, 10);
+        let element = fixture_of(&workspace, id);
+        assert_eq!(element.child("Manufacturer").unwrap().text(), "Generic");
+        assert_eq!(element.child("Mode").unwrap().text(), "6ch");
+        assert_eq!(element.child("Name").unwrap().text(), "MiniLED #11");
+        assert_eq!(element.child("Universe").unwrap().text(), "1");
+        assert_eq!(element.child("Channels").unwrap().text(), "6");
+
+        // Sobreposição é permitida (a ordem do arquivo define a dona do canal)
+        // e o runtime carrega a fixture nova.
+        let overlap = fixture_add(
+            &mut workspace,
+            "Generic",
+            "MiniLED",
+            "6ch",
+            0,
+            0,
+            "Overlap",
+            6,
+        )
+        .unwrap();
+        assert_eq!(
+            fixture_of(&workspace, overlap)
+                .child("Name")
+                .unwrap()
+                .text(),
+            "Overlap"
+        );
+        let doc = crate::doc::Doc::from_workspace(&workspace, &crate::doc::FixtureDefCache::new());
+        assert_eq!(doc.owner_of(0), Some(0)); // a primeira continua primária
+
+        // Apagar a fixture 0 limpa os valores de cena dela e os heads dos grupos.
+        fixture_delete(&mut workspace, 0).unwrap();
+        assert!(
+            workspace
+                .engine
+                .fixtures
+                .iter()
+                .all(|fixture| fixture.id() != 0)
+        );
+        for function in &workspace.engine.functions {
+            assert!(
+                function
+                    .element
+                    .children_named("FixtureVal")
+                    .all(|value| value.attr("ID") != Some("0")),
+                "cena {} ficou com FixtureVal 0",
+                function.id()
+            );
+        }
+        for group in &workspace.engine.fixture_groups {
+            assert!(
+                group
+                    .children_named("Head")
+                    .all(|head| head.attr("Fixture") != Some("0"))
+            );
+        }
+        // E o runtime reflete (a dona do canal 0 passa a ser a fixture 1).
+        let doc = crate::doc::Doc::from_workspace(&workspace, &crate::doc::FixtureDefCache::new());
+        assert_eq!(doc.owner_of(16), Some(1));
+
+        fixture_set_mode(&mut workspace, 1, "6ch", 6).unwrap();
+        assert_eq!(
+            fixture_of(&workspace, 1).child("Mode").unwrap().text(),
+            "6ch"
+        );
+        assert!(fixture_delete(&mut workspace, 999).is_err());
+        assert!(fixture_add(&mut workspace, "X", "Y", "m", 0, 600, "", 1).is_err());
     }
 
     fn find_widget(element: &Element, id: u32) -> Option<Element> {

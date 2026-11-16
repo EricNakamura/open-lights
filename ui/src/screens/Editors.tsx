@@ -408,12 +408,15 @@ function runOrderName(value: string): string {
 function PatchView({ client, state }: { client: EngineClient; state: AppState }) {
   useEffect(() => {
     client.send({ cmd: "query.patch" });
+    client.send({ cmd: "query.fixture_defs" });
   }, [client]);
   const universes = new Map<number, typeof state.fixtures>();
   for (const fixture of state.fixtures) {
     universes.set(fixture.universe, [...(universes.get(fixture.universe) ?? []), fixture]);
   }
   const addressCount = (universe: number) => universes.get(universe)?.length ?? 0;
+  const modesOf = (manufacturer: string, model: string) =>
+    state.fixtureDefs.find((def) => def.manufacturer === manufacturer && def.model === model)?.modes ?? [];
 
   return (
     <div className="patch">
@@ -487,7 +490,22 @@ function PatchView({ client, state }: { client: EngineClient; state: AppState })
                   onCommit={(value) => value && client.send({ cmd: "fixture.set_patch", id: fixture.id, name: value })}
                 />
               </td>
-              <td className="dim">{fixture.mode}</td>
+              <td>
+                <select
+                  className="fixture-mode"
+                  value={fixture.mode}
+                  onChange={(event) => client.send({ cmd: "fixture.set_mode", id: fixture.id, mode: event.target.value })}
+                >
+                  {modesOf(fixture.manufacturer, fixture.model).map((mode) => (
+                    <option key={mode.name} value={mode.name}>
+                      {mode.name} ({mode.channels}ch)
+                    </option>
+                  ))}
+                  {!modesOf(fixture.manufacturer, fixture.model).some((mode) => mode.name === fixture.mode) && (
+                    <option value={fixture.mode}>{fixture.mode}</option>
+                  )}
+                </select>
+              </td>
               <td>
                 <PatchField
                   value={String(fixture.universe + 1)}
@@ -506,12 +524,109 @@ function PatchView({ client, state }: { client: EngineClient; state: AppState })
                 />
               </td>
               <td>{fixture.channels}</td>
+              <td>
+                <button
+                  title="apagar (limpa os valores de cena e heads dela)"
+                  onClick={() => {
+                    if (confirm(`apagar a fixture "${fixture.name}"?`)) {
+                      client.send({ cmd: "fixture.delete", id: fixture.id });
+                    }
+                  }}
+                >
+                  ×
+                </button>
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
+      <FixtureAddRow client={client} state={state} />
+
+      <h4>Mapa do universo</h4>
+      <PatchMap fixtures={state.fixtures} />
       {state.fixtures.length === 0 && <p className="dim">sem fixtures (abra um projeto)</p>}
     </div>
+  );
+}
+
+/// Diálogo de adicionar fixture: definições do `--fixtures` do engine.
+function FixtureAddRow({ client, state }: { client: EngineClient; state: AppState }) {
+  const manufacturers = [...new Set(state.fixtureDefs.map((def) => def.manufacturer))].sort();
+  const [chosenManufacturer, setChosenManufacturer] = useState<string | null>(null);
+  const manufacturer = chosenManufacturer ?? manufacturers[0] ?? "";
+  const models = state.fixtureDefs.filter((def) => def.manufacturer === manufacturer).map((def) => def.model);
+  const [chosenModel, setChosenModel] = useState<string | null>(null);
+  const model = chosenModel ?? models[0] ?? "";
+  const modes = state.fixtureDefs.find((def) => def.manufacturer === manufacturer && def.model === model)?.modes ?? [];
+  const [chosenMode, setChosenMode] = useState<string | null>(null);
+  const mode = chosenMode ?? modes[0]?.name ?? "";
+  const [universe, setUniverse] = useState(0);
+  const [address, setAddress] = useState(1);
+  const [name, setName] = useState("");
+  const ready = manufacturer !== "" && model !== "" && mode !== "";
+
+  return (
+    <div className="editor-row add-fixture">
+      <strong>Adicionar fixture</strong>
+      <select value={manufacturer} onChange={(event) => { setChosenManufacturer(event.target.value); setChosenModel(null); setChosenMode(null); }}>
+        {manufacturers.map((entry) => <option key={entry} value={entry}>{entry}</option>)}
+      </select>
+      <select value={model} onChange={(event) => { setChosenModel(event.target.value); setChosenMode(null); }}>
+        {models.map((entry) => <option key={entry} value={entry}>{entry}</option>)}
+      </select>
+      <select value={mode} onChange={(event) => setChosenMode(event.target.value)}>
+        {modes.map((entry) => <option key={entry.name} value={entry.name}>{entry.name} ({entry.channels}ch)</option>)}
+      </select>
+      <label>universo <input type="number" min={1} value={universe + 1}
+        onChange={(event) => setUniverse(Math.max(1, Number(event.target.value)) - 1)} /></label>
+      <label>endereço <input type="number" min={1} max={512} value={address}
+        onChange={(event) => setAddress(Number(event.target.value))} /></label>
+      <input placeholder="nome (opcional)" value={name} onChange={(event) => setName(event.target.value)} />
+      <button
+        disabled={!ready}
+        onClick={() => client.send({
+          cmd: "fixture.add", manufacturer, model, mode, universe, address: Math.max(0, address - 1), name,
+        })}
+      >
+        adicionar
+      </button>
+    </div>
+  );
+}
+
+/// Matriz visual de 512 canais por universo; sobreposição em vermelho.
+function PatchMap({ fixtures }: { fixtures: AppState["fixtures"] }) {
+  const universes = [...new Set(fixtures.map((fixture) => fixture.universe))].sort();
+  if (universes.length === 0) return null;
+  return (
+    <>
+      {universes.map((universe) => {
+        const inside = fixtures.filter((fixture) => fixture.universe === universe);
+        return (
+          <div key={universe}>
+            <h4>
+              Universo {universe + 1} <span className="dim">{inside.length} fixtures</span>
+            </h4>
+            <div className="patch-grid">
+              {Array.from({ length: 512 }, (_, channel) => {
+                const owners = inside.filter(
+                  (fixture) => channel >= fixture.address && channel < fixture.address + fixture.channels,
+                );
+                const classes = ["cell"];
+                if (owners.length > 0) classes.push("used");
+                if (owners.length > 1) classes.push("overlap");
+                const title = owners.length
+                  ? owners
+                      .map((owner) => `${owner.name} #${owner.id} · canal ${channel - owner.address}`)
+                      .join(" + ")
+                  : `canal ${channel}`;
+                return <span key={channel} className={classes.join(" ")} title={title} />;
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </>
   );
 }
 

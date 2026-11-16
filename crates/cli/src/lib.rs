@@ -133,9 +133,32 @@ fn setup(
     let context = DispatchContext {
         virtual_console: workspace.virtual_console.clone(),
         input_output_map: workspace.engine.input_output_map.clone(),
+        fixture_defs: fixture_def_infos(defs),
         ..Default::default()
     };
     Ok((workspace, timer, context))
+}
+
+/// Resumo das definições carregadas (`--fixtures`), ordenado para o diálogo.
+fn fixture_def_infos(defs: &FixtureDefCache) -> Vec<openlights_protocol::schema::FixtureDefInfo> {
+    use openlights_protocol::schema::{FixtureDefInfo, FixtureModeInfo};
+    let mut infos: Vec<FixtureDefInfo> = defs
+        .values()
+        .map(|def| FixtureDefInfo {
+            manufacturer: def.manufacturer.clone(),
+            model: def.model.clone(),
+            modes: def
+                .modes
+                .iter()
+                .map(|mode| FixtureModeInfo {
+                    name: mode.name.clone(),
+                    channels: mode.channels.len() as u32,
+                })
+                .collect(),
+        })
+        .collect();
+    infos.sort_by(|a, b| (&a.manufacturer, &a.model).cmp(&(&b.manufacturer, &b.model)));
+    infos
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -470,6 +493,69 @@ fn apply_edit(
             }
             Err(edit_error) => error(edit_error.to_string()),
         },
+        EditRequest::FixtureAdd {
+            manufacturer,
+            model,
+            mode,
+            universe,
+            address,
+            name,
+        } => {
+            let Some(def) = defs.get(&(manufacturer.clone(), model.clone())) else {
+                return error(format!("definição {manufacturer}/{model} não encontrada"));
+            };
+            let Some(mode_def) = def.modes.iter().find(|candidate| candidate.name == mode) else {
+                return error(format!("modo {mode} não existe em {manufacturer}/{model}"));
+            };
+            let channels = mode_def.channels.len() as u32;
+            match edit::fixture_add(
+                workspace,
+                &manufacturer,
+                &model,
+                &mode,
+                universe,
+                address,
+                &name,
+                channels,
+            ) {
+                Ok(_) => {
+                    reload_timer(workspace, defs, scripts, timer);
+                    timer.set_project_dirty(true);
+                    vec![fixtures_list(timer)]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
+        EditRequest::FixtureDelete { id } => match edit::fixture_delete(workspace, id) {
+            Ok(()) => {
+                reload_timer(workspace, defs, scripts, timer);
+                timer.set_project_dirty(true);
+                vec![fixtures_list(timer)]
+            }
+            Err(edit_error) => error(edit_error.to_string()),
+        },
+        EditRequest::FixtureSetMode { id, mode } => {
+            let Some(fixture) = workspace.engine.fixtures.iter().find(|f| f.id() == id) else {
+                return error(format!("fixture {id} não existe"));
+            };
+            let manufacturer = fixture.manufacturer();
+            let model = fixture.model();
+            let Some(def) = defs.get(&(manufacturer.clone(), model.clone())) else {
+                return error(format!("definição {manufacturer}/{model} não encontrada"));
+            };
+            let Some(mode_def) = def.modes.iter().find(|candidate| candidate.name == mode) else {
+                return error(format!("modo {mode} não existe em {manufacturer}/{model}"));
+            };
+            let channels = mode_def.channels.len() as u32;
+            match edit::fixture_set_mode(workspace, id, &mode, channels) {
+                Ok(()) => {
+                    reload_timer(workspace, defs, scripts, timer);
+                    timer.set_project_dirty(true);
+                    vec![fixtures_list(timer)]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
         EditRequest::PatchSetOutput {
             universe,
             output_ip,
@@ -529,6 +615,8 @@ fn fixtures_list(timer: &MasterTimer) -> Event {
                 address: fixture.address,
                 channels: fixture.channels as u32,
                 mode: fixture.mode.clone(),
+                manufacturer: fixture.manufacturer.clone(),
+                model: fixture.model.clone(),
             })
             .collect(),
     }

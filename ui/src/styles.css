@@ -135,6 +135,12 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .patch-grid { display: grid; grid-template-columns: repeat(32, 1fr); gap: 2px; }
 .patch-grid .cell { height: 12px; border-radius: 2px; background: #202329; }
 .patch-grid .cell.used { background: var(--accent); }
+.patch-grid .cell.overlap { background: var(--danger); }
+.add-fixture { padding: 8px 0; }
+.add-fixture select, .add-fixture input { background: #191c21; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; }
+.add-fixture input[type="number"] { width: 72px; }
+.add-fixture input:not([type]) { width: 140px; }
+.patch select { background: #191c21; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px; }
 .patch table { border-collapse: collapse; font-size: 12px; }
 .patch th, .patch td { border: 1px solid var(--line); padding: 3px 8px; text-align: left; }
 

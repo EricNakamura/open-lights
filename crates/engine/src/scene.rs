@@ -298,6 +298,8 @@ mod tests {
             address: 0,
             channels: 6,
             mode: "6ch",
+            manufacturer: "Generic",
+            model: "MiniLED",
             def: Some(&def),
             exclude_fade: vec![],
             forced_htp: vec![],
