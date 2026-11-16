@@ -16,4 +16,5 @@ Modelo + operação da Virtual Console no engine: Button (Toggle/Flash/Blackout/
 - **A confirmar no oráculo**: o quirk do fade-and-stop-all (o `postRun` da cena re-escreve o fade-out por cima do timeout).
 
 - **Fatia 1 (feita)**: orquestrador `mastertimer.rs` (start drena no mesmo tick com `write` imediato; stop → fade-out antes do tick de universo seguinte; `stop_all`; fontes Playback → Level → universos) + `vc.rs` (parse de Button/Slider/Frame/Label; Level com clamp Low/High e `AutoRemove` em LTP; Playback com contador de 5 + `adjustIntensity`; GlobalTransition alimenta o `Doc`) + `Scene.intensity` (`adjustIntensity`). **Vetores V1/V2/V4/V7 verdes** + caso inerte (`UINT_MAX`/Submaster).
-- **Fatia 2 (pendente)**: flash (V3), SpeedDial (V5), páginas/SoloFrame/GM/blackout/panic/fade-and-stop-all (V6) e os **estados do botão** (0/127/255) que o protocolo F1.2 publica.
+- **Fatia 2a (feita)**: flash de cena (`Scene::flash/unflash` — prioridade `Flashing`, `ForceLTP`, cena já rodando = flash sem fader, como o fork; unFlash com fade de 20 ms) + **estados do botão** (`Inactive/Monitoring/Active` = 0/127/255 do webaccess). **V3 verde** + teste de estados.
+- **Fatia 2b (pendente)**: SpeedDial (V5) + GM/blackout/panic/fade-and-stop-all/páginas (V6).
