@@ -53,7 +53,9 @@ e devolve a escrita de DMX. Quem dorme é só o **driver**:
   - macOS: thread do engine em QoS user-interactive (o estudo mediu **~95 ms/tick** em background QoS — App Nap precisa ser neutralizado).
 - **Driver virtual** (testes/harness): `frame_dt_ms` fixo (20 ms) **ou replay da linha do tempo do oráculo** (o CSV do ticket 02 grava `host_ns` — as rampas replicam o que o C++ viu).
 
-Contrato de diff (do ticket 02): platôs byte-idênticos por **índice de frame**; rampas com tolerância `max(1, ceil(LSB/ms × 10 ms))`; taxa/jitter é métrica de soak, não gate.
+Contrato de diff (do ticket 02): platôs byte-idênticos por **índice de frame**; rampas com tolerância `max(1, ceil(LSB/ms × 10 ms))`; taxa/jitter é métrica de soak, não gate. O comparador está em `tools/conformance` (contrato §4.3 codificado).
+
+**Divergência deliberada (decisão de 2026-11-16)**: o C++ mede `elapsedMs` **por universo** (threads separadas, com skew); o engine Rust usa **um `frame_dt_ms` por frame para todos os universos** — single-thread e determinístico. Hoje só o universo 1 está patcheado no corpus, então a diferença é invisível na prática.
 
 Ordem intra-tick (espelha o C++; validada pelo harness): beats → `tick` das funções → `writeDMX` das DMXSources (funções + VC) → serviço dos universos (drain de faders com `elapsedMs` medido → escrita → sinal de saída).
 
