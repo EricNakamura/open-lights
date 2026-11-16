@@ -38,7 +38,7 @@ A versão web do fork LEGACY do QLC+ (Qt Widgets, 4.14.x): controle de iluminaç
 ## Verificação (o harness — ADR-0002)
 
 - **Oráculo**: fork C++ headless (offscreen) com captura Art-Net unicast em `127.0.0.1:6454`; `Sequence` = índice de frame; self-test contra frame perdido (PoC em `research/02-poc/`).
-- **Contrato de diff**: platôs byte-exatos por índice de frame e **chegada de rampa** (o valor-alvo no mesmo índice); início/meio de rampa com tolerância `max(1, ceil(LSB/ms × 15 ms))` (calibrado no gate: o fork mede até 4 LSB num fade de 1 s); taxa/jitter é métrica de soak, não gate.
+- **Contrato de diff**: platôs byte-exatos por índice de frame (constância em ±3 frames) e **chegada de rampa** (o valor-alvo no mesmo índice, com permanência); início/meio de rampa com tolerância `max(1, ceil(LSB/ms × 15 ms))` (inclinação = maior delta de 1 frame — ponto de virada da onda; calibrado nos gates: o fork mede até 4 LSB num fade de 1 s); taxa/jitter é métrica de soak, não gate. Cenário com sinal contínuo (matriz): baseline de **ruído do próprio oráculo** (duas capturas) — o gate passa se as divergências do engine estiverem contidas nele.
 - **Gates por fase/feature**: F0 = `oracle-static`/`oracle-fade` + corpus real; F1 = `Legacy.qxw` inteiro em operação. Golden de datagrama cru no harness.
 - **Sem oráculo no Windows**: paridade no macOS/CI; Windows valida relógio (soak) e smoke.
 

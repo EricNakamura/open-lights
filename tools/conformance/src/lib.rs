@@ -234,7 +234,11 @@ fn allowed_delta(a: &[Frame], ia: usize, channel: usize, equal: bool) -> u8 {
     let plateau = complete_window
         && (ia - PLATEAU_HALF..=ia + PLATEAU_HALF)
             .all(|index| a[index].data[channel] == value);
-    let landing = previous != Some(value) && next == Some(value);
+    // Chegada de rampa: o alvo aparece **e permanece** na janela à frente (a
+    // crista da onda chega e já vai embora — não é chegada).
+    let landing = previous != Some(value)
+        && complete_window
+        && (ia..=ia + PLATEAU_HALF).all(|index| a[index].data[channel] == value);
     if plateau || landing {
         return 0; // platô ou chegada de rampa: exato
     }
@@ -312,7 +316,9 @@ mod tests {
 
     #[test]
     fn plateau_mismatch_fails() {
-        let a: Vec<u8> = (0..40).map(|_| 100).collect();
+        // Um degrau no começo (para o alinhamento ancorar os dois) e um platô longo.
+        let mut a: Vec<u8> = vec![0, 0, 0];
+        a.extend(std::iter::repeat(100).take(37));
         let mut b = a.clone();
         b[20] = 101; // meio de um platô: exato
         let report = compare(&load(&a), &load(&b), true);
