@@ -40,7 +40,7 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .bar .blackout.on { background: var(--danger); color: #0d0f12; font-weight: 600; }
 
 /* VC */
-.vc { height: 100%; display: grid; place-items: center; overflow: hidden; }
+.vc { height: 100%; display: grid; place-items: center; overflow: hidden; position: relative; }
 .canvas {
   position: relative; background: #0b0d10; border: 1px solid var(--line);
   transform-origin: center; flex: none;
@@ -85,6 +85,58 @@ main { flex: 1; min-height: 0; overflow: auto; }
 }
 
 .label { position: absolute; display: grid; place-items: center; font-size: 12px; color: var(--dim); }
+
+/* Editores (F2) */
+.editors { display: flex; flex-direction: column; height: 100%; }
+.editor-body { display: grid; grid-template-columns: 240px 1fr; flex: 1; min-height: 0; }
+.editor-side { border-right: 1px solid var(--line); padding: 8px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.editor-main { padding: 10px 14px; overflow: auto; }
+.editor-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.editor-row label { display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 12px; }
+.editor-row input[type="number"], .editor-row input:not([type]) {
+  background: #191c21; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; width: 92px;
+}
+.editor-side input:not([type]) { flex: 1; }
+.editor-side button, .editor-row button {
+  background: #262a32; color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 3px 9px; cursor: pointer; font-size: 12px;
+}
+.function-list { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; }
+.function-list li { display: flex; justify-content: space-between; padding: 5px 8px; border-radius: 5px; cursor: pointer; font-size: 13px; }
+.function-list li:hover { background: #23262d; }
+.function-list li.on { background: var(--accent); color: #0d0f12; font-weight: 600; }
+.dump-button { background: #223328 !important; border-color: #2f4a3a !important; }
+
+.scene-grid { display: flex; flex-direction: column; gap: 6px; }
+.scene-fixture { display: grid; grid-template-columns: 150px 1fr; gap: 8px; align-items: center; }
+.fixture-name { font-size: 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scene-channels { display: grid; grid-template-columns: repeat(6, minmax(84px, 1fr)); gap: 4px 10px; }
+.scene-channel { display: grid; grid-template-columns: 14px 1fr 28px 18px; align-items: center; gap: 4px; }
+.scene-channel.off { opacity: 0.45; }
+.scene-channel button { background: transparent; border: none; color: var(--dim); cursor: pointer; }
+.channel-tag { font-size: 10px; color: var(--dim); text-align: right; }
+
+.matrix-editor { display: flex; flex-direction: column; }
+.colors label, .properties label { display: flex; align-items: center; gap: 5px; font-size: 12px; }
+.colors label.off { opacity: 0.5; }
+.colors button { padding: 1px 6px; }
+.properties input { width: 140px; }
+.preview-row { gap: 16px; align-items: flex-start; }
+.matrix-preview { border: 1px solid var(--line); background: #0b0d10; }
+.preview-controls { display: flex; flex-direction: column; gap: 8px; font-size: 12px; color: var(--dim); }
+.preview-controls button { background: #262a32; color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 3px 9px; cursor: pointer; }
+
+.vc-bar { position: absolute; top: 6px; right: 10px; z-index: 5; }
+.vc-bar button { background: #262a32; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; cursor: pointer; font-size: 12px; }
+.vc-bar button.on { background: var(--accent); color: #0d0f12; }
+.editable { outline: 1px dashed var(--accent); cursor: move; }
+
+.patch { padding: 10px 14px; }
+.patch h4 { margin: 10px 0 6px; font-size: 13px; }
+.patch-grid { display: grid; grid-template-columns: repeat(32, 1fr); gap: 2px; }
+.patch-grid .cell { height: 12px; border-radius: 2px; background: #202329; }
+.patch-grid .cell.used { background: var(--accent); }
+.patch table { border-collapse: collapse; font-size: 12px; }
+.patch th, .patch td { border: 1px solid var(--line); padding: 3px 8px; text-align: left; }
 
 /* Simple Desk / Monitor */
 .desk-bar {

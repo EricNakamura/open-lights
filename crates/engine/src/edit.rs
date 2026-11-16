@@ -303,6 +303,170 @@ pub fn scene_remove_value(
     Ok(())
 }
 
+// ── Fixtures (patch) ───────────────────────────────────────────────────────
+
+/// Patch da fixture: universo/endereço/nome (`u:a`, endereço 0-based). O fork
+/// permite sobreposição (a primeira define o canal) — não validamos colisão.
+pub fn fixture_set_patch(
+    workspace: &mut Workspace,
+    id: u32,
+    universe: Option<u32>,
+    address: Option<u32>,
+    name: Option<&str>,
+) -> Result<(), EditError> {
+    let fixture = workspace
+        .engine
+        .fixtures
+        .iter_mut()
+        .find(|fixture| fixture.id() == id)
+        .ok_or(EditError::FunctionNotFound(id))?;
+    let element = &mut fixture.element;
+    if let Some(universe) = universe {
+        let position = element
+            .children
+            .iter()
+            .position(|node| matches!(node, Node::Element(child) if child.name == "Universe"));
+        set_child_text(element, "Universe", &universe.to_string(), position);
+    }
+    if let Some(address) = address {
+        if address > 511 {
+            return Err(EditError::Invalid(format!(
+                "endereço {address} fora do universo"
+            )));
+        }
+        let position = element
+            .children
+            .iter()
+            .position(|node| matches!(node, Node::Element(child) if child.name == "Address"));
+        set_child_text(element, "Address", &address.to_string(), position);
+    }
+    if let Some(name) = name {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(EditError::Invalid("nome vazio".into()));
+        }
+        let position = element
+            .children
+            .iter()
+            .position(|node| matches!(node, Node::Element(child) if child.name == "Name"));
+        set_child_text(element, "Name", name, position);
+    }
+    Ok(())
+}
+
+fn set_child_text(element: &mut Element, tag: &str, text: &str, position: Option<usize>) {
+    match position {
+        Some(index) => {
+            if let Node::Element(child) = &mut element.children[index] {
+                child
+                    .children
+                    .retain(|node| matches!(node, Node::Element(_)));
+                child.children.insert(0, Node::Text(text.to_string()));
+            }
+        }
+        None => {
+            let mut child = Element::new(tag);
+            child.children.push(Node::Text(text.to_string()));
+            element.children.push(Node::Element(child));
+        }
+    }
+}
+
+/// Patch de **saída** do universo (F2): Art-Net com IP/universo/modo do
+/// `PluginParameters`; cria o `<Output>` quando o universo não tem patch.
+pub fn patch_set_output(
+    workspace: &mut Workspace,
+    universe: u32,
+    output_ip: Option<&str>,
+    output_uni: Option<u16>,
+    transmit_mode: Option<&str>,
+) -> Result<(), EditError> {
+    let map = workspace
+        .engine
+        .input_output_map
+        .as_mut()
+        .ok_or_else(|| EditError::Invalid("projeto sem InputOutputMap".into()))?;
+    let index = {
+        let mut found = None;
+        for (index, node) in map.children.iter().enumerate() {
+            if let Node::Element(element) = node {
+                if element
+                    .attr("ID")
+                    .and_then(|value| value.parse::<u32>().ok())
+                    == Some(universe)
+                {
+                    found = Some(index);
+                    break;
+                }
+            }
+        }
+        found
+    };
+    let Some(index) = index else {
+        return Err(EditError::Invalid(format!(
+            "universo {universe} não existe"
+        )));
+    };
+    let Node::Element(universe_element) = &mut map.children[index] else {
+        return Err(EditError::Invalid(format!(
+            "universo {universe} malformado"
+        )));
+    };
+
+    let output_index = universe_element
+        .children
+        .iter()
+        .position(|node| matches!(node, Node::Element(child) if child.name == "Output"));
+    let index = match output_index {
+        Some(index) => index,
+        None => {
+            let mut output = Element::new("Output");
+            output.attrs.push(("Plugin".into(), "ArtNet".into()));
+            output.attrs.push(("UID".into(), String::new()));
+            output.attrs.push(("Line".into(), "0".into()));
+            universe_element.children.push(Node::Element(output));
+            universe_element.children.len() - 1
+        }
+    };
+    let Node::Element(output) = &mut universe_element.children[index] else {
+        unreachable!()
+    };
+    set_attr(output, "Plugin", "ArtNet");
+    let parameters =
+        match output.children.iter().position(
+            |node| matches!(node, Node::Element(child) if child.name == "PluginParameters"),
+        ) {
+            Some(index) => match &mut output.children[index] {
+                Node::Element(element) => element,
+                _ => unreachable!(),
+            },
+            None => {
+                output
+                    .children
+                    .push(Node::Element(Element::new("PluginParameters")));
+                match output.children.last_mut() {
+                    Some(Node::Element(element)) => element,
+                    _ => unreachable!(),
+                }
+            }
+        };
+    if let Some(ip) = output_ip {
+        ip.parse::<std::net::Ipv4Addr>()
+            .map_err(|_| EditError::Invalid(format!("IP inválido: {ip}")))?;
+        set_attr(parameters, "outputIP", ip);
+    }
+    if let Some(uni) = output_uni {
+        set_attr(parameters, "outputUni", &uni.to_string());
+    }
+    if let Some(mode) = transmit_mode {
+        if !matches!(mode, "Full" | "Partial" | "Standard") {
+            return Err(EditError::Invalid(format!("transmitMode inválido: {mode}")));
+        }
+        set_attr(parameters, "transmitMode", mode);
+    }
+    Ok(())
+}
+
 // ── RGBMatrix ──────────────────────────────────────────────────────────────
 
 /// Propriedade do script (cria/sobrescreve; ordem das tags importa para o fork).
@@ -336,6 +500,110 @@ pub fn rgbmatrix_set_property(
             .map(|index| index + 1)
             .unwrap_or(element.children.len());
         element.children.insert(index, Node::Element(property));
+    }
+    Ok(())
+}
+
+/// `<SpeedMultiplier>` da matriz (cria se faltar; como `setSpeedMultiplier`).
+pub fn rgbmatrix_set_speed_multiplier(
+    workspace: &mut Workspace,
+    id: u32,
+    multiplier: f64,
+) -> Result<(), EditError> {
+    let function = function_mut(workspace, id, FunctionKind::RgbMatrix, "matriz")?;
+    let element = &mut function.element;
+    let position = element
+        .children
+        .iter()
+        .position(|node| matches!(node, Node::Element(child) if child.name == "SpeedMultiplier"));
+    match position {
+        Some(index) => {
+            let Node::Element(child) = &mut element.children[index] else {
+                unreachable!()
+            };
+            child
+                .children
+                .retain(|node| matches!(node, Node::Element(_)));
+            child
+                .children
+                .insert(0, Node::Text(format!("{multiplier}")));
+        }
+        None => {
+            let mut child = Element::new("SpeedMultiplier");
+            child.children.push(Node::Text(format!("{multiplier}")));
+            // O fork grava depois do `<Speed>`.
+            let after = element
+                .children
+                .iter()
+                .position(|node| matches!(node, Node::Element(child) if child.name == "Speed"))
+                .map(|index| index + 1)
+                .unwrap_or(0);
+            element.children.insert(after, Node::Element(child));
+        }
+    }
+    Ok(())
+}
+
+/// Valor textual de um filho simples (`<ControlMode>`, `<RunOrder>`, …),
+/// criando/sobrescrevendo na posição do fork (depois de `<RunOrder>`/`<Speed>`).
+pub fn rgbmatrix_set_option(
+    workspace: &mut Workspace,
+    id: u32,
+    tag: &str,
+    value: &str,
+) -> Result<(), EditError> {
+    if tag == "Speed" {
+        return Err(EditError::Invalid("use function_set_speed".into()));
+    }
+    let function = function_mut(workspace, id, FunctionKind::RgbMatrix, "matriz")?;
+    let element = &mut function.element;
+    let position = element
+        .children
+        .iter()
+        .position(|node| matches!(node, Node::Element(child) if child.name == tag));
+    match position {
+        Some(index) => {
+            let Node::Element(child) = &mut element.children[index] else {
+                unreachable!()
+            };
+            child
+                .children
+                .retain(|node| matches!(node, Node::Element(_)));
+            child.children.insert(0, Node::Text(value.to_string()));
+        }
+        None => {
+            let mut child = Element::new(tag);
+            child.children.push(Node::Text(value.to_string()));
+            // Ordem de gravação do fork: Speed, Direction, RunOrder, Algorithm,
+            // SpeedMultiplier, Color*, ControlMode, FixtureGroup, Property*.
+            let order = [
+                "Speed",
+                "Direction",
+                "RunOrder",
+                "Algorithm",
+                "SpeedMultiplier",
+                "Color",
+                "ControlMode",
+                "FixtureGroup",
+                "Property",
+            ];
+            let rank = |name: &str| {
+                order
+                    .iter()
+                    .position(|entry| *entry == name)
+                    .unwrap_or(usize::MAX)
+            };
+            let mut insert = element.children.len();
+            for (index, node) in element.children.iter().enumerate() {
+                if let Node::Element(existing) = node {
+                    if rank(&existing.name) > rank(tag) {
+                        insert = index;
+                        break;
+                    }
+                }
+            }
+            element.children.insert(insert, Node::Element(child));
+        }
     }
     Ok(())
 }

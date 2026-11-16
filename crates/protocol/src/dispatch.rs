@@ -9,14 +9,17 @@ use openlights_engine::xml::Element;
 use crate::layout;
 use crate::schema::{
     ColorInfo, Command, DialValue, EngineMode, Event, FixtureInfo, FrameValue, FunctionInfo,
-    FunctionStatus, ProjectInfo, PropertyInfo, SceneValueInfo, SpeeddialAction, WidgetValue,
+    FunctionStatus, ProjectInfo, PropertyInfo, SceneValueInfo, SpeeddialAction, UniversePatchInfo,
+    WidgetValue,
 };
 
-/// Contexto de projeto do despachante: o layout cru (só a UI lê) e o caminho.
+/// Contexto de projeto do despachante: os elementos crus (só a UI lê) e o caminho.
 #[derive(Default)]
 pub struct DispatchContext {
     /// `<VirtualConsole>` cru do projeto.
     pub virtual_console: Option<Element>,
+    /// `<InputOutputMap>` cru do projeto (patch de saída).
+    pub input_output_map: Option<Element>,
     /// Pedido ao chamador (o loop do app/serve executa — precisa de filesystem).
     pub request: Option<ProjectRequest>,
     /// Projeto pronto para ser descrito nas respostas (`query.state`).
@@ -70,6 +73,27 @@ pub enum EditRequest {
         id: u32,
         index: u32,
         argb: Option<u32>,
+    },
+    RgbMatrixSetSpeedMultiplier {
+        id: u32,
+        multiplier: f64,
+    },
+    RgbMatrixSetOption {
+        id: u32,
+        tag: String,
+        value: String,
+    },
+    FixtureSetPatch {
+        id: u32,
+        universe: Option<u32>,
+        address: Option<u32>,
+        name: Option<String>,
+    },
+    PatchSetOutput {
+        universe: u32,
+        output_ip: Option<String>,
+        output_uni: Option<u16>,
+        transmit_mode: Option<String>,
     },
     VcSetGeometry {
         id: u32,
@@ -501,6 +525,41 @@ pub fn apply_command_ctx(
                 }));
             }
         }
+        Command::RgbMatrixSetSpeedMultiplier { id, multiplier } => {
+            if timer.matrix_template(*id).is_none() {
+                error(&mut events, format!("matriz {id} não existe"));
+            } else if *multiplier < 0.0 || !multiplier.is_finite() {
+                error(&mut events, "multiplicador inválido".into());
+            } else {
+                context.request = Some(ProjectRequest::Edit(
+                    EditRequest::RgbMatrixSetSpeedMultiplier {
+                        id: *id,
+                        multiplier: *multiplier,
+                    },
+                ));
+            }
+        }
+        Command::RgbMatrixSetOption { id, tag, value } => {
+            if timer.matrix_template(*id).is_none() {
+                error(&mut events, format!("matriz {id} não existe"));
+            } else if !matches!(
+                tag.as_str(),
+                "ControlMode"
+                    | "RunOrder"
+                    | "Direction"
+                    | "BlendMode"
+                    | "Algorithm"
+                    | "FixtureGroup"
+            ) {
+                error(&mut events, format!("opção {tag} não editável"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::RgbMatrixSetOption {
+                    id: *id,
+                    tag: tag.clone(),
+                    value: value.clone(),
+                }));
+            }
+        }
         Command::RgbMatrixPreview { id, phase, step } => {
             let phase = phase.clamp(0.0, 1.0);
             match timer.preview_matrix(*id, phase, *step) {
@@ -572,6 +631,36 @@ pub fn apply_command_ctx(
                 universe: *universe,
             }));
         }
+        Command::FixtureSetPatch {
+            id,
+            universe,
+            address,
+            name,
+        } => {
+            if timer.doc.fixture(*id).is_none() {
+                error(&mut events, format!("fixture {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::FixtureSetPatch {
+                    id: *id,
+                    universe: *universe,
+                    address: *address,
+                    name: name.clone(),
+                }));
+            }
+        }
+        Command::PatchSetOutput {
+            universe,
+            output_ip,
+            output_uni,
+            transmit_mode,
+        } => {
+            context.request = Some(ProjectRequest::Edit(EditRequest::PatchSetOutput {
+                universe: *universe,
+                output_ip: output_ip.clone(),
+                output_uni: *output_uni,
+                transmit_mode: transmit_mode.clone(),
+            }));
+        }
         Command::QueryScene { id } => match timer.scene_template(*id) {
             Some(scene) => events.push(scene_state(scene)),
             None => error(&mut events, format!("cena {id} não existe")),
@@ -580,6 +669,42 @@ pub fn apply_command_ctx(
             Some(matrix) => events.push(matrix_state(matrix)),
             None => error(&mut events, format!("matriz {id} não existe")),
         },
+        Command::QueryPatch => {
+            let universes = context
+                .input_output_map
+                .as_ref()
+                .map(|map| {
+                    map.children_named("Universe")
+                        .enumerate()
+                        .map(|(index, universe)| {
+                            let id = universe
+                                .attr("ID")
+                                .and_then(|value| value.parse().ok())
+                                .unwrap_or(index as u32);
+                            let output = universe.children_named("Output").next();
+                            let params = output.and_then(|output| output.child("PluginParameters"));
+                            UniversePatchInfo {
+                                universe: id,
+                                name: universe.attr("Name").unwrap_or_default().to_string(),
+                                plugin: output
+                                    .and_then(|output| output.attr("Plugin"))
+                                    .map(str::to_string),
+                                output_ip: params
+                                    .and_then(|params| params.attr("outputIP"))
+                                    .map(str::to_string),
+                                output_uni: params
+                                    .and_then(|params| params.attr("outputUni"))
+                                    .and_then(|value| value.parse().ok()),
+                                transmit_mode: params
+                                    .and_then(|params| params.attr("transmitMode"))
+                                    .map(str::to_string),
+                            }
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            events.push(Event::PatchList { universes });
+        }
         Command::QueryFixtures => {
             let fixtures = timer
                 .doc

@@ -132,6 +132,7 @@ fn setup(
     }
     let context = DispatchContext {
         virtual_console: workspace.virtual_console.clone(),
+        input_output_map: workspace.engine.input_output_map.clone(),
         ..Default::default()
     };
     Ok((workspace, timer, context))
@@ -260,7 +261,7 @@ fn run_project_request(
             }
         }
         Some(ProjectRequest::Edit(edit)) => {
-            let events = apply_edit(edit, workspace, timer, scripts);
+            let events = apply_edit(edit, workspace, timer, defs, scripts);
             if timer.project_dirty() {
                 let mut events = events;
                 events.push(Event::ProjectState {
@@ -268,6 +269,7 @@ fn run_project_request(
                     dirty: true,
                 });
                 context.virtual_console = workspace.virtual_console.clone();
+                context.input_output_map = workspace.engine.input_output_map.clone();
                 return events;
             }
             events
@@ -281,6 +283,7 @@ fn apply_edit(
     edit: EditRequest,
     workspace: &mut Workspace,
     timer: &mut MasterTimer,
+    defs: &FixtureDefCache,
     scripts: &ScriptCache,
 ) -> Vec<Event> {
     use openlights_engine::edit;
@@ -389,6 +392,38 @@ fn apply_edit(
                 Err(edit_error) => error(edit_error.to_string()),
             }
         }
+        EditRequest::RgbMatrixSetSpeedMultiplier { id, multiplier } => {
+            match edit::rgbmatrix_set_speed_multiplier(workspace, id, multiplier) {
+                Ok(()) => {
+                    timer.reload_matrix(&function_element(workspace, id), scripts);
+                    timer.set_project_dirty(true);
+                    vec![matrix_state_event(timer, id)]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
+        EditRequest::RgbMatrixSetOption { id, tag, value } => {
+            // `BlendMode` é atributo do `<Function>`; os demais são filhos.
+            let result = if tag == "BlendMode" {
+                match workspace.engine.functions.iter_mut().find(|f| f.id() == id) {
+                    Some(function) => {
+                        edit::set_attr(&mut function.element, "BlendMode", &value);
+                        Ok(())
+                    }
+                    None => Err(edit::EditError::FunctionNotFound(id)),
+                }
+            } else {
+                edit::rgbmatrix_set_option(workspace, id, &tag, &value)
+            };
+            match result {
+                Ok(()) => {
+                    timer.reload_matrix(&function_element(workspace, id), scripts);
+                    timer.set_project_dirty(true);
+                    vec![matrix_state_event(timer, id)]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
         EditRequest::VcSetGeometry {
             id,
             x,
@@ -421,11 +456,81 @@ fn apply_edit(
                 Err(edit_error) => error(edit_error.to_string()),
             }
         }
+        EditRequest::FixtureSetPatch {
+            id,
+            universe,
+            address,
+            name,
+        } => match edit::fixture_set_patch(workspace, id, universe, address, name.as_deref()) {
+            Ok(()) => {
+                // O patch muda as máscaras/endereços do `Doc`: re-instancia.
+                reload_timer(workspace, defs, scripts, timer);
+                timer.set_project_dirty(true);
+                vec![fixtures_list(timer)]
+            }
+            Err(edit_error) => error(edit_error.to_string()),
+        },
+        EditRequest::PatchSetOutput {
+            universe,
+            output_ip,
+            output_uni,
+            transmit_mode,
+        } => match edit::patch_set_output(
+            workspace,
+            universe,
+            output_ip.as_deref(),
+            output_uni,
+            transmit_mode.as_deref(),
+        ) {
+            Ok(()) => {
+                timer.set_project_dirty(true);
+                vec![Event::ProjectState {
+                    path: timer.project_path().to_string(),
+                    dirty: true,
+                }]
+            }
+            Err(edit_error) => error(edit_error.to_string()),
+        },
         EditRequest::DmxDump {
             name,
             nonzero_only,
             universe,
         } => dmx_dump(workspace, timer, &name, nonzero_only, universe),
+    }
+}
+
+/// Re-instancia o runtime do `Workspace` (patch mudou; modo/path preservados).
+fn reload_timer(
+    workspace: &Workspace,
+    defs: &FixtureDefCache,
+    scripts: &ScriptCache,
+    timer: &mut MasterTimer,
+) {
+    let was_operate = timer.mode() == Mode::Operate;
+    let path = timer.project_path().to_string();
+    let mut new_timer = MasterTimer::new(workspace, defs, scripts);
+    new_timer.set_project_path(&path);
+    if was_operate {
+        new_timer.set_mode(Mode::Operate);
+    }
+    *timer = new_timer;
+}
+
+fn fixtures_list(timer: &MasterTimer) -> Event {
+    Event::FixturesList {
+        fixtures: timer
+            .doc
+            .fixtures()
+            .iter()
+            .map(|fixture| openlights_protocol::schema::FixtureInfo {
+                id: fixture.id,
+                name: fixture.name.clone(),
+                universe: fixture.universe,
+                address: fixture.address,
+                channels: fixture.channels as u32,
+                mode: fixture.mode.clone(),
+            })
+            .collect(),
     }
 }
 

@@ -40,10 +40,85 @@ export interface FunctionInfo {
   running: boolean;
 }
 
+export interface SceneValueInfo {
+  fixture: number;
+  channel: number;
+  value: number;
+}
+
+export interface ColorInfo {
+  index: number;
+  argb: number | null;
+}
+
+export interface PropertyInfo {
+  name: string;
+  value: string;
+}
+
+export interface FixtureInfo {
+  id: number;
+  name: string;
+  universe: number;
+  address: number;
+  channels: number;
+  mode: string;
+}
+
+export type SceneStateEvent = {
+  event: "scene.state";
+  id: number;
+  name: string;
+  fade_in: number;
+  fade_out: number;
+  duration: number;
+  values: SceneValueInfo[];
+};
+
+export type RgbMatrixStateEvent = {
+  event: "rgbmatrix.state";
+  id: number;
+  name: string;
+  fade_in: number;
+  fade_out: number;
+  duration: number;
+  speed_multiplier: number;
+  blend_mode: "normal" | "mask" | "additive" | "subtractive";
+  control_mode: "rgb" | "white" | "amber" | "uv" | "dimmer" | "shutter";
+  fixture_group: number;
+  run_order: "loop" | "ping_pong" | "single_shot";
+  backward: boolean;
+  colors: ColorInfo[];
+  properties: PropertyInfo[];
+};
+
+export type RgbMatrixMapEvent = {
+  event: "rgbmatrix.map";
+  id: number;
+  phase: number;
+  width: number;
+  height: number;
+  pixels: number[];
+};
+
+export interface UniversePatchInfo {
+  universe: number;
+  name: string;
+  plugin: string | null;
+  output_ip: string | null;
+  output_uni: number | null;
+  transmit_mode: string | null;
+}
+
 export type Event =
   | { event: "welcome"; protocol: number; role: string }
   | { event: "ack"; command: string; tick: number }
   | { event: "error"; command?: string; reason: string }
+  | SceneStateEvent
+  | RgbMatrixStateEvent
+  | RgbMatrixMapEvent
+  | { event: "fixtures.list"; fixtures: FixtureInfo[] }
+  | { event: "patch.list"; universes: UniversePatchInfo[] }
   | { event: "state"; mode: EngineMode; blackout: boolean; grandmaster: number; global_transition_ms: number; universes: number; running: number[]; buttons: { id: number; value: number }[]; sliders: { id: number; value: number }[]; speed_dials: { id: number; ms: number; factor: number }[]; frames: { id: number; page: number }[]; project: { path: string; dirty: boolean } }
   | { event: "engine.state"; mode: EngineMode; blackout: boolean; grandmaster: number; global_transition_ms: number }
   | { event: "widgets.list"; width: number; height: number; widgets: WidgetInfo[] }
@@ -77,7 +152,28 @@ export type Command =
   | { cmd: "query.state" }
   | { cmd: "query.widgets" }
   | { cmd: "query.functions" }
-  | { cmd: "query.channels"; universe: number; from: number; count: number };
+  | { cmd: "query.channels"; universe: number; from: number; count: number }
+  | { cmd: "query.scene"; id: number }
+  | { cmd: "query.rgbmatrix"; id: number }
+  | { cmd: "query.fixtures" }
+  | { cmd: "query.patch" }
+  | { cmd: "fixture.set_patch"; id: number; universe?: number; address?: number; name?: string }
+  | { cmd: "patch.set_output"; universe: number; output_ip?: string; output_uni?: number; transmit_mode?: string }
+  | { cmd: "scene.create"; name: string }
+  | { cmd: "scene.set_value"; id: number; fixture: number; channel: number; value: number }
+  | { cmd: "scene.remove_value"; id: number; fixture: number; channel: number }
+  | { cmd: "function.delete"; id: number }
+  | { cmd: "function.rename"; id: number; name: string }
+  | { cmd: "function.set_speed"; id: number; fade_in?: number; fade_out?: number; duration?: number }
+  | { cmd: "rgbmatrix.set_property"; id: number; name: string; value: string }
+  | { cmd: "rgbmatrix.set_color"; id: number; index: number; argb: number | null }
+  | { cmd: "rgbmatrix.set_speed_multiplier"; id: number; multiplier: number }
+  | { cmd: "rgbmatrix.set_option"; id: number; tag: string; value: string }
+  | { cmd: "rgbmatrix.preview"; id: number; phase: number; step?: number }
+  | { cmd: "vc.set_geometry"; id: number; x: number; y: number; width: number; height: number }
+  | { cmd: "vc.set_caption"; id: number; caption: string }
+  | { cmd: "vc.set_function"; id: number; function: number | null }
+  | { cmd: "dmxdump.to_scene"; name: string; nonzero_only: boolean; universe?: number };
 
 export interface ClientHandlers {
   onEvent: (event: Event) => void;

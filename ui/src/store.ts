@@ -1,7 +1,17 @@
 //! Store da UI: guarda o layout + o estado de runtime e reduz os eventos do
 //! engine. Sem framework — a App usa `useSyncExternalStore`.
 
-import type { EngineMode, Event, FunctionInfo, WidgetInfo } from "./protocol";
+import type {
+  EngineMode,
+  Event,
+  FixtureInfo,
+  FunctionInfo,
+  RgbMatrixMapEvent,
+  RgbMatrixStateEvent,
+  SceneStateEvent,
+  UniversePatchInfo,
+  WidgetInfo,
+} from "./protocol";
 
 export interface AppState {
   status: "connecting" | "open" | "closed";
@@ -21,6 +31,12 @@ export interface AppState {
   frames: Record<number, number>; // página
   running: Set<number>;
   channels: { universe: number; from: number; values: number[] } | null;
+  // F2 — editores.
+  sceneStates: Record<number, SceneStateEvent>;
+  matrixStates: Record<number, RgbMatrixStateEvent>;
+  matrixMaps: Record<number, RgbMatrixMapEvent>;
+  fixtures: FixtureInfo[];
+  patch: UniversePatchInfo[];
 }
 
 export const initialState: AppState = {
@@ -41,6 +57,11 @@ export const initialState: AppState = {
   frames: {},
   running: new Set(),
   channels: null,
+  sceneStates: {},
+  matrixStates: {},
+  matrixMaps: {},
+  fixtures: [],
+  patch: [],
 };
 
 export class AppStore {
@@ -147,6 +168,16 @@ export function reduce(state: AppState, event: Event): AppState {
       };
     case "project.state":
       return { ...state, projectPath: event.path, projectDirty: event.dirty };
+    case "scene.state":
+      return { ...state, sceneStates: { ...state.sceneStates, [event.id]: event } };
+    case "rgbmatrix.state":
+      return { ...state, matrixStates: { ...state.matrixStates, [event.id]: event } };
+    case "rgbmatrix.map":
+      return { ...state, matrixMaps: { ...state.matrixMaps, [event.id]: event } };
+    case "fixtures.list":
+      return { ...state, fixtures: event.fixtures };
+    case "patch.list":
+      return { ...state, patch: event.universes };
     case "ack":
     case "error":
       return state;

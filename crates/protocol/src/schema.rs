@@ -112,6 +112,11 @@ pub enum Command {
         index: u32,
         argb: Option<u32>,
     },
+    #[serde(rename = "rgbmatrix.set_speed_multiplier")]
+    RgbMatrixSetSpeedMultiplier { id: u32, multiplier: f64 },
+    /// `<ControlMode>`, `<RunOrder>`, `<Direction>`, `<BlendMode>` (atributo)…
+    #[serde(rename = "rgbmatrix.set_option")]
+    RgbMatrixSetOption { id: u32, tag: String, value: String },
     #[serde(rename = "rgbmatrix.preview")]
     RgbMatrixPreview {
         id: u32,
@@ -138,12 +143,29 @@ pub enum Command {
         nonzero_only: bool,
         universe: Option<u32>,
     },
+    #[serde(rename = "fixture.set_patch")]
+    FixtureSetPatch {
+        id: u32,
+        universe: Option<u32>,
+        address: Option<u32>,
+        name: Option<String>,
+    },
+    /// Patch de saída do universo (Art-Net).
+    #[serde(rename = "patch.set_output")]
+    PatchSetOutput {
+        universe: u32,
+        output_ip: Option<String>,
+        output_uni: Option<u16>,
+        transmit_mode: Option<String>,
+    },
     #[serde(rename = "query.scene")]
     QueryScene { id: u32 },
     #[serde(rename = "query.rgbmatrix")]
     QueryRgbMatrix { id: u32 },
     #[serde(rename = "query.fixtures")]
     QueryFixtures,
+    #[serde(rename = "query.patch")]
+    QueryPatch,
 }
 
 impl Command {
@@ -159,6 +181,7 @@ impl Command {
                 | Command::QueryScene { .. }
                 | Command::QueryRgbMatrix { .. }
                 | Command::QueryFixtures
+                | Command::QueryPatch
         )
     }
 
@@ -194,14 +217,19 @@ impl Command {
             Command::FunctionSetSpeed { .. } => "function.set_speed",
             Command::RgbMatrixSetProperty { .. } => "rgbmatrix.set_property",
             Command::RgbMatrixSetColor { .. } => "rgbmatrix.set_color",
+            Command::RgbMatrixSetSpeedMultiplier { .. } => "rgbmatrix.set_speed_multiplier",
+            Command::RgbMatrixSetOption { .. } => "rgbmatrix.set_option",
             Command::RgbMatrixPreview { .. } => "rgbmatrix.preview",
             Command::VcSetGeometry { .. } => "vc.set_geometry",
             Command::VcSetCaption { .. } => "vc.set_caption",
             Command::VcSetFunction { .. } => "vc.set_function",
             Command::DmxDumpToScene { .. } => "dmxdump.to_scene",
+            Command::FixtureSetPatch { .. } => "fixture.set_patch",
+            Command::PatchSetOutput { .. } => "patch.set_output",
             Command::QueryScene { .. } => "query.scene",
             Command::QueryRgbMatrix { .. } => "query.rgbmatrix",
             Command::QueryFixtures => "query.fixtures",
+            Command::QueryPatch => "query.patch",
         }
     }
 }
@@ -320,6 +348,9 @@ pub enum Event {
     /// Inventário de fixtures (editores/patch).
     #[serde(rename = "fixtures.list")]
     FixturesList { fixtures: Vec<FixtureInfo> },
+    /// Patch de saída por universo (F2).
+    #[serde(rename = "patch.list")]
+    PatchList { universes: Vec<UniversePatchInfo> },
     /// Botão: 0 = Inactive, 127 = Monitoring, 255 = Active (webaccess §7).
     #[serde(rename = "widget.button")]
     ButtonState { id: u32, state: u8 },
@@ -392,4 +423,14 @@ pub struct FixtureInfo {
     pub address: u32,
     pub channels: u32,
     pub mode: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct UniversePatchInfo {
+    pub universe: u32,
+    pub name: String,
+    pub plugin: Option<String>,
+    pub output_ip: Option<String>,
+    pub output_uni: Option<u16>,
+    pub transmit_mode: Option<String>,
 }

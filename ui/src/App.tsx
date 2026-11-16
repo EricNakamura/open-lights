@@ -7,8 +7,9 @@ import { AppStore } from "./store";
 import { VirtualConsole } from "./screens/VirtualConsole";
 import { SimpleDesk } from "./screens/SimpleDesk";
 import { Monitor } from "./screens/Monitor";
+import { Editors } from "./screens/Editors";
 
-type Screen = "vc" | "desk" | "monitor";
+type Screen = "vc" | "desk" | "monitor" | "editors";
 
 /// O shell (Tauri) injeta `window.__OPENLIGHTS__` antes da página; no dev o
 /// token/porta vêm da query string.
@@ -56,6 +57,7 @@ export function App() {
           <button className={screen === "vc" ? "on" : ""} onClick={() => setScreen("vc")}>VC</button>
           <button className={screen === "desk" ? "on" : ""} onClick={() => setScreen("desk")}>Simple Desk</button>
           <button className={screen === "monitor" ? "on" : ""} onClick={() => setScreen("monitor")}>Monitor</button>
+          <button className={screen === "editors" ? "on" : ""} onClick={() => setScreen("editors")}>Editores</button>
         </nav>
         <span className={`status ${state.status}`}>{state.status}</span>
         <span className="project" title={state.projectPath}>
@@ -101,6 +103,7 @@ export function App() {
         {screen === "vc" && <VirtualConsole store={store} client={client} />}
         {screen === "desk" && <SimpleDesk client={client} state={state} />}
         {screen === "monitor" && <Monitor client={client} state={state} />}
+        {screen === "editors" && <Editors client={client} state={state} />}
       </main>
     </div>
   );
