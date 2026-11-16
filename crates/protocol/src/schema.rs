@@ -82,6 +82,8 @@ pub enum SpeeddialAction {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "event")]
 pub enum Event {
+    #[serde(rename = "welcome")]
+    Welcome { protocol: u32, role: String },
     #[serde(rename = "ack")]
     Ack { command: String, tick: u64 },
     #[serde(rename = "error")]

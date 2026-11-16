@@ -5,6 +5,8 @@
 
 pub mod dispatch;
 pub mod schema;
+pub mod server;
 
 pub use dispatch::{CommandLog, apply_command, read_log};
 pub use schema::{Command, Event, FunctionStatus, SpeeddialAction};
+pub use server::{DEFAULT_PORT, PROTOCOL_VERSION, ProtocolServer};
