@@ -3,3 +3,6 @@ name = "openlights-artnet"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+
+[dependencies]
+if-addrs = "0.15"

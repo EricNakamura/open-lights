@@ -4,9 +4,11 @@
 
 pub mod codec;
 pub mod controller;
+pub mod interface;
 
 pub use codec::{PollReply, encode_artdmx, encode_artpoll, parse_artpollreply};
 pub use controller::{
     ARTNET_PORT, AutoconfigResult, Datagram, LineController, SkipReason, TransmitMode, UdpSink,
     resolve_line,
 };
+pub use interface::{Destination, Interface, Selected, destination, select, sort_like_fork};
