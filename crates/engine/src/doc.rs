@@ -1,10 +1,11 @@
-//! Doc — runtime do documento: universos, fixtures resolvidas (defs → grupos e
-//! defaults por endereço, com a **primária** definindo sobreposições) e grupos
-//! de canais (spec `f04-semantica-nucleo.md` §3.1; corpus §2.2).
+//! Doc — runtime do documento: universos, fixtures resolvidas (defs → grupos,
+//! cores e defaults por endereço, com a **primária** definindo sobreposições),
+//! grupos de canais e **grupos de fixtures** (heads) para o RGBMatrix.
+//! Spec: `notes/f04-semantica-nucleo.md` §3.1; corpus §2.2.
 
 use std::collections::HashMap;
 
-use crate::channel_preset::{self, Group};
+use crate::channel_preset::{self, Colour, Group};
 use crate::fadechannel::{CAN_FADE, HTP, INTENSITY, LTP};
 use crate::fixture_def::{Channel as DefChannel, FixtureDef};
 use crate::universe::{Forced, Universe, UNIVERSE_SIZE};
@@ -17,6 +18,10 @@ pub type FixtureDefCache = HashMap<(String, String), FixtureDef>;
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChannelInfo {
     pub group: Group,
+    /// `None` = sem cor (`NoColour`); alimenta o `channelNumber` dos heads.
+    pub colour: Option<Colour>,
+    /// Control byte LSB (presets `*Fine`).
+    pub lsb: bool,
     pub default: u8,
 }
 
@@ -28,6 +33,8 @@ pub struct RuntimeFixture {
     pub address: u32,
     pub channels: usize,
     pub channel_info: Vec<ChannelInfo>,
+    /// Canais (relativos) por head, do modo da def (ex.: MiniLED `[0,2,3,4,5,1]`).
+    pub heads: Vec<Vec<u32>>,
     pub exclude_fade: Vec<usize>,
     pub forced_htp: Vec<usize>,
     pub forced_ltp: Vec<usize>,
@@ -61,6 +68,55 @@ impl RuntimeFixture {
             None => HTP | INTENSITY | CAN_FADE,
         }
     }
+
+    /// `QLCFixtureHead::channelNumber` — primeiro canal do head com grupo+cor
+    /// (e control byte MSB), como o motor do RGBMatrix usa.
+    pub fn head_channel_number(
+        &self,
+        head: usize,
+        group: Group,
+        colour: Option<Colour>,
+    ) -> Option<u32> {
+        self.heads.get(head)?.iter().copied().find(|channel| {
+            self.channel_info
+                .get(*channel as usize)
+                .map(|info| info.group == group && info.colour == colour && !info.lsb)
+                .unwrap_or(false)
+        })
+    }
+
+    /// `Fixture::masterIntensityChannel` — Intensity+NoColour+MSB **fora** de
+    /// qualquer head (no MiniLED do corpus é `None`: o dimmer está no head).
+    pub fn master_intensity_channel(&self) -> Option<u32> {
+        let in_head = |channel: u32| self.heads.iter().any(|head| head.contains(&channel));
+        (0..self.channels as u32).find(|&channel| {
+            !in_head(channel)
+                && self
+                    .channel_info
+                    .get(channel as usize)
+                    .map(|info| {
+                        info.group == Group::Intensity && info.colour.is_none() && !info.lsb
+                    })
+                    .unwrap_or(false)
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GroupHead {
+    pub x: u32,
+    pub y: u32,
+    pub fixture: u32,
+    pub head: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct FixtureGroup {
+    pub id: u32,
+    pub name: String,
+    pub size: (u32, u32),
+    /// Heads ordenados por `(y, x)` — a ordem do `QMap<QLCPoint>` do fork.
+    pub heads: Vec<GroupHead>,
 }
 
 #[derive(Debug, Clone)]
@@ -87,6 +143,7 @@ pub struct FixtureSpec<'a> {
 pub struct Doc {
     universes: Vec<Universe>,
     fixtures: Vec<RuntimeFixture>,
+    fixture_groups: Vec<FixtureGroup>,
     channels_groups: Vec<ChannelsGroup>,
     /// Endereço absoluto → id da fixture dona (a primária define o canal).
     owners: HashMap<usize, u32>,
@@ -100,14 +157,15 @@ impl Doc {
         Self {
             universes: (0..count).map(|_| Universe::new()).collect(),
             fixtures: Vec::new(),
+            fixture_groups: Vec::new(),
             channels_groups: Vec::new(),
             owners: HashMap::new(),
             global_transition_time: 0,
         }
     }
 
-    /// Universos, grupos de canais e fixtures de um `.qxw` (na ordem — a
-    /// primeira define sobreposições).
+    /// Universos, grupos, fixtures e grupos de canais de um `.qxw` (na ordem —
+    /// a primeira fixture define sobreposições).
     pub fn from_workspace(workspace: &Workspace, defs: &FixtureDefCache) -> Self {
         let universe_count = workspace
             .engine
@@ -116,6 +174,9 @@ impl Doc {
             .map(|map| map.children_named("Universe").count())
             .unwrap_or(0);
         let mut doc = Self::new(universe_count);
+        for element in &workspace.engine.fixture_groups {
+            doc.fixture_groups.push(fixture_group_from_element(element));
+        }
         for element in &workspace.engine.channels_groups {
             doc.add_channels_group(channels_group_from_element(element));
         }
@@ -145,8 +206,8 @@ impl Doc {
         self.channels_groups.push(group);
     }
 
-    /// Registra a fixture: grupos/defaults por endereço (máscaras do universo),
-    /// pulando endereços já possuídos por outra fixture (spec §3.1).
+    /// Registra a fixture: grupos/cores/defaults por endereço (máscaras do
+    /// universo), pulando endereços já possuídos (spec §3.1).
     pub fn add_fixture(&mut self, spec: FixtureSpec) {
         while self.universes.len() <= spec.universe as usize {
             self.universes.push(Universe::new());
@@ -156,6 +217,11 @@ impl Doc {
             // Sem def (ou modo): "dimmer genérico" com a contagem do arquivo.
             None => generic_dimmer_info(spec.channels),
         };
+        let heads = spec
+            .def
+            .and_then(|def| def.modes.iter().find(|mode| mode.name == spec.mode))
+            .map(|mode| mode.heads.clone())
+            .unwrap_or_default();
         for (index, info) in channel_info.iter().enumerate() {
             let local = spec.address as usize + index;
             if local >= UNIVERSE_SIZE {
@@ -184,6 +250,7 @@ impl Doc {
             address: spec.address,
             channels: spec.channels,
             channel_info,
+            heads,
             exclude_fade: spec.exclude_fade,
             forced_htp: spec.forced_htp,
             forced_ltp: spec.forced_ltp,
@@ -204,6 +271,14 @@ impl Doc {
 
     pub fn fixture(&self, id: u32) -> Option<&RuntimeFixture> {
         self.fixtures.iter().find(|fixture| fixture.id == id)
+    }
+
+    pub fn fixture_groups(&self) -> &[FixtureGroup] {
+        &self.fixture_groups
+    }
+
+    pub fn fixture_group(&self, id: u32) -> Option<&FixtureGroup> {
+        self.fixture_groups.iter().find(|group| group.id == id)
     }
 
     pub fn channels_groups(&self) -> &[ChannelsGroup] {
@@ -235,16 +310,23 @@ fn channel_info_for(def: &FixtureDef, mode_name: &str, channels: usize) -> Vec<C
                 .find(|(number, _)| *number as usize == index)
                 .map(|(_, name)| name.as_str());
             name.and_then(|name| def.channels.iter().find(|channel| channel.name == name))
-                .map(|channel| ChannelInfo {
-                    group: channel_group(channel),
-                    default: channel
-                        .default
-                        .as_deref()
-                        .and_then(|value| value.trim().parse().ok())
-                        .unwrap_or(0),
+                .map(|channel| {
+                    let preset = channel.preset.as_deref().and_then(channel_preset::preset);
+                    ChannelInfo {
+                        group: channel_group(channel),
+                        colour: channel_colour(channel),
+                        lsb: preset.map(|preset| preset.control_byte).unwrap_or(false),
+                        default: channel
+                            .default
+                            .as_deref()
+                            .and_then(|value| value.trim().parse().ok())
+                            .unwrap_or(0),
+                    }
                 })
                 .unwrap_or(ChannelInfo {
                     group: Group::NoGroup,
+                    colour: None,
+                    lsb: false,
                     default: 0,
                 })
         })
@@ -270,6 +352,24 @@ fn channel_group(channel: &DefChannel) -> Group {
         .unwrap_or(Group::NoGroup)
 }
 
+/// O `<Colour>` explícito vence o do preset.
+fn channel_colour(channel: &DefChannel) -> Option<Colour> {
+    let explicit = channel.children.iter().find_map(|node| match node {
+        Node::Element(element) if element.name == "Colour" => Some(element.text()),
+        _ => None,
+    });
+    if let Some(text) = explicit {
+        if let Some(colour) = colour_from_text(text.trim()) {
+            return Some(colour);
+        }
+    }
+    channel
+        .preset
+        .as_deref()
+        .and_then(channel_preset::preset)
+        .and_then(|preset| preset.colour)
+}
+
 fn group_from_text(text: &str) -> Option<Group> {
     Some(match text {
         "Intensity" => Group::Intensity,
@@ -289,10 +389,30 @@ fn group_from_text(text: &str) -> Option<Group> {
     })
 }
 
+fn colour_from_text(text: &str) -> Option<Colour> {
+    Some(match text {
+        "Red" => Colour::Red,
+        "Green" => Colour::Green,
+        "Blue" => Colour::Blue,
+        "Cyan" => Colour::Cyan,
+        "Magenta" => Colour::Magenta,
+        "Yellow" => Colour::Yellow,
+        "Amber" => Colour::Amber,
+        "White" => Colour::White,
+        "UV" => Colour::UV,
+        "Lime" => Colour::Lime,
+        "Indigo" => Colour::Indigo,
+        "NoColour" => Colour::NoColour,
+        _ => return None,
+    })
+}
+
 fn generic_dimmer_info(channels: usize) -> Vec<ChannelInfo> {
     (0..channels)
         .map(|_| ChannelInfo {
             group: Group::Intensity,
+            colour: None,
+            lsb: false,
             default: 0,
         })
         .collect()
@@ -322,6 +442,38 @@ fn channels_group_from_element(element: &Element) -> ChannelsGroup {
         id: element.attr("ID").and_then(|value| value.parse().ok()).unwrap_or(0),
         name: element.attr("Name").unwrap_or_default().to_string(),
         channels,
+    }
+}
+
+fn fixture_group_from_element(element: &Element) -> FixtureGroup {
+    let size = element.child("Size");
+    let mut heads: Vec<GroupHead> = element
+        .children_named("Head")
+        .filter_map(|head| {
+            Some(GroupHead {
+                x: head.attr("X")?.parse().ok()?,
+                y: head.attr("Y")?.parse().ok()?,
+                fixture: head.attr("Fixture")?.parse().ok()?,
+                head: head.text().trim().parse().ok()?,
+            })
+        })
+        .collect();
+    heads.sort_by_key(|head| (head.y, head.x)); // ordem do QMap<QLCPoint>
+    FixtureGroup {
+        id: element.attr("ID").and_then(|value| value.parse().ok()).unwrap_or(0),
+        name: element
+            .child("Name")
+            .map(|name| name.text().trim().to_string())
+            .unwrap_or_default(),
+        size: (
+            size.and_then(|size| size.attr("X"))
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(0),
+            size.and_then(|size| size.attr("Y"))
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(0),
+        ),
+        heads,
     }
 }
 
@@ -365,6 +517,7 @@ mod tests {
         assert_eq!(fixture.channel_info[0].group, Group::Intensity); // Dimmer
         assert_eq!(fixture.channel_info[1].group, Group::Shutter); // Strobe
         assert_eq!(fixture.channel_info[2].group, Group::Intensity); // Red
+        assert_eq!(fixture.channel_info[2].colour, Some(Colour::Red));
 
         let universe = &doc.universes()[0];
         assert_eq!(universe.channel_mask(0), MASK_HTP | MASK_INTENSITY);
@@ -427,6 +580,26 @@ mod tests {
     }
 
     #[test]
+    fn miniled_heads_and_master_dimmer() {
+        let def = FixtureDef::load(MINILED).unwrap();
+        let mut doc = Doc::new(1);
+        doc.add_fixture(miniled_spec(0, 0, &def));
+        let fixture = &doc.fixtures()[0];
+        assert_eq!(fixture.heads, vec![vec![0, 2, 3, 4, 5, 1]]);
+        // Dimmer do head = canal 0 (Intensity, sem cor, MSB).
+        assert_eq!(
+            fixture.head_channel_number(0, Group::Intensity, None),
+            Some(0)
+        );
+        assert_eq!(
+            fixture.head_channel_number(0, Group::Intensity, Some(Colour::Red)),
+            Some(2)
+        );
+        // O dimmer está DENTRO do head ⇒ master inválido (fato do corpus).
+        assert_eq!(fixture.master_intensity_channel(), None);
+    }
+
+    #[test]
     fn from_workspace_legacy_registers_everything() {
         let workspace = Workspace::load(LEGACY).unwrap();
         let doc = Doc::from_workspace(&workspace, &defs());
@@ -437,5 +610,18 @@ mod tests {
         let universe = &doc.universes()[0];
         assert_eq!(universe.channel_mask(0), MASK_HTP | MASK_INTENSITY);
         assert_eq!(universe.channel_mask(1), MASK_LTP); // Strobe
+    }
+
+    #[test]
+    fn legacy_groups_and_heads_are_parsed() {
+        let workspace = Workspace::load(LEGACY).unwrap();
+        let doc = Doc::from_workspace(&workspace, &defs());
+        assert_eq!(doc.fixture_groups().len(), 2); // na real: 2 grupos de fixtures (o corpus dizia 4)
+        let group = doc.fixture_group(0).unwrap();
+        assert_eq!(group.name, "MiniLED H");
+        assert_eq!(group.size, (8, 1));
+        assert_eq!(group.heads.len(), 8);
+        assert_eq!(group.heads[7].fixture, 9); // fixtures 0..6 e 9
+        assert_eq!(group.heads[7].head, 0);
     }
 }

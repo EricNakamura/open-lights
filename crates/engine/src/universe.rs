@@ -25,6 +25,9 @@ pub enum Forced {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlendMode {
     Normal,
+    Mask,
+    Additive,
+    Subtractive,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -203,14 +206,15 @@ impl Universe {
         }
     }
 
-    /// `writeBlended` (`universe.cpp:1025-1084`), só o caminho `NormalBlend`
-    /// do v1: checagem HTP (ignorando `forceLTP`) e então `writeMultiple`.
+    /// `writeBlended` (`universe.cpp:1025-1084`): `Normal` faz a checagem HTP
+    /// (ignorando `forceLTP`); `Mask`/`Additive`/`Subtractive` **não** checam HTP
+    /// (spec f13b §4.4/V5). `maxValue`: 255 (1 canal), 65535 (2), `255^n`.
     pub fn write_blended(
         &mut self,
         address: usize,
         value: u32,
         channel_count: usize,
-        _blend: BlendMode,
+        blend: BlendMode,
     ) -> bool {
         if address + channel_count > UNIVERSE_SIZE {
             return false;
@@ -218,12 +222,35 @@ impl Universe {
         if address + channel_count > self.used_channels {
             self.used_channels = address + channel_count;
         }
-        if self.mask[address] & MASK_HTP != 0 {
-            let current = self.pre_gm_combined(address, channel_count);
-            if value < current {
-                return false;
+        let current = self.pre_gm_combined(address, channel_count);
+        let max_value: u32 = match channel_count {
+            1 => 255,
+            2 => 65_535,
+            n => 255u32.pow(n as u32),
+        };
+        let value = match blend {
+            BlendMode::Normal => {
+                if self.mask[address] & MASK_HTP != 0 && value < current {
+                    return false;
+                }
+                value
             }
-        }
+            BlendMode::Mask => {
+                if value != 0 && current != 0 {
+                    (current as f64 * (value as f64 / max_value as f64)) as u32
+                } else {
+                    0
+                }
+            }
+            BlendMode::Additive => (current + value).min(max_value),
+            BlendMode::Subtractive => {
+                if value >= current {
+                    0
+                } else {
+                    current - value
+                }
+            }
+        };
         self.write_multiple(address, value, channel_count);
         true
     }
@@ -560,6 +587,56 @@ mod tests {
         assert!(!universe.write_blended(10, 0x0100, 2, BlendMode::Normal));
         assert!(universe.write_blended(10, 0x0300, 2, BlendMode::Normal));
         assert_eq!(universe.pre_gm_value(10), 0x03);
+    }
+
+    /// V5: Subtractive — `value = (value >= preGM) ? 0 : preGM - value`, sem HTP.
+    #[test]
+    fn write_blended_subtractive_table() {
+        // preGM 0 + 219 → 0 (a matriz sozinha não acende nada).
+        let mut universe = universe_with_hs();
+        universe.write_blended(10, 219, 1, BlendMode::Subtractive);
+        assert_eq!(universe.pre_gm_value(10), 0);
+
+        // preGM 255 (cena) + 8 → 247.
+        let mut universe = universe_with_hs();
+        universe.write(10, 255, false);
+        universe.write_blended(10, 8, 1, BlendMode::Subtractive);
+        assert_eq!(universe.pre_gm_value(10), 247);
+
+        // preGM 100 + 150 → 0; preGM 200 + 50 → 150.
+        let mut universe = universe_with_hs();
+        universe.write(10, 100, false);
+        universe.write_blended(10, 150, 1, BlendMode::Subtractive);
+        assert_eq!(universe.pre_gm_value(10), 0);
+
+        let mut universe = universe_with_hs();
+        universe.write(10, 200, false);
+        universe.write_blended(10, 50, 1, BlendMode::Subtractive);
+        assert_eq!(universe.pre_gm_value(10), 150);
+    }
+
+    /// Additive e Mask (f04 §3.2), sem checagem HTP.
+    #[test]
+    fn write_blended_additive_and_mask() {
+        // Additive: preGM 200 + 100 → 255 (cap); 0 + 5 → 5.
+        let mut universe = universe_with_hs();
+        universe.write(10, 200, false);
+        universe.write_blended(10, 100, 1, BlendMode::Additive);
+        assert_eq!(universe.pre_gm_value(10), 255);
+
+        let mut universe = universe_with_hs();
+        universe.write_blended(10, 5, 1, BlendMode::Additive);
+        assert_eq!(universe.pre_gm_value(10), 5);
+
+        // Mask: preGM 200, value 128 → trunc(200 × 128/255) = 100; preGM 0 → 0.
+        let mut universe = universe_with_hs();
+        universe.write(10, 200, false);
+        universe.write_blended(10, 128, 1, BlendMode::Mask);
+        assert_eq!(universe.pre_gm_value(10), 100);
+
+        let mut universe = universe_with_hs();
+        universe.write_blended(10, 128, 1, BlendMode::Mask);
+        assert_eq!(universe.pre_gm_value(10), 0);
     }
 
     /// Forçados: HTP em grupo não-Intensity = máscara 2 (GM não aplica lá).
