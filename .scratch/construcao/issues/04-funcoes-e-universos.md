@@ -15,4 +15,5 @@ Faders (FadeChannel/GenericFader), HTP/LTP, GM, blackout; Scene v1 (fades do for
 - **Decisão do Eric (feita)**: um `frame_dt_ms` por frame para todos os universos (divergência deliberada, registrada no desenho 05 §3).
 - **Porte iniciado (1/3)**: `fadechannel.rs` — fórmula truncada, flags, canais MSB/LSB, `ready`/`elapsed`; testes com os vetores V1–V3 da spec (127,5 → **127** ✓).
 - **Porte 2/3**: `universe.rs` — máscaras HTP/LTP por grupo (+forçados), `write`/`writeMultiple`/`writeBlended` (Normal), preGM/postGM com GM (`Reduce`/`Limit`; `Intensity`/`AllChannels`), reset + `zero_intensity_channels` por ranges, `hasChanged` (memcmp com cache); testes V4/V5/V8 + forçados.
-- **Próximo (3/3)**: `genericfader.rs` (`write` por prioridade + `setFadeOut` do fork — V6/V7) e `scene.rs`.
+- **Porte 3/3 (a)**: `genericfader.rs` — `write` por tick (`[A]`–`[G]`: SetTarget/AutoRemove, morph `CrossFade`, escala por intensidade, Override/Flashing, remoções) + `setFadeOut` do fork; testes V6/V7, add-HTP, paused. Lição embutida nos testes: o tick é **zero de intensidade → faders**.
+- **Falta (3/3b)**: runtime de fixtures (`Doc`: `.qxf` → grupos/defaults por endereço, primária na sobreposição) + `scene.rs` (`processValue`/`handleFadersEnd`). Aí a F0.4 fecha.
