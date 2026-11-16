@@ -41,9 +41,28 @@ fn hold_app_nap_activity() {
 #[cfg(not(target_os = "macos"))]
 fn hold_app_nap_activity() {}
 
+/// Ctrl+C / SIGTERM encerram o processo: o run loop do Tauri (Cocoa) não sai
+/// sozinho com SIGINT, e sem isto `./openlights stop` só resolveria com SIGKILL.
+#[cfg(unix)]
+fn install_signal_exit() {
+    extern "C" fn exit(_signal: libc::c_int) {
+        std::process::exit(0);
+    }
+    // SAFETY: `signal` com um handler que só chama `exit` (o processo termina
+    // por inteiro — o engine vive na thread própria e morre junto).
+    unsafe {
+        libc::signal(libc::SIGINT, exit as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGTERM, exit as *const () as libc::sighandler_t);
+    }
+}
+
+#[cfg(not(unix))]
+fn install_signal_exit() {}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     hold_app_nap_activity();
+    install_signal_exit();
 
     let Some(project) = flag(&args, "--project") else {
         eprintln!("openlights-app: falta --project arquivo.qxw");

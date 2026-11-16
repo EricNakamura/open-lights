@@ -5,9 +5,11 @@
 
 ## Antes do culto
 
-1. **App**: `./target/debug/openlights-app --project "$HOME/Documents/SeuShow.qxw" --fixtures "$HOME/Library/Application Support/QLC+/Fixtures" --scripts "$HOME/Library/Application Support/QLC+/RGBScripts" --artnet-interface 10.0.0.2 --operate`
-   (o `--fixtures` pode ser a pasta de Fixtures do QLC+; o `--scripts` deve ser a
-   mesma que o fork usa em produção).
+1. **App** (um comando): `./openlights ~/Documents/SeuShow.qxw --artnet-interface 10.0.0.2`
+   Faz o build (UI + release), roda em **Operate** e lembra o projeto/interface
+   para as próximas vezes (depois basta `./openlights`). Em background:
+   `./openlights -d` (log em `$TMPDIR/openlights-app.log`) e `./openlights stop`.
+   As pastas de fixtures/scripts vêm da biblioteca do QLC+ por padrão.
 2. Verifique no app: `cliente conectado (control)`; a VC renderiza o layout
    real; o projeto é o certo (nome no cabeçalho).
 3. **Rede**: o app loga o plano no stderr — `Art-Net: interface en0 10.0.0.2 ·
