@@ -133,6 +133,10 @@ impl GenericFader {
         self.fid = fid;
     }
 
+    pub fn parent_function_id(&self) -> u32 {
+        self.fid
+    }
+
     pub fn set_name(&mut self, name: &str) {
         self.name = name.to_string();
     }

@@ -1,14 +1,14 @@
 //! Orquestração do tick (v1): as funções (cenas) rodando pelos caminhos do
 //! `MasterTimer` do fork — a fila de start é drenada no mesmo tick (`write`
 //! imediato) e o stop cai no `postRun`/fade-out antes do tick de universo
-//! seguinte — mais as DMXSources (sliders Level/Playback) e os universos.
-//! Spec: `notes/f11-semantica-vc.md` §2–§4; ordem do tick: f04 §6.
+//! seguinte — mais as DMXSources (sliders Level/Playback), as cenas em flash e
+//! os universos. Spec: `notes/f11-semantica-vc.md` §2–§4; ordem: f04 §6.
 
 use std::collections::HashMap;
 
 use crate::doc::{Doc, FixtureDefCache};
 use crate::scene::Scene;
-use crate::vc::{ButtonAction, SliderMode, VirtualConsole, write_level};
+use crate::vc::{ButtonAction, ButtonState, SliderMode, VirtualConsole, write_level};
 use crate::workspace::{FunctionKind, Workspace};
 
 pub struct MasterTimer {
@@ -19,6 +19,8 @@ pub struct MasterTimer {
     scene_defs: HashMap<u32, Scene>,
     /// Cenas rodando, na ordem de entrada (a "lista de funções" do MasterTimer).
     running: Vec<(u32, Scene)>,
+    /// Cenas em flash (DMXSource próprio, fora da lista de funções).
+    flashing: Vec<(u32, Scene)>,
 }
 
 impl MasterTimer {
@@ -42,11 +44,16 @@ impl MasterTimer {
             vc,
             scene_defs,
             running: Vec::new(),
+            flashing: Vec::new(),
         }
     }
 
     pub fn is_running(&self, id: u32) -> bool {
         self.running.iter().any(|(running_id, _)| *running_id == id)
+    }
+
+    pub fn is_flashing(&self, id: u32) -> bool {
+        self.flashing.iter().any(|(flashing_id, _)| *flashing_id == id)
     }
 
     /// `Function::start` (v1: cenas): a fila drena no mesmo tick com um `write`
@@ -84,6 +91,29 @@ impl MasterTimer {
         }
     }
 
+    fn start_flash(&mut self, id: u32, overrides: bool, force_ltp: bool) {
+        if self.is_flashing(id) {
+            return;
+        }
+        let Some(template) = self.scene_defs.get(&id) else {
+            return;
+        };
+        let mut scene = template.clone();
+        scene.flash(&mut self.doc, overrides, force_ltp);
+        self.flashing.push((id, scene));
+    }
+
+    fn stop_flash(&mut self, id: u32) {
+        if let Some(index) = self
+            .flashing
+            .iter()
+            .position(|(flashing_id, _)| *flashing_id == id)
+        {
+            let (_, mut scene) = self.flashing.remove(index);
+            scene.unflash(&mut self.doc);
+        }
+    }
+
     /// Um frame: fontes (Playback → Level, na ordem dos sliders) → universos.
     /// Devolve `hasChanged` agregado dos universos.
     pub fn tick(&mut self, elapsed_ms: u32) -> bool {
@@ -92,6 +122,7 @@ impl MasterTimer {
         for universe in self.doc.universes_mut() {
             changed |= universe.process_faders(elapsed_ms);
         }
+        self.sync_button_states();
         changed
     }
 
@@ -123,11 +154,36 @@ impl MasterTimer {
     }
 
     fn set_function_intensity(&mut self, id: u32, intensity: f64) {
-        if let Some((_, scene)) = self.running.iter_mut().find(|(running_id, _)| *running_id == id) {
+        if let Some((_, scene)) = self
+            .running
+            .iter_mut()
+            .find(|(running_id, _)| *running_id == id)
+        {
             scene.set_intensity(&mut self.doc, intensity);
         }
         if let Some(template) = self.scene_defs.get_mut(&id) {
             template.intensity = intensity;
+        }
+    }
+
+    /// Estados Inactive/Monitoring/Active do botão (spec §3.3): Toggle
+    /// acompanha a função; iniciada por outro caminho → Monitoring.
+    fn sync_button_states(&mut self) {
+        for button in &mut self.vc.buttons {
+            if button.action != ButtonAction::Toggle {
+                continue;
+            }
+            let Some(function) = button.function else {
+                continue;
+            };
+            let running = self.running.iter().any(|(running_id, _)| *running_id == function);
+            button.state = if !running {
+                ButtonState::Inactive
+            } else if button.state == ButtonState::Active {
+                ButtonState::Active
+            } else {
+                ButtonState::Monitoring
+            };
         }
     }
 
@@ -147,9 +203,17 @@ impl MasterTimer {
         self.vc.set_slider_value(id, value);
     }
 
-    /// `widget.press`: Toggle já; Flash/Blackout/StopAll nas próximas fatias.
+    /// `widget.press` — Toggle e Flash já; Blackout/StopAll na fatia 2b.
     pub fn vc_press(&mut self, id: u32) {
-        let Some((action, function)) = self.vc.button(id).map(|button| (button.action, button.function))
+        let Some((action, function, flash_overrides, flash_force_ltp)) =
+            self.vc.button(id).map(|button| {
+                (
+                    button.action,
+                    button.function,
+                    button.flash_overrides,
+                    button.flash_force_ltp,
+                )
+            })
         else {
             return;
         };
@@ -158,24 +222,57 @@ impl MasterTimer {
                 if let Some(function) = function {
                     if self.is_running(function) {
                         self.stop_function(function);
+                        if let Some(button) = self.vc.button_mut(id) {
+                            button.state = ButtonState::Inactive;
+                        }
                     } else {
                         self.start_function(function);
+                        if let Some(button) = self.vc.button_mut(id) {
+                            button.state = ButtonState::Active;
+                        }
                     }
                 }
             }
-            // Flash/Blackout/StopAll: fatia 2 (spec §3/§6).
-            ButtonAction::Flash | ButtonAction::Blackout | ButtonAction::StopAll => {}
+            ButtonAction::Flash => {
+                if let Some(function) = function {
+                    self.start_flash(function, flash_overrides, flash_force_ltp);
+                    if let Some(button) = self.vc.button_mut(id) {
+                        button.state = ButtonState::Active;
+                    }
+                }
+            }
+            // Blackout/StopAll: fatia 2b (spec §3.1/§6).
+            ButtonAction::Blackout | ButtonAction::StopAll => {}
         }
+        self.sync_button_states();
     }
 
-    /// `widget.release` (Flash desliga no release — fatia 2).
-    pub fn vc_release(&mut self, _id: u32) {}
+    /// `widget.release` — desliga o Flash (`unFlash`).
+    pub fn vc_release(&mut self, id: u32) {
+        let Some((action, function)) = self
+            .vc
+            .button(id)
+            .map(|button| (button.action, button.function))
+        else {
+            return;
+        };
+        if action == ButtonAction::Flash {
+            if let Some(function) = function {
+                self.stop_flash(function);
+                if let Some(button) = self.vc.button_mut(id) {
+                    button.state = ButtonState::Inactive;
+                }
+            }
+        }
+        self.sync_button_states();
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::fixture_def::FixtureDef;
+    use crate::vc::ButtonState;
 
     const MINILED: &str = include_str!("../testdata/Generic-MiniLED.qxf");
     const FIXTURE: &str = "<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>0</ID><Name>F</Name><Universe>0</Universe><Address>0</Address><Channels>6</Channels></Fixture>";
@@ -286,6 +383,68 @@ mod tests {
             timer.tick(20);
         }
         assert_eq!(channel(&timer, 0), 255);
+    }
+
+    /// V3: flash de cena — `Flashing` vence o LTP; HTP exige `ForceLTP`.
+    #[test]
+    fn v3_scene_flash_beats_ltp_and_respects_htp() {
+        // Cena A: HTP (canal 0 = Dimmer) e LTP (canal 1 = Strobe) em 200.
+        // Cena B: os mesmos canais em 100.
+        let functions = "<Function ID=\"0\" Type=\"Scene\" Name=\"A\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,200,1,200</FixtureVal></Function><Function ID=\"1\" Type=\"Scene\" Name=\"B\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,100,1,100</FixtureVal></Function>";
+        let mut timer = make_timer(
+            functions,
+            "<Frame><Button ID=\"20\"><Function ID=\"0\"/><Action Override=\"0\">Toggle</Action></Button><Button ID=\"21\"><Function ID=\"1\"/><Action Override=\"1\" ForceLTP=\"0\">Flash</Action></Button></Frame>",
+        );
+        timer.vc_press(20);
+        timer.tick(20);
+        assert_eq!(channel(&timer, 0), 200);
+        assert_eq!(channel(&timer, 1), 200);
+
+        timer.vc_press(21); // flash de B, com Override (prioridade Flashing)
+        timer.tick(20);
+        assert_eq!(channel(&timer, 1), 100); // LTP: o flash vence
+        assert_eq!(channel(&timer, 0), 200); // HTP: 100 < 200 ⇒ descartado
+
+        timer.vc_release(21); // unFlash: fade de 20 ms solta o LTP
+        timer.tick(20);
+        assert_eq!(channel(&timer, 1), 0); // o fader de flash zera no LTP
+        timer.tick(20);
+        assert_eq!(channel(&timer, 1), 200); // A volta a mandar
+        assert_eq!(channel(&timer, 0), 200);
+
+        // ForceLTP fura o HTP.
+        let mut timer = make_timer(
+            functions,
+            "<Frame><Button ID=\"20\"><Function ID=\"0\"/><Action Override=\"0\">Toggle</Action></Button><Button ID=\"22\"><Function ID=\"1\"/><Action Override=\"1\" ForceLTP=\"1\">Flash</Action></Button></Frame>",
+        );
+        timer.vc_press(20);
+        timer.tick(20);
+        timer.vc_press(22);
+        timer.tick(20);
+        assert_eq!(channel(&timer, 0), 100); // ForceLTP vence o HTP
+    }
+
+    /// Estados 0/127/255 do botão (spec §3.3).
+    #[test]
+    fn button_states_follow_toggle_and_monitoring() {
+        let mut timer = make_timer(
+            "<Function ID=\"0\" Type=\"Scene\" Name=\"S\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">5,200</FixtureVal></Function>",
+            "<Frame><Button ID=\"20\"><Function ID=\"0\"/><Action>Toggle</Action></Button></Frame>",
+        );
+        let state = |timer: &MasterTimer| timer.vc.button(20).unwrap().state;
+        assert_eq!(state(&timer), ButtonState::Inactive);
+
+        timer.vc_press(20);
+        timer.tick(20);
+        assert_eq!(state(&timer), ButtonState::Active);
+
+        timer.vc_press(20);
+        timer.tick(20);
+        assert_eq!(state(&timer), ButtonState::Inactive);
+
+        timer.start_function(0); // iniciada por outro caminho
+        timer.tick(20);
+        assert_eq!(state(&timer), ButtonState::Monitoring);
     }
 
     /// Botão sem função (`UINT_MAX`) e Submaster são inertes.

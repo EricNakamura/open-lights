@@ -1,6 +1,6 @@
-//! Operação da Virtual Console no engine (v1): Button (Toggle), Slider
-//! (Level/Playback/GlobalTransition). SpeedDial, flash, páginas e blackout
-//! entram nas fatias seguintes (spec `notes/f11-semantica-vc.md`).
+//! Operação da Virtual Console no engine (v1): Button (Toggle/Flash), Slider
+//! (Level/Playback/GlobalTransition). SpeedDial, páginas e blackout entram nas
+//! fatias seguintes (spec `notes/f11-semantica-vc.md`).
 //!
 //! O XML da VC continua sendo gravado como lido (R5); aqui só se extrai o que a
 //! **operação** precisa.
@@ -19,6 +19,15 @@ pub enum ButtonAction {
     StopAll,
 }
 
+/// Estados do webaccess (`webaccess.cpp:306-315`): Inactive → 0,
+/// Monitoring → 127, Active → 255.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonState {
+    Inactive,
+    Monitoring,
+    Active,
+}
+
 #[derive(Debug, Clone)]
 pub struct VcButton {
     pub id: u32,
@@ -27,6 +36,7 @@ pub struct VcButton {
     pub function: Option<u32>,
     pub flash_overrides: bool,
     pub flash_force_ltp: bool,
+    pub state: ButtonState,
 }
 
 #[derive(Debug, Clone)]
@@ -41,7 +51,7 @@ pub enum SliderMode {
     Playback {
         function: u32,
     },
-    /// Sem efeito DMX direto (ajusta a intensidade dos filhos do Frame — fatia 2).
+    /// Sem efeito DMX direto (ajusta a intensidade dos filhos do Frame — fatia 2b).
     Submaster,
     /// Alimenta `Doc::global_transition_time` (spec §2/V7).
     GlobalTransition,
@@ -116,6 +126,10 @@ impl VirtualConsole {
 
     pub fn button(&self, id: u32) -> Option<&VcButton> {
         self.buttons.iter().find(|button| button.id == id)
+    }
+
+    pub fn button_mut(&mut self, id: u32) -> Option<&mut VcButton> {
+        self.buttons.iter_mut().find(|button| button.id == id)
     }
 
     pub fn slider(&self, id: u32) -> Option<&VcSlider> {
@@ -242,6 +256,7 @@ fn parse_button(element: &Element) -> Option<VcButton> {
             .and_then(|action| action.attr("ForceLTP"))
             .map(|value| value == "1")
             .unwrap_or(false),
+        state: ButtonState::Inactive,
     })
 }
 

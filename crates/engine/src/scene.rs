@@ -28,6 +28,10 @@ pub struct Scene {
     faders: Vec<(usize, u64)>,
     running: bool,
     flashing: bool,
+    /// Faders do caminho de flash (`Scene::flash` — DMXSource próprio).
+    flash_faders: Vec<(usize, u64)>,
+    flash_overrides: bool,
+    flash_force_ltp: bool,
 }
 
 impl Scene {
@@ -83,6 +87,9 @@ impl Scene {
             faders: Vec::new(),
             running: false,
             flashing: false,
+            flash_faders: Vec::new(),
+            flash_overrides: false,
+            flash_force_ltp: false,
             intensity: 1.0,
         })
     }
@@ -161,6 +168,7 @@ impl Scene {
             return;
         };
         fader.set_intensity(self.intensity);
+        fader.set_parent_function_id(self.id);
 
         let mut fade = FadeChannel::with_channel(value.channel);
         fade.fixture = fixture_id;
@@ -197,6 +205,100 @@ impl Scene {
         for &(universe_index, fader_id) in &self.faders {
             if let Some(fader) = doc.universes_mut()[universe_index].fader_mut(fader_id) {
                 fader.set_intensity(intensity);
+            }
+        }
+    }
+
+    /// `Scene::flash` (spec §3.2): com a cena parada, cria faders próprios com
+    /// prioridade `Flashing` (se `overrides`) e canais com `Flashing`
+    /// (+`ForceLTP`). Cena já rodando: o flash **não** cria fader (fork).
+    pub fn flash(&mut self, doc: &mut Doc, overrides: bool, force_ltp: bool) {
+        if self.flashing {
+            return;
+        }
+        self.flashing = true;
+        self.flash_overrides = overrides;
+        self.flash_force_ltp = force_ltp;
+        if !self.faders.is_empty() {
+            return; // cena já rodando: flash não faz nada em DMX (fork)
+        }
+        let priority = if overrides {
+            FaderPriority::Flashing
+        } else {
+            FaderPriority::Auto
+        };
+        let mut expanded = self.values.clone();
+        for (group_id, value) in &self.channel_group_values {
+            if let Some(group) = doc.channels_group(*group_id) {
+                for (fixture, channel) in &group.channels {
+                    expanded.push(SceneValue {
+                        fixture: *fixture,
+                        channel: *channel,
+                        value: *value,
+                    });
+                }
+            }
+        }
+        expanded.sort_by_key(|value| (value.fixture, value.channel));
+        for value in &expanded {
+            let Some(fixture) = doc.fixture(value.fixture) else {
+                continue;
+            };
+            let universe_index = fixture.universe as usize;
+            let address = (fixture.address + value.channel) as usize % UNIVERSE_SIZE;
+            let mut flags = fixture.channel_flags(value.channel);
+            flags |= fadechannel::FLASHING;
+            if force_ltp {
+                flags |= fadechannel::FORCE_LTP;
+            }
+            let (fixture_id, fixture_universe, fixture_address) =
+                (fixture.id, fixture.universe, fixture.address);
+
+            let fader_id = match self
+                .flash_faders
+                .iter()
+                .find(|(universe, _)| *universe == universe_index)
+            {
+                Some((_, id)) => *id,
+                None => {
+                    let id = doc.universes_mut()[universe_index].request_fader(priority);
+                    self.flash_faders.push((universe_index, id));
+                    id
+                }
+            };
+            let pre_gm = doc.universes_mut()[universe_index].pre_gm_value(address) as u32;
+            let Some(fader) = doc.universes_mut()[universe_index].fader_mut(fader_id) else {
+                continue;
+            };
+            fader.set_parent_function_id(self.id);
+
+            let mut fade = FadeChannel::with_channel(value.channel);
+            fade.fixture = fixture_id;
+            fade.universe = fixture_universe;
+            fade.address = fixture_address;
+            fade.flags = flags;
+            fade.set_start(pre_gm, 0);
+            fade.set_target(value.value as u32, 0);
+            fade.set_fade_time(0);
+            fader.replace(fade);
+        }
+    }
+
+    /// `unFlash` (spec §3.2): o fade-out (20 ms quando `fadeOut == 0`) roda antes
+    /// do próximo tick de universo e solta os canais.
+    pub fn unflash(&mut self, doc: &mut Doc) {
+        if !self.flashing {
+            return;
+        }
+        self.flashing = false;
+        if self.flash_faders.is_empty() {
+            return;
+        }
+        let fade_out = self.effective_fade(doc, self.fade_out);
+        let fade_out = if fade_out == 0 { 20 } else { fade_out };
+        for (universe_index, fader_id) in std::mem::take(&mut self.flash_faders) {
+            if let Some(fader) = doc.universes_mut()[universe_index].fader_mut(fader_id) {
+                fader.set_fade_out(true, fade_out);
             }
         }
     }
@@ -247,6 +349,9 @@ mod tests {
             faders: vec![],
             running: false,
             flashing: false,
+            flash_faders: vec![],
+            flash_overrides: false,
+            flash_force_ltp: false,
         }
     }
 
