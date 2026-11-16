@@ -6,6 +6,7 @@ pub mod doc;
 pub mod fadechannel;
 pub mod fixture_def;
 pub mod genericfader;
+pub mod lua_script;
 pub mod scene;
 pub mod universe;
 pub mod workspace;
