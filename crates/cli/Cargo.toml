@@ -11,3 +11,4 @@ path = "src/main.rs"
 [dependencies]
 openlights-artnet = { path = "../artnet" }
 openlights-engine = { path = "../engine" }
+openlights-protocol = { path = "../protocol" }

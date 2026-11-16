@@ -12,8 +12,10 @@ use openlights_artnet::{LineController, TransmitMode, UdpSink};
 use openlights_engine::clock::{RealClock, TickSource};
 use openlights_engine::doc::{Doc, FixtureDefCache};
 use openlights_engine::fixture_def::FixtureDef;
+use openlights_engine::mastertimer::MasterTimer;
 use openlights_engine::scene::Scene;
 use openlights_engine::workspace::Workspace;
+use openlights_protocol::{CommandLog, ProtocolServer, apply_command};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -21,11 +23,13 @@ fn main() -> ExitCode {
         Some("soak") => soak(&args[1..]),
         Some("check") => check(&args[1..]),
         Some("run") => run(&args[1..]),
+        Some("serve") => serve(&args[1..]),
         _ => {
-            eprintln!("uso: openlights <soak|check|run> [opções]");
+            eprintln!("uso: openlights <soak|check|run|serve> [opções]");
             eprintln!("  soak  [--ticks N] [--capture arquivo.csv]   mede o relógio de 50 Hz");
             eprintln!("  check --project arquivo.qxw                 carrega e resume um projeto");
             eprintln!("  run   --project arquivo.qxw [--fixtures dir] [--ticks N] [--mode Full] [--capture arquivo.csv]");
+            eprintln!("  serve --project arquivo.qxw [--fixtures dir] [--port N] [--token T] [--commands commands.jsonl]");
             ExitCode::from(2)
         }
     }
@@ -330,6 +334,75 @@ fn patched_universes(workspace: &Workspace) -> Vec<u32> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// `serve`: engine a 50 Hz com o protocolo WebSocket — a UI (F1.4) desenvolve
+/// contra isto; o app Tauri (F1.6) reusa o mesmo loop.
+fn serve(args: &[String]) -> ExitCode {
+    let Some(project) = flag(args, "--project") else {
+        eprintln!("serve: falta --project arquivo.qxw");
+        return ExitCode::from(2);
+    };
+    let fixtures_dir = flag(args, "--fixtures");
+    let port: u16 = flag(args, "--port")
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(openlights_protocol::DEFAULT_PORT);
+    let token = flag(args, "--token").unwrap_or_else(|| "openlights-dev".to_string());
+
+    let source = match std::fs::read_to_string(&project) {
+        Ok(source) => source,
+        Err(error) => {
+            eprintln!("não consegui ler {project}: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let workspace = match Workspace::load(&source) {
+        Ok(workspace) => workspace,
+        Err(error) => {
+            eprintln!("{project}: inválido — {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let defs = load_defs(fixtures_dir.as_deref());
+    let mut timer = MasterTimer::new(&workspace, &defs);
+
+    let server = match ProtocolServer::start(port, token.clone()) {
+        Ok(server) => server,
+        Err(error) => {
+            eprintln!("não consegui abrir a porta {port}: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut command_log = match flag(args, "--commands") {
+        Some(path) => match CommandLog::create(std::path::Path::new(&path)) {
+            Ok(log) => log,
+            Err(error) => {
+                eprintln!("não consegui abrir {path}: {error}");
+                return ExitCode::FAILURE;
+            }
+        },
+        None => CommandLog::disabled(),
+    };
+    eprintln!(
+        "{}: servindo em ws://127.0.0.1:{} (token: {})",
+        project,
+        server.port(),
+        token
+    );
+
+    let mut clock = RealClock::new();
+    let mut tick_index: u64 = 0;
+    loop {
+        // Comandos aplicados na borda do tick (spec 06 §2).
+        while let Some(command) = server.try_next_command() {
+            command_log.record(tick_index, &command);
+            let events = apply_command(&command, &mut timer, tick_index);
+            server.broadcast(&events);
+        }
+        let tick = clock.next_tick();
+        timer.tick(tick.frame_dt_ms.round() as u32);
+        tick_index += 1;
+    }
 }
 
 #[cfg(test)]
