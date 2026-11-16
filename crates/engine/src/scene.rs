@@ -20,6 +20,8 @@ pub struct Scene {
     pub name: String,
     pub fade_in: u32,
     pub fade_out: u32,
+    /// `Function::adjustIntensity` do fork: o Playback slider dirige a intensidade.
+    pub intensity: f64,
     values: Vec<SceneValue>,
     channel_group_values: Vec<(u32, u8)>,
     /// `(índice do universo, id do fader)`.
@@ -81,6 +83,7 @@ impl Scene {
             faders: Vec::new(),
             running: false,
             flashing: false,
+            intensity: 1.0,
         })
     }
 
@@ -157,6 +160,7 @@ impl Scene {
         let Some(fader) = doc.universes_mut()[universe_index].fader_mut(fader_id) else {
             return;
         };
+        fader.set_intensity(self.intensity);
 
         let mut fade = FadeChannel::with_channel(value.channel);
         fade.fixture = fixture_id;
@@ -185,6 +189,16 @@ impl Scene {
             }
         }
         self.running = false;
+    }
+
+    /// `Function::adjustIntensity` (fork): o Playback slider dirige a intensidade.
+    pub fn set_intensity(&mut self, doc: &mut Doc, intensity: f64) {
+        self.intensity = intensity;
+        for &(universe_index, fader_id) in &self.faders {
+            if let Some(fader) = doc.universes_mut()[universe_index].fader_mut(fader_id) {
+                fader.set_intensity(intensity);
+            }
+        }
     }
 }
 
@@ -220,6 +234,7 @@ mod tests {
             name: "S".into(),
             fade_in,
             fade_out,
+            intensity: 1.0,
             values: values
                 .into_iter()
                 .map(|(fixture, channel, value)| SceneValue {
