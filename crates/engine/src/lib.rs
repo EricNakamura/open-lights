@@ -2,4 +2,5 @@
 
 pub mod clock;
 pub mod fixture_def;
+pub mod workspace;
 pub mod xml;
