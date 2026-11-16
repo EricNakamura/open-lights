@@ -22,6 +22,7 @@ Arquitetura fechada + spec de implementação do Open Lights — a versão web d
 - [Corpus `.qxw`/`.qxf` real](issues/03-corpus-qxw.md): produção em `~/Documents/Legacy.qxw`; extensões do fork confirmadas por diff; round-trip semântico (XML não modelado volta opaco) como requisito.
 - [Fatia v1 e ordem das fases](issues/04-fatia-v1.md): v1 = operar (F0 + F1-operação + Simple Desk/Monitor básicos + RGBMatrix-Lua); aceite = um culto real com DMX idêntico no harness; v1.1 = programação; v2 = listas/movimento.
 - [Arquitetura do engine Rust](issues/05-arquitetura-engine-rust.md): engine sem relógio (driver real + replay do oráculo), porte estrutural do núcleo, `.qxw` com R5 opaco, Art-Net por universo com aviso, Lua sandbox+watchdog — desenho em `research/05-arquitetura-engine-rust.md`.
+- [Protocolo UI ↔ engine](issues/06-protocolo-ui-engine.md): WebSocket local com token; vocabulário espelhando o webaccess (replay no harness); 1 controle + observadores; comandos na borda do tick — desenho em `research/06-protocolo-ui-engine.md`.
 
 ## Not yet specified
 
