@@ -55,6 +55,10 @@ impl MasterTimer {
         self.running.iter().any(|(running_id, _)| *running_id == id)
     }
 
+    pub fn running_ids(&self) -> Vec<u32> {
+        self.running.iter().map(|(running_id, _)| *running_id).collect()
+    }
+
     pub fn is_flashing(&self, id: u32) -> bool {
         self.flashing.iter().any(|(flashing_id, _)| *flashing_id == id)
     }
