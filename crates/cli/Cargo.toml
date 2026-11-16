@@ -1,0 +1,12 @@
+[package]
+name = "openlights-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "openlights"
+path = "src/main.rs"
+
+[dependencies]
+openlights-engine = { path = "../engine" }

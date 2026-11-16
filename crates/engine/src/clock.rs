@@ -50,23 +50,33 @@ impl RealClock {
 
 impl TickSource for RealClock {
     fn next_tick(&mut self) -> Tick {
-        self.finish += self.period;
         let now = Instant::now();
-        if now < self.finish {
-            sleep_until(self.finish);
+        let (finish, sleep_target) = next_deadline(self.finish, self.period, now);
+        self.finish = finish;
+        if let Some(target) = sleep_target {
+            sleep_until(target);
         }
         let now = Instant::now();
         let frame_dt_ms = now.duration_since(self.last).as_secs_f64() * 1000.0;
         self.last = now;
-        if Instant::now() > self.finish {
-            self.finish = Instant::now(); // atrasado: re-baseia, sem rajada
-        }
         self.index += 1;
         Tick {
             index: self.index,
             period_ms: self.period_ms,
             frame_dt_ms,
         }
+    }
+}
+
+/// Espelha `mastertimer-unix.cpp:129-162`: o deadline absoluto avança sempre; se
+/// ele já passou, re-baseia (tick imediato, sem rajada). Overshoot pequeno de
+/// `sleep` **não** re-baseia — o próximo sono encurta e a taxa fica em 50 Hz.
+fn next_deadline(finish: Instant, period: Duration, now: Instant) -> (Instant, Option<Instant>) {
+    let deadline = finish + period;
+    if deadline <= now {
+        (now, None)
+    } else {
+        (deadline, Some(deadline))
     }
 }
 
@@ -145,6 +155,32 @@ mod tests {
         let mut clock = VirtualClock::fixed(1, PERIOD_MS);
         clock.next_tick();
         clock.next_tick();
+    }
+
+    #[test]
+    fn deadline_absorbs_small_overshoot_without_rebasing() {
+        let t0 = Instant::now();
+        let period = Duration::from_millis(20);
+        // Deadline anterior vencido há 5 ms (overshoot típico de sleep):
+        // não re-baseia; só encurta o próximo sono (40 - 25 = 15 ms).
+        let (next, sleep_target) = next_deadline(
+            t0 + Duration::from_millis(20),
+            period,
+            t0 + Duration::from_millis(25),
+        );
+        assert_eq!(next, t0 + Duration::from_millis(40));
+        assert_eq!(sleep_target, Some(t0 + Duration::from_millis(40)));
+    }
+
+    #[test]
+    fn deadline_rebases_when_already_late() {
+        let t0 = Instant::now();
+        let period = Duration::from_millis(20);
+        // Atrasado além do próximo deadline: re-baseia no agora e roda imediato.
+        let now = t0 + Duration::from_millis(45);
+        let (next, sleep_target) = next_deadline(t0 + Duration::from_millis(20), period, now);
+        assert_eq!(next, now);
+        assert_eq!(sleep_target, None);
     }
 
     #[test]
