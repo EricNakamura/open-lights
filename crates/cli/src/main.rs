@@ -1,11 +1,18 @@
-//! Runner headless do Open Lights: soak do relógio de 50 Hz e verificação de projeto.
+//! Runner headless do Open Lights: soak do relógio, verificação de projeto e o
+//! `run` do harness (carrega o `.qxw`, roda N ticks e captura ArtDmx no formato
+//! da PoC do oráculo).
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
+use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::time::Instant;
 
+use openlights_artnet::{LineController, TransmitMode, UdpSink};
 use openlights_engine::clock::{RealClock, TickSource};
+use openlights_engine::doc::{Doc, FixtureDefCache};
+use openlights_engine::fixture_def::FixtureDef;
+use openlights_engine::scene::Scene;
 use openlights_engine::workspace::Workspace;
 
 fn main() -> ExitCode {
@@ -13,10 +20,12 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("soak") => soak(&args[1..]),
         Some("check") => check(&args[1..]),
+        Some("run") => run(&args[1..]),
         _ => {
-            eprintln!("uso: openlights <soak|check> [opções]");
+            eprintln!("uso: openlights <soak|check|run> [opções]");
             eprintln!("  soak  [--ticks N] [--capture arquivo.csv]   mede o relógio de 50 Hz");
             eprintln!("  check --project arquivo.qxw                 carrega e resume um projeto");
+            eprintln!("  run   --project arquivo.qxw [--fixtures dir] [--ticks N] [--mode Full] [--capture arquivo.csv]");
             ExitCode::from(2)
         }
     }
@@ -132,6 +141,195 @@ fn percentile(sorted: &[f64], p: f64) -> f64 {
     }
     let index = (((sorted.len() - 1) as f64) * p).round() as usize;
     sorted[index]
+}
+
+/// `run` do harness: mesmo `.qxw` nos dois engines; captura em CSV no formato
+/// da PoC (`idx,host_ns,universe,seq,len,data_hex`) a partir dos pacotes ArtDmx.
+fn run(args: &[String]) -> ExitCode {
+    let Some(project) = flag(args, "--project") else {
+        eprintln!("run: falta --project arquivo.qxw");
+        return ExitCode::from(2);
+    };
+    let fixtures_dir = flag(args, "--fixtures");
+    let ticks: usize = flag(args, "--ticks")
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(300);
+    let capture = flag(args, "--capture");
+    let mode = flag(args, "--mode")
+        .as_deref()
+        .and_then(TransmitMode::from_name)
+        .unwrap_or(TransmitMode::Full);
+
+    let source = match std::fs::read_to_string(&project) {
+        Ok(source) => source,
+        Err(error) => {
+            eprintln!("não consegui ler {project}: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let workspace = match Workspace::load(&source) {
+        Ok(workspace) => workspace,
+        Err(error) => {
+            eprintln!("{project}: inválido — {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let defs = load_defs(fixtures_dir.as_deref());
+    let mut doc = Doc::from_workspace(&workspace, &defs);
+    eprintln!(
+        "{project}: {} fixtures · {} universos",
+        doc.fixtures().len(),
+        doc.universes().len()
+    );
+
+    // Autostart de cena (o `<Engine Autostart>` do fork; só cenas no v1).
+    if let Some(id) = workspace.engine.autostart {
+        let function = workspace.engine.functions.iter().find(|f| f.id() == id);
+        match function {
+            Some(function) if function.element.attr("Type") == Some("Scene") => {
+                if let Some(mut scene) = Scene::from_element(&function.element) {
+                    scene.write(&mut doc);
+                    eprintln!(
+                        "autostart: cena \"{}\" ({} valores)",
+                        scene.name,
+                        scene.values().len()
+                    );
+                }
+            }
+            Some(function) => {
+                eprintln!("aviso: autostart tipo {:?} fora do v1", function.element.attr("Type"));
+            }
+            None => eprintln!("aviso: autostart id {id} não encontrado"),
+        }
+    }
+
+    let patched = patched_universes(&workspace);
+    let mut controller = LineController::new(
+        CsvSink {
+            rows: Vec::new(),
+            idx: 0,
+            host_ns: 0,
+        },
+        "127.0.0.1".parse().expect("ip fixo"),
+        "127.0.0.1:6454".parse().expect("socket fixo"),
+        false,
+    );
+    for &universe in &patched {
+        controller.add_output(universe, universe as u16, mode, None);
+    }
+    eprintln!("outputs casados: {:?} · modo {}", patched, mode.name());
+
+    // Relógio virtual: 20 ms por frame, como o harness a 50 Hz.
+    let universe_count = doc.universes().len();
+
+    // Frame 0: estado inicial antes de qualquer tick de universo — o comparador
+    // alinha pela primeira mudança; sem isso o nosso capture começa já em movimento.
+    for universe in 0..universe_count {
+        controller.write_universe(universe as u32, doc.universes()[universe].output(), true);
+    }
+
+    for frame in 0..ticks {
+        controller.sink_mut().host_ns = (frame as u64 + 1) * 20_000_000;
+        for universe in 0..universe_count {
+            let changed = doc.universes_mut()[universe].process_faders(20);
+            controller.write_universe(universe as u32, doc.universes()[universe].output(), changed);
+        }
+        controller.tick();
+    }
+
+    if let Some(path) = capture {
+        let sink = controller.sink();
+        let mut out = String::from("idx,host_ns,universe,seq,len,data_hex\n");
+        for row in &sink.rows {
+            out.push_str(row);
+            out.push('\n');
+        }
+        match std::fs::write(&path, out) {
+            Ok(()) => eprintln!("captura: {path} ({} pacotes)", sink.idx),
+            Err(error) => {
+                eprintln!("erro ao gravar captura: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// Sink que grava os ArtDmx enviados no CSV da PoC (host_ns = relógio virtual).
+struct CsvSink {
+    rows: Vec<String>,
+    idx: usize,
+    host_ns: u64,
+}
+
+impl UdpSink for CsvSink {
+    fn send_to(&mut self, datagram: &[u8], _destination: SocketAddr) -> std::io::Result<usize> {
+        let is_dmx = datagram.len() >= 18
+            && &datagram[0..8] == b"Art-Net\0"
+            && &datagram[8..10] == &[0x00, 0x50];
+        if is_dmx {
+            let universe = u16::from_le_bytes([datagram[14], datagram[15]]);
+            let sequence = datagram[12];
+            let len = u16::from_be_bytes([datagram[16], datagram[17]]) as usize;
+            let available = datagram.len() - 18;
+            let payload = &datagram[18..18 + len.min(available)];
+            let hex: String = payload.iter().map(|byte| format!("{byte:02x}")).collect();
+            self.rows.push(format!(
+                "{},{},{},{},{},{}",
+                self.idx, self.host_ns, universe, sequence, len, hex
+            ));
+            self.idx += 1;
+        }
+        Ok(datagram.len())
+    }
+}
+
+fn load_defs(dir: Option<&str>) -> FixtureDefCache {
+    let mut cache = FixtureDefCache::new();
+    let Some(dir) = dir else {
+        return cache;
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        eprintln!("--fixtures {dir}: não consegui ler o diretório");
+        return cache;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("qxf") {
+            continue;
+        }
+        let parsed = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|source| FixtureDef::load(&source).ok());
+        match parsed {
+            Some(def) => {
+                cache.insert((def.manufacturer.clone(), def.model.clone()), def);
+            }
+            None => eprintln!("aviso: não carreguei {}", path.display()),
+        }
+    }
+    cache
+}
+
+/// Universos do `.qxw` que têm patch de saída (`<Output>`), com o `ID` do arquivo.
+fn patched_universes(workspace: &Workspace) -> Vec<u32> {
+    workspace
+        .engine
+        .input_output_map
+        .as_ref()
+        .map(|map| {
+            map.children_named("Universe")
+                .enumerate()
+                .filter(|(_, universe)| universe.children_named("Output").next().is_some())
+                .map(|(index, universe)| {
+                    universe
+                        .attr("ID")
+                        .and_then(|value| value.parse().ok())
+                        .unwrap_or(index as u32)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
