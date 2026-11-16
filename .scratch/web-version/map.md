@@ -2,10 +2,11 @@
 
 ## Destination
 
-Arquitetura fechada + spec de implementação do Open Lights — a versão web do fork LEGACY, com engine Rust validado por um oráculo de conformidade C++, app local (shell Tauri-like + React) na LAN do rig e paridade estreita-e-fiel faseada — pronta para virar um esforço de construção separado.
+Arquitetura fechada + spec de implementação do Open Lights — a versão web do fork LEGACY, com engine Rust validado por um oráculo de conformidade C++, app local (shell Tauri-like + React) na LAN do rig e paridade estreito-e-fiel faseada — pronta para virar um esforço de construção separado.
 
 ## Notes
 
+- **Mapa completo (16/nov/2026)** — 7/7 tickets resolvidos; o hand-off é `SPEC.md` + `docs/plano-de-construcao.md`. O próximo passo é o esforço de construção.
 - **Domínio**: ler `GLOSSARY.md` e `docs/adr/` antes de trabalhar. ADR-0001 (entrega local na rede do rig), ADR-0002 (engine Rust + oráculo), ADR-0003 (shell Tauri + React), ADR-0004 (porte estrutural do núcleo).
 - **Fonte de verdade**: o fork em `/Users/ericbafa/www/qlcplus-LEGACY` — alvo de paridade e oráculo de comportamento. Upstream e QLC+ 5 não contam.
 - **Skills**: `research` (fatos), `grilling` + `domain-modeling` (decisões), `prototype` (UI e spikes). Assets de pesquisa em `.scratch/web-version/research/`.
@@ -23,6 +24,7 @@ Arquitetura fechada + spec de implementação do Open Lights — a versão web d
 - [Fatia v1 e ordem das fases](issues/04-fatia-v1.md): v1 = operar (F0 + F1-operação + Simple Desk/Monitor básicos + RGBMatrix-Lua); aceite = um culto real com DMX idêntico no harness; v1.1 = programação; v2 = listas/movimento.
 - [Arquitetura do engine Rust](issues/05-arquitetura-engine-rust.md): engine sem relógio (driver real + replay do oráculo), porte estrutural do núcleo, `.qxw` com R5 opaco, Art-Net por universo com aviso, Lua sandbox+watchdog — desenho em `research/05-arquitetura-engine-rust.md`.
 - [Protocolo UI ↔ engine](issues/06-protocolo-ui-engine.md): WebSocket local com token; vocabulário espelhando o webaccess (replay no harness); 1 controle + observadores; comandos na borda do tick — desenho em `research/06-protocolo-ui-engine.md`.
+- [Spec final e plano de construção (hand-off)](issues/07-spec-e-plano-de-construcao.md): `SPEC.md` + `docs/plano-de-construcao.md` (F0/F1 em tickets com gates) — destino alcançado.
 
 ## Not yet specified
 
