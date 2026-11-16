@@ -582,6 +582,30 @@ mod tests {
         assert!(matches!(controller.handle_datagram(&[0u8; 4]), Datagram::Ignored));
     }
 
+    /// Smoke de socket real: o datagrama sai mesmo no fio (UDP em 127.0.0.1).
+    #[test]
+    fn real_udp_socket_smoke() {
+        let listener = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        listener
+            .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+            .unwrap();
+        let destination = listener.local_addr().unwrap();
+        let sender = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+
+        let mut controller =
+            LineController::new(sender, "127.0.0.1".parse().unwrap(), destination, false);
+        controller.add_output(1, 1, TransmitMode::Full, None);
+        controller.write_universe(1, &[7u8; 5], true);
+
+        let mut buffer = [0u8; 600];
+        let (len, _) = listener.recv_from(&mut buffer).expect("datagrama no fio");
+        assert_eq!(len, 18 + 512);
+        assert_eq!(&buffer[0..8], b"Art-Net\0");
+        assert_eq!(&buffer[8..10], &[0x00, 0x50]);
+        assert_eq!(buffer[12], 1); // sequence
+        assert_eq!(buffer[18], 7); // dado do canal 0
+    }
+
     #[test]
     fn resolve_line_prefers_name_then_lexical_index() {
         let interfaces: Vec<Ipv4Addr> = ["192.168.0.101", "127.0.0.1", "11.0.0.1", "100.0.0.1"]

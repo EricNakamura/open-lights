@@ -1,9 +1,11 @@
 //! Comparador do harness de conformidade (SPEC.md §Verificação).
 //!
-//! Regras do contrato (`research/02-oraculo-de-conformidade.md` §4.3):
-//! - platôs (canal repetindo valor num vizinho): **igualdade exata**;
-//! - início/chegada de rampa: o valor tem de bater **no mesmo índice de frame**;
-//! - meio de rampa: `|Δ| ≤ max(1, ceil(LSB_por_ms × 10 ms))`;
+//! Regras do contrato (`research/02-oraculo-de-conformidade.md` §4.3, refinado
+//! pelo gate da F0 — ver `.scratch/construcao/notes/gate-f0/README.md`):
+//! - platôs (valor repetindo com os **dois** vizinhos): **igualdade exata**;
+//! - chegada de rampa (o valor-alvo aparece neste índice): **exata**;
+//! - início e meio de rampa: `|Δ| ≤ max(1, ceil(LSB_por_ms × 15 ms))` — os 15 ms
+//!   calibram os ~4 LSB medidos num fade de 1 s (dt real do fork: 14–25 ms);
 //! - taxa/jitter e perdas de frame (`seq`) são **métricas**, não veredito — mas
 //!   perda de frame em qualquer captura torna a comparação inconclusiva.
 
@@ -214,8 +216,10 @@ pub fn compare(a: &[Frame], b: &[Frame], align: bool) -> Report {
     report
 }
 
-/// Tolerância do canal no frame `ia` de A: exata se o valor repete com um vizinho
-/// (platô, início ou chegada de rampa); senão `max(1, ceil(LSB_ms × 10))`.
+/// Tolerância do canal no frame `ia` de A: **exata** em platôs (valor repetindo
+/// com os dois vizinhos) e na chegada de rampa (o alvo apareceu neste índice);
+/// início e meio de rampa usam `max(1, ceil(LSB_ms × 15))` — os 15 ms calibram
+/// os ~4 LSB medidos no gate (o fork tem dt real de 14–25 ms num fade de 1 s).
 fn allowed_delta(a: &[Frame], ia: usize, channel: usize, equal: bool) -> u8 {
     if equal {
         return 0;
@@ -224,9 +228,10 @@ fn allowed_delta(a: &[Frame], ia: usize, channel: usize, equal: bool) -> u8 {
     let previous = ia.checked_sub(1).map(|index| a[index].data[channel]);
     let next = a.get(ia + 1).map(|frame| frame.data[channel]);
 
-    let repeats = previous == Some(value) || next == Some(value);
-    if repeats {
-        return 0; // platô, início ou chegada de rampa: exato
+    let plateau = previous == Some(value) && next == Some(value);
+    let landing = previous != Some(value) && next == Some(value);
+    if plateau || landing {
+        return 0; // platô ou chegada de rampa: exato
     }
 
     // Meio de rampa: inclinação local (LSB/ms) × 10 ms, mínimo 1.
@@ -249,7 +254,7 @@ fn allowed_delta(a: &[Frame], ia: usize, channel: usize, equal: bool) -> u8 {
         return 1;
     }
     let lsb_per_ms = slope / (dt_ns as f64 / 1e6);
-    let tolerance = (lsb_per_ms * 10.0).ceil().max(1.0);
+    let tolerance = (lsb_per_ms * 15.0).ceil().max(1.0);
     tolerance.min(255.0) as u8
 }
 
@@ -341,10 +346,47 @@ mod tests {
         }
         a.extend(std::iter::repeat(255).take(10));
         let mut b = a.clone();
-        b[5] = b[5].saturating_add(9); // 9 > 5
+        b[5] = b[5].saturating_add(9); // 9 > ceil(0,5 × 15) = 8
         let report = compare(&load(&a), &load(&b), true);
         assert_eq!(report.verdict(), Verdict::Fail);
-        assert!(report.divergences.iter().any(|d| d.frame == 5 && d.allowed == 5));
+        assert!(report.divergences.iter().any(|d| d.frame == 5 && d.allowed == 8));
+    }
+
+    /// Monta um CSV forçando um universo (idx/host_ns de 20 ms) com 8 canais,
+    /// os dois primeiros vindos de duas trajetórias.
+    fn capture_two(fast: &[u8], slow: &[u8]) -> String {
+        let mut out = String::from("idx,host_ns,universe,seq,len,data_hex\n");
+        let mut seq = 0u32;
+        for (index, (&f, &s)) in fast.iter().zip(slow).enumerate() {
+            seq += 1;
+            let mut data = [0u8; 8];
+            data[0] = f;
+            data[1] = s;
+            let hex: String = data.iter().map(|byte| format!("{byte:02x}")).collect();
+            out.push_str(&format!(
+                "{index},{},0,{seq},8,{}\n",
+                index as u64 * 20_000_000,
+                hex
+            ));
+        }
+        out
+    }
+
+    /// O frame de **início de rampa** (A ainda no valor antigo, B já andou 1 LSB
+    /// porque começou um frame antes) tolera — é a borda que o gate da F0 pegou.
+    #[test]
+    fn ramp_start_frame_gets_tolerance() {
+        let fast: Vec<u8> = (0..26).map(|index| (index * 10) as u8).collect();
+        let slow_a: Vec<u8> = (0..26)
+            .map(|index| (((index as i32 - 2).max(0) / 4) as u8).min(6))
+            .collect();
+        let slow_b: Vec<u8> = (0..26)
+            .map(|index| (((index as i32 - 1).max(0) / 4) as u8).min(6))
+            .collect();
+        let a = parse_capture(&capture_two(&fast, &slow_a), 0).unwrap();
+        let b = parse_capture(&capture_two(&fast, &slow_b), 0).unwrap();
+        let report = compare(&a, &b, true);
+        assert_eq!(report.verdict(), Verdict::Pass, "{:?}", report.divergences);
     }
 
     #[test]
