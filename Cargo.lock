@@ -2305,6 +2305,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "openlights-viewer"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "openlights-artnet",
+]
+
+[[package]]
 name = "option-ext"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

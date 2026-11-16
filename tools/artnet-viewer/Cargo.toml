@@ -1,0 +1,15 @@
+[package]
+name = "openlights-viewer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "artnet-viewer"
+path = "src/main.rs"
+
+[dependencies]
+openlights-artnet = { path = "../../crates/artnet" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

@@ -18,4 +18,19 @@ do `.qxw` (destino = broadcast da interface ou o `outputIP` do arquivo; o log
 mostra o plano). Os **gates de conformidade** com o fork (harness) ficam em
 `.scratch/construcao/notes/gate-*/` — `./run-gate.sh` cada um.
 
+## Visualizador Art-Net (ferramenta separada)
+
+Escuta o fio em `:6454` como uma interface faria — **não fala com o app** (nada de
+WebSocket/engine): só lê os datagramas que chegam na rede.
+
+```bash
+cargo run --release -p openlights-viewer            # tela viva (universos, canais ativos)
+cargo run --release -p openlights-viewer -- --dump  # uma linha por pacote (script/grep)
+cargo run --release -p openlights-viewer -- --universe 0 --values 0-15
+```
+
+Flags: `--bind IP`, `--port N`, `--universe N[,N]`, `--dump`, `--reply` (responde
+ArtPoll e se anuncia como nó), `--values a-b`, `--hz N`, `--seconds N`. Binário:
+`target/release/artnet-viewer`.
+
 Licença: Apache 2.0 — ver `LICENSE`.
