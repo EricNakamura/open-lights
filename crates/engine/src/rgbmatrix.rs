@@ -210,7 +210,11 @@ impl RgbMatrix {
             .child("Direction")
             .map(|direction| direction.text().trim() == "Backward")
             .unwrap_or(false);
-        let run_order = match element.child("RunOrder").map(|order| order.text().trim().to_string()).as_deref() {
+        let run_order = match element
+            .child("RunOrder")
+            .map(|order| order.text().trim().to_string())
+            .as_deref()
+        {
             Some("PingPong") => RunOrder::PingPong,
             Some("SingleShot") => RunOrder::SingleShot,
             _ => RunOrder::Loop, // Loop e Random (quirk do fork)
@@ -222,7 +226,10 @@ impl RgbMatrix {
                 None
             }
         });
-        let script_path = script_name.as_deref().and_then(|name| scripts.get(name)).cloned();
+        let script_path = script_name
+            .as_deref()
+            .and_then(|name| scripts.get(name))
+            .cloned();
         let script = script_path.as_ref().and_then(|path| LuaScript::load(path));
         let speed_multiplier = element
             .child("SpeedMultiplier")
@@ -234,7 +241,11 @@ impl RgbMatrix {
             Some("Subtractive") => BlendMode::Subtractive,
             _ => BlendMode::Normal,
         };
-        let control_mode = match element.child("ControlMode").map(|mode| mode.text().trim().to_string()).as_deref() {
+        let control_mode = match element
+            .child("ControlMode")
+            .map(|mode| mode.text().trim().to_string())
+            .as_deref()
+        {
             Some("White") => ControlMode::White,
             Some("Amber") => ControlMode::Amber,
             Some("UV") => ControlMode::Uv,
@@ -447,7 +458,10 @@ impl RgbMatrix {
 
     /// `preRun`: única coisa que reseta a fase (`stepIndex/stepsCount`).
     pub fn pre_run(&mut self, doc: &mut Doc) -> bool {
-        let Some(size) = doc.fixture_group(self.fixture_group).map(|group| group.size) else {
+        let Some(size) = doc
+            .fixture_group(self.fixture_group)
+            .map(|group| group.size)
+        else {
             return false; // a matriz morre antes de rodar
         };
         if let Some(script) = &self.script {
@@ -713,12 +727,10 @@ impl RgbMatrix {
                     None => (Vec::new(), Vec::new()),
                 }
             }
-            ControlMode::Shutter => {
-                match fixture.head_channel_number(head, Group::Shutter, None) {
-                    Some(channel) => (vec![channel], vec![grey]),
-                    None => (Vec::new(), Vec::new()),
-                }
-            }
+            ControlMode::Shutter => match fixture.head_channel_number(head, Group::Shutter, None) {
+                Some(channel) => (vec![channel], vec![grey]),
+                None => (Vec::new(), Vec::new()),
+            },
             ControlMode::Rgb => {
                 let r = fixture.head_channel_number(head, Group::Intensity, Some(Colour::Red));
                 let g = fixture.head_channel_number(head, Group::Intensity, Some(Colour::Green));
@@ -735,8 +747,10 @@ impl RgbMatrix {
                 } else {
                     // Fallback CMY (spec §4.2).
                     let c = fixture.head_channel_number(head, Group::Intensity, Some(Colour::Cyan));
-                    let m = fixture.head_channel_number(head, Group::Intensity, Some(Colour::Magenta));
-                    let y = fixture.head_channel_number(head, Group::Intensity, Some(Colour::Yellow));
+                    let m =
+                        fixture.head_channel_number(head, Group::Intensity, Some(Colour::Magenta));
+                    let y =
+                        fixture.head_channel_number(head, Group::Intensity, Some(Colour::Yellow));
                     if let (Some(c), Some(m), Some(y)) = (c, m, y) {
                         (
                             vec![c, m, y],
@@ -809,11 +823,25 @@ mod tests {
         matrix.step_index = 5;
         matrix.update_step_color();
         // 255 + (-255 × 5 / 15) = 255 - 85 = 170.
-        assert_eq!(matrix.step_color, Rgb { r: 255, g: 170, b: 170 });
+        assert_eq!(
+            matrix.step_color,
+            Rgb {
+                r: 255,
+                g: 170,
+                b: 170
+            }
+        );
         matrix.step_index = 7;
         matrix.update_step_color();
         // 255 + (-255 × 7 / 15) = 255 + (-119) = 136 (trunca para zero: -1785/15 = -119).
-        assert_eq!(matrix.step_color, Rgb { r: 255, g: 136, b: 136 });
+        assert_eq!(
+            matrix.step_color,
+            Rgb {
+                r: 255,
+                g: 136,
+                b: 136
+            }
+        );
         matrix.step_index = 15;
         matrix.update_step_color();
         assert_eq!(matrix.step_color, Rgb { r: 255, g: 0, b: 0 });
@@ -827,7 +855,14 @@ mod tests {
         matrix.refresh_steps_count(1, 1);
         matrix.step_index = 9;
         matrix.update_step_color();
-        assert_eq!(matrix.step_color, Rgb { r: 255, g: 255, b: 255 });
+        assert_eq!(
+            matrix.step_color,
+            Rgb {
+                r: 255,
+                g: 255,
+                b: 255
+            }
+        );
     }
 
     #[test]

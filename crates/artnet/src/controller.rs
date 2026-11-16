@@ -84,7 +84,10 @@ pub enum SkipReason {
 pub enum AutoconfigResult {
     /// Universos (Art-Net) que receberam o IP do nó; `fallback` = nenhum casou
     /// pelo universo anunciado e valeu o comportamento do fork (aplica em todos).
-    Applied { universes: Vec<u16>, fallback: bool },
+    Applied {
+        universes: Vec<u16>,
+        fallback: bool,
+    },
     Skipped(SkipReason),
 }
 
@@ -99,12 +102,7 @@ pub struct LineController<S: UdpSink> {
 }
 
 impl<S: UdpSink> LineController<S> {
-    pub fn new(
-        sink: S,
-        interface_ip: Ipv4Addr,
-        broadcast: SocketAddr,
-        autoconf: bool,
-    ) -> Self {
+    pub fn new(sink: S, interface_ip: Ipv4Addr, broadcast: SocketAddr, autoconf: bool) -> Self {
         Self {
             sink,
             interface_ip,
@@ -286,7 +284,10 @@ impl<S: UdpSink> LineController<S> {
                 self.outputs[index].artnet_universe
             })
             .collect();
-        AutoconfigResult::Applied { universes, fallback }
+        AutoconfigResult::Applied {
+            universes,
+            fallback,
+        }
     }
 }
 
@@ -367,8 +368,12 @@ mod tests {
 
     #[test]
     fn standard_sends_on_change_and_refreshes_every_100_frames() {
-        let mut controller =
-            LineController::new(RecordingSink::default(), "127.0.0.1".parse().unwrap(), broadcast(), true);
+        let mut controller = LineController::new(
+            RecordingSink::default(),
+            "127.0.0.1".parse().unwrap(),
+            broadcast(),
+            true,
+        );
         controller.add_output(1, 1, TransmitMode::Standard, None);
 
         controller.write_universe(1, &[7u8; 10], false);
@@ -405,8 +410,12 @@ mod tests {
 
     #[test]
     fn full_sends_every_frame_with_512_bytes() {
-        let mut controller =
-            LineController::new(RecordingSink::default(), "127.0.0.1".parse().unwrap(), broadcast(), false);
+        let mut controller = LineController::new(
+            RecordingSink::default(),
+            "127.0.0.1".parse().unwrap(),
+            broadcast(),
+            false,
+        );
         controller.add_output(1, 1, TransmitMode::Full, None);
 
         controller.write_universe(1, &[1, 2, 3], false);
@@ -421,8 +430,12 @@ mod tests {
 
     #[test]
     fn partial_sends_used_length_padded_to_even() {
-        let mut controller =
-            LineController::new(RecordingSink::default(), "127.0.0.1".parse().unwrap(), broadcast(), false);
+        let mut controller = LineController::new(
+            RecordingSink::default(),
+            "127.0.0.1".parse().unwrap(),
+            broadcast(),
+            false,
+        );
         controller.add_output(1, 1, TransmitMode::Partial, None);
 
         controller.write_universe(1, &[5u8; 5], false);
@@ -435,8 +448,12 @@ mod tests {
 
     #[test]
     fn sequence_quirk_universes_above_three_start_at_zero() {
-        let mut controller =
-            LineController::new(RecordingSink::default(), "127.0.0.1".parse().unwrap(), broadcast(), false);
+        let mut controller = LineController::new(
+            RecordingSink::default(),
+            "127.0.0.1".parse().unwrap(),
+            broadcast(),
+            false,
+        );
         controller.add_output(4, 4, TransmitMode::Full, None);
         controller.write_universe(4, &[0u8; 2], false);
         controller.write_universe(4, &[0u8; 2], false);
@@ -447,8 +464,12 @@ mod tests {
 
     #[test]
     fn poll_immediate_and_every_150_frames() {
-        let mut controller =
-            LineController::new(RecordingSink::default(), "127.0.0.1".parse().unwrap(), broadcast(), false);
+        let mut controller = LineController::new(
+            RecordingSink::default(),
+            "127.0.0.1".parse().unwrap(),
+            broadcast(),
+            false,
+        );
         controller.add_output(1, 1, TransmitMode::Full, None);
         assert!(polls(controller.sink()).is_empty());
 
@@ -489,22 +510,34 @@ mod tests {
         let result = controller.apply_autoconfig(&easy_reply([192, 168, 0, 102], 1), 24);
         assert_eq!(
             result,
-            AutoconfigResult::Applied { universes: vec![1], fallback: false }
+            AutoconfigResult::Applied {
+                universes: vec![1],
+                fallback: false
+            }
         );
         // Enviar no universo 2 (qxw) ⇒ destino = nó B.
         controller.write_universe(2, &[0u8; 2], false);
         let sent = dmx(controller.sink());
-        assert_eq!(sent.last().unwrap().1.ip(), IpAddr::V4(Ipv4Addr::new(192, 168, 0, 102)));
+        assert_eq!(
+            sent.last().unwrap().1.ip(),
+            IpAddr::V4(Ipv4Addr::new(192, 168, 0, 102))
+        );
 
         // Nó A anuncia o universo 0: o output 0 recebe o IP dele.
         let result = controller.apply_autoconfig(&easy_reply([192, 168, 0, 101], 0), 24);
         assert_eq!(
             result,
-            AutoconfigResult::Applied { universes: vec![0], fallback: false }
+            AutoconfigResult::Applied {
+                universes: vec![0],
+                fallback: false
+            }
         );
         controller.write_universe(1, &[0u8; 2], false);
         let sent = dmx(controller.sink());
-        assert_eq!(sent.last().unwrap().1.ip(), IpAddr::V4(Ipv4Addr::new(192, 168, 0, 101)));
+        assert_eq!(
+            sent.last().unwrap().1.ip(),
+            IpAddr::V4(Ipv4Addr::new(192, 168, 0, 101))
+        );
     }
 
     #[test]
@@ -519,7 +552,10 @@ mod tests {
         let result = controller.apply_autoconfig(&easy_reply([192, 168, 0, 102], 7), 24);
         assert_eq!(
             result,
-            AutoconfigResult::Applied { universes: vec![0], fallback: true }
+            AutoconfigResult::Applied {
+                universes: vec![0],
+                fallback: true
+            }
         );
     }
 
@@ -567,8 +603,12 @@ mod tests {
 
     #[test]
     fn discovered_nodes_are_deduplicated_by_ip() {
-        let mut controller =
-            LineController::new(RecordingSink::default(), "127.0.0.1".parse().unwrap(), broadcast(), false);
+        let mut controller = LineController::new(
+            RecordingSink::default(),
+            "127.0.0.1".parse().unwrap(),
+            broadcast(),
+            false,
+        );
         let data = {
             let mut data = vec![0u8; 239];
             data[0..8].copy_from_slice(codec::ARTNET_ID);
@@ -576,10 +616,19 @@ mod tests {
             data[10..14].copy_from_slice(&[192, 168, 0, 101]);
             data
         };
-        assert!(matches!(controller.handle_datagram(&data), Datagram::Discovered(_)));
-        assert!(matches!(controller.handle_datagram(&data), Datagram::Known(_)));
+        assert!(matches!(
+            controller.handle_datagram(&data),
+            Datagram::Discovered(_)
+        ));
+        assert!(matches!(
+            controller.handle_datagram(&data),
+            Datagram::Known(_)
+        ));
         assert_eq!(controller.nodes().len(), 1);
-        assert!(matches!(controller.handle_datagram(&[0u8; 4]), Datagram::Ignored));
+        assert!(matches!(
+            controller.handle_datagram(&[0u8; 4]),
+            Datagram::Ignored
+        ));
     }
 
     /// Smoke de socket real: o datagrama sai mesmo no fio (UDP em 127.0.0.1).

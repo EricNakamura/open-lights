@@ -31,7 +31,11 @@ pub fn parse_capture(input: &str, universe: u32) -> Result<Vec<Frame>, String> {
         }
         let fields: Vec<&str> = line.split(',').collect();
         if fields.len() != 6 {
-            return Err(format!("linha {}: {} campos (esperado 6)", number + 2, fields.len()));
+            return Err(format!(
+                "linha {}: {} campos (esperado 6)",
+                number + 2,
+                fields.len()
+            ));
         }
         let parsed_universe: u32 = fields[2]
             .parse()
@@ -69,8 +73,12 @@ fn decode_hex(input: &str) -> Result<Vec<u8>, String> {
     }
     let mut out = Vec::with_capacity(bytes.len() / 2);
     for pair in bytes.chunks(2) {
-        let hi = (pair[0] as char).to_digit(16).ok_or("data_hex não-hexadecimal")?;
-        let lo = (pair[1] as char).to_digit(16).ok_or("data_hex não-hexadecimal")?;
+        let hi = (pair[0] as char)
+            .to_digit(16)
+            .ok_or("data_hex não-hexadecimal")?;
+        let lo = (pair[1] as char)
+            .to_digit(16)
+            .ok_or("data_hex não-hexadecimal")?;
         out.push((hi * 16 + lo) as u8);
     }
     Ok(out)
@@ -158,10 +166,7 @@ const MAX_DIVERGENCES: usize = 50;
 /// frame em que os dados mudam (o oráculo C++ tem 2–4 frames de latência de comando).
 pub fn compare(a: &[Frame], b: &[Frame], align: bool) -> Report {
     let (aligned_a, aligned_b) = if align {
-        (
-            first_change(a).unwrap_or(0),
-            first_change(b).unwrap_or(0),
-        )
+        (first_change(a).unwrap_or(0), first_change(b).unwrap_or(0))
     } else {
         (0, 0)
     };
@@ -232,8 +237,7 @@ fn allowed_delta(a: &[Frame], ia: usize, channel: usize, equal: bool) -> u8 {
 
     let complete_window = ia >= PLATEAU_HALF && ia + PLATEAU_HALF < a.len();
     let plateau = complete_window
-        && (ia - PLATEAU_HALF..=ia + PLATEAU_HALF)
-            .all(|index| a[index].data[channel] == value);
+        && (ia - PLATEAU_HALF..=ia + PLATEAU_HALF).all(|index| a[index].data[channel] == value);
     // Chegada de rampa: o alvo aparece **e permanece** na janela à frente (a
     // crista da onda chega e já vai embora — não é chegada).
     let landing = previous != Some(value)
@@ -379,7 +383,12 @@ mod tests {
         b[5] = b[5].saturating_add(9); // 9 > ceil(0,5 × 15) = 8
         let report = compare(&load(&a), &load(&b), true);
         assert_eq!(report.verdict(), Verdict::Fail);
-        assert!(report.divergences.iter().any(|d| d.frame == 5 && d.allowed == 8));
+        assert!(
+            report
+                .divergences
+                .iter()
+                .any(|d| d.frame == 5 && d.allowed == 8)
+        );
     }
 
     /// Monta um CSV forçando um universo (idx/host_ns de 20 ms) com 8 canais,

@@ -3,6 +3,16 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::layout::WidgetInfo;
+
+/// Modos do Doc (`doc.cpp:345-375`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EngineMode {
+    Design,
+    Operate,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "cmd")]
 pub enum Command {
@@ -36,6 +46,37 @@ pub enum Command {
     EngineStopAll,
     #[serde(rename = "engine.fade_and_stop_all")]
     EngineFadeAndStopAll { ms: u32 },
+    /// Design/Operate: em Design os widgets da VC não escrevem e o autostart
+    /// dispara na virada para Operate (`doc.cpp:358-372`).
+    #[serde(rename = "engine.set")]
+    EngineSet { mode: EngineMode },
+    /// Caminho absoluto escolhido pelo shell (o protocolo não abre diálogo).
+    #[serde(rename = "engine.load_project")]
+    EngineLoadProject { path: String },
+    #[serde(rename = "engine.save_project")]
+    EngineSaveProject,
+    /// Simple Desk (v1): override por canal absoluto.
+    #[serde(rename = "simpledesk.set_channel")]
+    SimpleDeskSetChannel {
+        universe: u32,
+        channel: u32,
+        value: u8,
+    },
+    /// `channel: None` = universo inteiro (defaults de volta).
+    #[serde(rename = "simpledesk.reset")]
+    SimpleDeskReset { universe: u32, channel: Option<u32> },
+    #[serde(rename = "query.state")]
+    QueryState,
+    #[serde(rename = "query.widgets")]
+    QueryWidgets,
+    #[serde(rename = "query.functions")]
+    QueryFunctions,
+    #[serde(rename = "query.channels")]
+    QueryChannels {
+        universe: u32,
+        from: u32,
+        count: u32,
+    },
 }
 
 impl Command {
@@ -54,6 +95,15 @@ impl Command {
             Command::EngineBlackout { .. } => "engine.blackout",
             Command::EngineStopAll => "engine.stop_all",
             Command::EngineFadeAndStopAll { .. } => "engine.fade_and_stop_all",
+            Command::EngineSet { .. } => "engine.set",
+            Command::EngineLoadProject { .. } => "engine.load_project",
+            Command::EngineSaveProject => "engine.save_project",
+            Command::SimpleDeskSetChannel { .. } => "simpledesk.set_channel",
+            Command::SimpleDeskReset { .. } => "simpledesk.reset",
+            Command::QueryState => "query.state",
+            Command::QueryWidgets => "query.widgets",
+            Command::QueryFunctions => "query.functions",
+            Command::QueryChannels { .. } => "query.channels",
         }
     }
 }
@@ -92,10 +142,45 @@ pub enum Event {
     FunctionState { id: u32, running: bool },
     #[serde(rename = "engine.state")]
     EngineState {
+        mode: EngineMode,
         blackout: bool,
         grandmaster: u8,
         global_transition_ms: u32,
     },
+    /// Snapshot completo (resposta de `query.state`): a UI monta a tela daqui.
+    #[serde(rename = "state")]
+    State {
+        mode: EngineMode,
+        blackout: bool,
+        grandmaster: u8,
+        global_transition_ms: u32,
+        running: Vec<u32>,
+        buttons: Vec<WidgetValue>,
+        sliders: Vec<WidgetValue>,
+        speed_dials: Vec<DialValue>,
+        frames: Vec<FrameValue>,
+        project: ProjectInfo,
+    },
+    /// `query.widgets`: o layout da VC (geometria + atributos).
+    #[serde(rename = "widgets.list")]
+    WidgetsList {
+        width: u32,
+        height: u32,
+        widgets: Vec<WidgetInfo>,
+    },
+    /// `query.functions`.
+    #[serde(rename = "functions.list")]
+    FunctionsList { functions: Vec<FunctionInfo> },
+    /// Monitor: valores DMX (pós-GM) da faixa pedida.
+    #[serde(rename = "channels.values")]
+    ChannelsValues {
+        universe: u32,
+        from: u32,
+        values: Vec<u8>,
+    },
+    /// Caminho/estado do projeto (respostas de load/save e início).
+    #[serde(rename = "project.state")]
+    ProjectState { path: String, dirty: bool },
     /// Botão: 0 = Inactive, 127 = Monitoring, 255 = Active (webaccess §7).
     #[serde(rename = "widget.button")]
     ButtonState { id: u32, state: u8 },
@@ -105,4 +190,37 @@ pub enum Event {
     SpeedDialState { id: u32, ms: u32, factor: i32 },
     #[serde(rename = "widget.frame")]
     FrameState { id: u32, page: u32 },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WidgetValue {
+    pub id: u32,
+    pub value: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DialValue {
+    pub id: u32,
+    pub ms: u32,
+    pub factor: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FrameValue {
+    pub id: u32,
+    pub page: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FunctionInfo {
+    pub id: u32,
+    pub name: String,
+    pub kind: String,
+    pub running: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ProjectInfo {
+    pub path: String,
+    pub dirty: bool,
 }

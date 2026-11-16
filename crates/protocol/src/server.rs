@@ -15,11 +15,17 @@ use crate::schema::{Command, Event};
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const DEFAULT_PORT: u16 = 9765;
+/// Taxa default do stream do Monitor (spec 06 §3).
+pub const DEFAULT_CHANNELS_HZ: u32 = 25;
+
+/// Assinatura do Monitor por conexão: `(id, universos, hz)`.
+type Subscriptions = Arc<Mutex<Vec<(u64, Vec<u32>, u32)>>>;
 
 pub struct ProtocolServer {
     port: u16,
     commands: Receiver<Command>,
     subscribers: Arc<Mutex<Vec<Sender<String>>>>,
+    subscriptions: Subscriptions,
 }
 
 impl ProtocolServer {
@@ -29,16 +35,29 @@ impl ProtocolServer {
         let port = listener.local_addr()?.port();
         let (command_tx, commands) = mpsc::channel();
         let subscribers: Arc<Mutex<Vec<Sender<String>>>> = Arc::new(Mutex::new(Vec::new()));
+        let subscriptions: Subscriptions = Arc::new(Mutex::new(Vec::new()));
         let control_taken = Arc::new(AtomicBool::new(false));
+        let next_connection = Arc::new(std::sync::atomic::AtomicU64::new(1));
         let subscribers_accept = Arc::clone(&subscribers);
+        let subscriptions_accept = Arc::clone(&subscriptions);
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let command_tx = command_tx.clone();
                 let token = token.clone();
                 let subscribers = Arc::clone(&subscribers_accept);
+                let subscriptions = Arc::clone(&subscriptions_accept);
                 let control_taken = Arc::clone(&control_taken);
+                let connection_id = next_connection.fetch_add(1, Ordering::SeqCst);
                 std::thread::spawn(move || {
-                    let _ = handle_connection(stream, &token, command_tx, subscribers, control_taken);
+                    let _ = handle_connection(
+                        stream,
+                        &token,
+                        command_tx,
+                        subscribers,
+                        subscriptions,
+                        control_taken,
+                        connection_id,
+                    );
                 });
             }
         });
@@ -46,11 +65,43 @@ impl ProtocolServer {
             port,
             commands,
             subscribers,
+            subscriptions,
         })
     }
 
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// Universos que alguma conexão pediu no stream do Monitor (vazio = ninguém).
+    pub fn subscription(&self) -> Vec<u32> {
+        let Ok(subscriptions) = self.subscriptions.lock() else {
+            return Vec::new();
+        };
+        let mut universes: Vec<u32> = Vec::new();
+        for (_, subscribed, _) in subscriptions.iter() {
+            for universe in subscribed {
+                if !universes.contains(universe) {
+                    universes.push(*universe);
+                }
+            }
+        }
+        universes.sort_unstable();
+        universes
+    }
+
+    /// Taxa do stream: a menor pedida pelas conexões assinadas (default 25 Hz).
+    pub fn channels_hz(&self) -> u32 {
+        let Ok(subscriptions) = self.subscriptions.lock() else {
+            return DEFAULT_CHANNELS_HZ;
+        };
+        subscriptions
+            .iter()
+            .filter(|(_, subscribed, _)| !subscribed.is_empty())
+            .map(|(_, _, hz)| *hz)
+            .min()
+            .unwrap_or(DEFAULT_CHANNELS_HZ)
+            .clamp(1, 50)
     }
 
     /// Próximo comando da sessão de controle, sem bloquear.
@@ -84,12 +135,33 @@ fn send_error(ws: &mut WebSocket<TcpStream>, reason: &str) {
     let _ = ws.send(Message::Text(text.into()));
 }
 
+/// `subscribe {channels: [u…], channels_hz?}` — comando de **transporte** (não vai
+/// ao engine): o servidor guarda a assinatura da conexão e o loop lê a união.
+fn parse_subscribe(value: &serde_json::Value) -> (Vec<u32>, u32) {
+    let universes = value["channels"]
+        .as_array()
+        .map(|channels| {
+            channels
+                .iter()
+                .filter_map(|universe| universe.as_u64().map(|value| value as u32))
+                .collect()
+        })
+        .unwrap_or_default();
+    let hz = value["channels_hz"]
+        .as_u64()
+        .map(|hz| (hz as u32).clamp(1, 50))
+        .unwrap_or(DEFAULT_CHANNELS_HZ);
+    (universes, hz)
+}
+
 fn handle_connection(
     stream: TcpStream,
     token: &str,
     command_tx: Sender<Command>,
     subscribers: Arc<Mutex<Vec<Sender<String>>>>,
+    subscriptions: Subscriptions,
     control_taken: Arc<AtomicBool>,
+    connection_id: u64,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let _ = stream.set_nodelay(true);
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
@@ -131,49 +203,68 @@ fn handle_connection(
         subscribers.push(event_tx);
     }
 
-    ws.get_ref().set_read_timeout(Some(Duration::from_millis(20)))?;
-    loop {
-        for text in event_rx.try_iter() {
-            if ws.send(Message::Text(text.into())).is_err() {
-                return Ok(());
-            }
-        }
-        match ws.read() {
-            Ok(Message::Text(text)) => {
-                let value: serde_json::Value = match serde_json::from_str(text.as_str()) {
-                    Ok(value) => value,
-                    Err(_) => {
-                        send_error(&mut ws, "json inválido");
-                        continue;
-                    }
-                };
-                if value["cmd"] == "hello" {
-                    send_error(&mut ws, "já autenticado");
-                    continue;
-                }
-                let command: Command = match serde_json::from_value(value) {
-                    Ok(command) => command,
-                    Err(error) => {
-                        send_error(&mut ws, &format!("comando desconhecido: {error}"));
-                        continue;
-                    }
-                };
-                if is_control {
-                    let _ = command_tx.send(command);
-                } else {
-                    send_error(&mut ws, "observer_read_only");
+    ws.get_ref()
+        .set_read_timeout(Some(Duration::from_millis(20)))?;
+    // O loop roda num closure para a assinatura do Monitor ser sempre limpa na saída.
+    let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+        loop {
+            for text in event_rx.try_iter() {
+                if ws.send(Message::Text(text.into())).is_err() {
+                    return Ok(());
                 }
             }
-            Ok(Message::Ping(payload)) => {
-                let _ = ws.send(Message::Pong(payload));
+            match ws.read() {
+                Ok(Message::Text(text)) => {
+                    let value: serde_json::Value = match serde_json::from_str(text.as_str()) {
+                        Ok(value) => value,
+                        Err(_) => {
+                            send_error(&mut ws, "json inválido");
+                            continue;
+                        }
+                    };
+                    if value["cmd"] == "hello" {
+                        send_error(&mut ws, "já autenticado");
+                        continue;
+                    }
+                    if value["cmd"] == "subscribe" {
+                        let (universes, hz) = parse_subscribe(&value);
+                        if let Ok(mut subscriptions) = subscriptions.lock() {
+                            subscriptions.retain(|(id, _, _)| *id != connection_id);
+                            if !universes.is_empty() {
+                                subscriptions.push((connection_id, universes, hz));
+                            }
+                        }
+                        continue;
+                    }
+                    let command: Command = match serde_json::from_value(value) {
+                        Ok(command) => command,
+                        Err(error) => {
+                            send_error(&mut ws, &format!("comando desconhecido: {error}"));
+                            continue;
+                        }
+                    };
+                    if is_control {
+                        let _ = command_tx.send(command);
+                    } else {
+                        send_error(&mut ws, "observer_read_only");
+                    }
+                }
+                Ok(Message::Ping(payload)) => {
+                    let _ = ws.send(Message::Pong(payload));
+                }
+                Ok(Message::Close(_)) => return Ok(()),
+                Ok(_) => {}
+                Err(tungstenite::Error::Io(error))
+                    if error.kind() == ErrorKind::WouldBlock
+                        || error.kind() == ErrorKind::TimedOut => {}
+                Err(_) => return Ok(()),
             }
-            Ok(Message::Close(_)) => return Ok(()),
-            Ok(_) => {}
-            Err(tungstenite::Error::Io(error))
-                if error.kind() == ErrorKind::WouldBlock || error.kind() == ErrorKind::TimedOut => {}
-            Err(_) => return Ok(()),
         }
+    })();
+    if let Ok(mut subscriptions) = subscriptions.lock() {
+        subscriptions.retain(|(id, _, _)| *id != connection_id);
     }
+    result
 }
 
 #[cfg(test)]
@@ -254,10 +345,15 @@ mod tests {
 
         // Observadora não controla: erro e nada no canal.
         observer
-            .send(Message::Text("{\"cmd\":\"grandmaster.set\",\"value\":10}".into()))
+            .send(Message::Text(
+                "{\"cmd\":\"grandmaster.set\",\"value\":10}".into(),
+            ))
             .unwrap();
         assert!(wait_for(&mut observer, "observer_read_only").is_some());
-        assert_eq!(server.next_command_timeout(Duration::from_millis(100)), None);
+        assert_eq!(
+            server.next_command_timeout(Duration::from_millis(100)),
+            None
+        );
 
         // Broadcast chega nas duas conexões.
         server.broadcast(&[Event::Ack {
@@ -266,6 +362,32 @@ mod tests {
         }]);
         assert!(wait_for(&mut control, "\"tick\":5").is_some());
         assert!(wait_for(&mut observer, "\"tick\":5").is_some());
+    }
+
+    #[test]
+    fn subscribe_is_transport_level_and_cleared_on_disconnect() {
+        let server = ProtocolServer::start(0, "tok".into()).unwrap();
+        let port = server.port();
+        let mut control = client(port);
+        hello(&mut control, "tok", 1);
+        assert!(wait_for(&mut control, "\"role\":\"control\"").is_some());
+
+        control
+            .send(Message::Text(
+                "{\"cmd\":\"subscribe\",\"channels\":[0],\"channels_hz\":10}".into(),
+            ))
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(server.subscription(), vec![0]);
+        assert_eq!(server.channels_hz(), 10);
+        // Não vira comando de engine (é transporte).
+        assert_eq!(server.next_command_timeout(Duration::from_millis(50)), None);
+
+        // Ao desconectar, a assinatura some.
+        drop(control);
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(server.subscription().is_empty());
+        assert_eq!(server.channels_hz(), DEFAULT_CHANNELS_HZ);
     }
 
     #[test]

@@ -73,7 +73,10 @@ impl Scene {
         }
 
         Some(Scene {
-            id: element.attr("ID").and_then(|value| value.parse().ok()).unwrap_or(0),
+            id: element
+                .attr("ID")
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(0),
             name: element.attr("Name").unwrap_or_default().to_string(),
             fade_in,
             fade_out,
@@ -409,7 +412,10 @@ mod tests {
         tick(&mut doc, 20);
         assert_eq!(doc.universes()[0].pre_gm_value(5), 127); // trunc(255 × 20/40)
         tick(&mut doc, 20);
-        assert_eq!(doc.universes()[0].pre_gm_value(255 - 250), doc.universes()[0].pre_gm_value(5));
+        assert_eq!(
+            doc.universes()[0].pre_gm_value(255 - 250),
+            doc.universes()[0].pre_gm_value(5)
+        );
         assert_eq!(doc.universes()[0].pre_gm_value(5), 255);
     }
 
@@ -422,6 +428,13 @@ mod tests {
         assert_eq!(scene.fade_in, 100);
         assert_eq!(scene.fade_out, 1);
         assert_eq!(scene.values().len(), 5);
-        assert_eq!(scene.values()[0], SceneValue { fixture: 8, channel: 0, value: 6 });
+        assert_eq!(
+            scene.values()[0],
+            SceneValue {
+                fixture: 8,
+                channel: 0,
+                value: 6
+            }
+        );
     }
 }

@@ -86,7 +86,10 @@ fn diff(args: &[String]) -> ExitCode {
         );
     }
     if report.len_mismatch_frames > 0 {
-        println!("frames com tamanho de dados diferente: {}", report.len_mismatch_frames);
+        println!(
+            "frames com tamanho de dados diferente: {}",
+            report.len_mismatch_frames
+        );
     }
     println!(
         "comparados {} · delta máximo {} · divergências {}",

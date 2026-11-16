@@ -141,7 +141,9 @@ impl Workspace {
 impl Engine {
     fn load(element: &Element) -> Engine {
         let mut engine = Engine {
-            autostart: element.attr("Autostart").and_then(|value| value.parse().ok()),
+            autostart: element
+                .attr("Autostart")
+                .and_then(|value| value.parse().ok()),
             ..Engine::default()
         };
         for child in element.children.iter().filter_map(as_element) {
@@ -170,13 +172,17 @@ impl Engine {
     fn to_element(&self) -> Element {
         let mut element = Element::new("Engine");
         if let Some(autostart) = self.autostart {
-            element.attrs.push(("Autostart".into(), autostart.to_string()));
+            element
+                .attrs
+                .push(("Autostart".into(), autostart.to_string()));
         }
         if let Some(map) = &self.input_output_map {
             element.children.push(Node::Element(map.clone()));
         }
         for fixture in &self.fixtures {
-            element.children.push(Node::Element(fixture.element.clone()));
+            element
+                .children
+                .push(Node::Element(fixture.element.clone()));
         }
         for group in &self.fixture_groups {
             element.children.push(Node::Element(group.clone()));
@@ -188,7 +194,9 @@ impl Engine {
             element.children.push(Node::Element(palette.clone()));
         }
         for function in &self.functions {
-            element.children.push(Node::Element(function.element.clone()));
+            element
+                .children
+                .push(Node::Element(function.element.clone()));
         }
         if let Some(monitor) = &self.monitor {
             element.children.push(Node::Element(monitor.clone()));

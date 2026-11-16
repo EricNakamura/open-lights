@@ -132,7 +132,12 @@ impl Universe {
 
         let (mask, intensity) = match forced {
             Forced::Htp => (
-                MASK_HTP | if group == Group::Intensity { MASK_INTENSITY } else { 0 },
+                MASK_HTP
+                    | if group == Group::Intensity {
+                        MASK_INTENSITY
+                    } else {
+                        0
+                    },
                 group == Group::Intensity,
             ),
             Forced::Ltp => (MASK_LTP, false),
@@ -379,8 +384,7 @@ impl Universe {
     /// `hasChanged()` (`universe.cpp:142-149`): memcmp com o último pós-GM e
     /// atualiza o cache.
     pub fn has_changed(&mut self) -> bool {
-        let changed =
-            self.last_post_gm[..self.used_channels] != self.post_gm[..self.used_channels];
+        let changed = self.last_post_gm[..self.used_channels] != self.post_gm[..self.used_channels];
         if changed {
             self.last_post_gm[..self.used_channels]
                 .copy_from_slice(&self.post_gm[..self.used_channels]);
@@ -427,6 +431,12 @@ impl Universe {
 
     pub fn fader_mut(&mut self, id: u64) -> Option<&mut GenericFader> {
         self.faders.iter_mut().find(|fader| fader.fader_id() == id)
+    }
+
+    /// `universe->dismissFader` (fork): solta o fader na hora (o Simple Desk usa
+    /// no reset do universo).
+    pub fn dismiss_fader(&mut self, id: u64) {
+        self.faders.retain(|fader| fader.fader_id() != id);
     }
 
     pub fn fader_ids(&self) -> Vec<u64> {

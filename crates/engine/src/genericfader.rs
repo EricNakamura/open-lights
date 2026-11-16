@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use crate::fadechannel::{
-    self, AUTO_REMOVE, CROSS_FADE, FadeChannel, FLASHING, FORCE_LTP, HTP, INTENSITY, OVERRIDE,
+    self, AUTO_REMOVE, CROSS_FADE, FLASHING, FORCE_LTP, FadeChannel, HTP, INTENSITY, OVERRIDE,
     RELATIVE, SET_TARGET,
 };
 use crate::universe::{BlendMode, Universe};
@@ -284,9 +284,8 @@ impl GenericFader {
             universe.write_blended(address, value, count, self.blend_mode);
 
             // [F] remoção 1: intensidade HTP normal em repouso, ou fade-out concluído.
-            let intensity_htp = flags & INTENSITY != 0
-                && flags & HTP != 0
-                && self.blend_mode == BlendMode::Normal;
+            let intensity_htp =
+                flags & INTENSITY != 0 && flags & HTP != 0 && self.blend_mode == BlendMode::Normal;
             if (intensity_htp || self.fade_out)
                 && fade.current() == 0
                 && fade.target() == 0

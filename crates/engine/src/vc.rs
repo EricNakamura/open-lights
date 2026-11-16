@@ -246,7 +246,10 @@ pub(crate) fn write_level(slider: &mut VcSlider, doc: &mut Doc) {
         return;
     }
     slider.level_changed = false;
-    let SliderMode::Level { value, channels, .. } = &slider.mode else {
+    let SliderMode::Level {
+        value, channels, ..
+    } = &slider.mode
+    else {
         return;
     };
     let value = *value as u32;

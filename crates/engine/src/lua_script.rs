@@ -27,8 +27,11 @@ impl LuaScript {
     }
 
     pub fn from_source(source: &[u8]) -> Option<Self> {
-        let lua = Lua::new_with(StdLib::TABLE | StdLib::STRING | StdLib::MATH, LuaOptions::default())
-            .ok()?;
+        let lua = Lua::new_with(
+            StdLib::TABLE | StdLib::STRING | StdLib::MATH,
+            LuaOptions::default(),
+        )
+        .ok()?;
         lua.load(source).exec().ok()?;
 
         let api_version = match lua.globals().get::<Value>("apiVersion") {
@@ -139,11 +142,11 @@ impl LuaScript {
         let Some(function) = &self.rgb_map else {
             return false;
         };
-        let result = match function.call::<Table>((width as i64, height as i64, rgb, self.step_float))
-        {
-            Ok(table) => table,
-            Err(_) => return false,
-        };
+        let result =
+            match function.call::<Table>((width as i64, height as i64, rgb, self.step_float)) {
+                Ok(table) => table,
+                Err(_) => return false,
+            };
         let y_len = result.raw_len();
         map.resize(y_len, Vec::new());
         for y in 0..y_len.min(height) {
@@ -191,7 +194,9 @@ fn parse_qt_double(text: &str) -> Option<f64> {
         Some(rest) => (true, rest),
         None => (false, trimmed.strip_prefix('+').unwrap_or(trimmed)),
     };
-    let hex = rest.strip_prefix("0x").or_else(|| rest.strip_prefix("0X"))?;
+    let hex = rest
+        .strip_prefix("0x")
+        .or_else(|| rest.strip_prefix("0X"))?;
     let value = i64::from_str_radix(hex, 16).ok()? as f64;
     Some(if negative { -value } else { value })
 }

@@ -15,7 +15,9 @@ use openlights_engine::fixture_def::FixtureDef;
 use openlights_engine::mastertimer::MasterTimer;
 use openlights_engine::rgbmatrix::ScriptCache;
 use openlights_engine::workspace::Workspace;
-use openlights_protocol::{CommandLog, ProtocolServer, apply_command};
+use openlights_protocol::{
+    CommandLog, DispatchContext, ProjectRequest, ProtocolServer, apply_command_ctx,
+};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -28,8 +30,12 @@ fn main() -> ExitCode {
             eprintln!("uso: openlights <soak|check|run|serve> [opções]");
             eprintln!("  soak  [--ticks N] [--capture arquivo.csv]   mede o relógio de 50 Hz");
             eprintln!("  check --project arquivo.qxw                 carrega e resume um projeto");
-            eprintln!("  run   --project arquivo.qxw [--fixtures dir] [--scripts dir] [--ticks N] [--mode Full] [--capture arquivo.csv]");
-            eprintln!("  serve --project arquivo.qxw [--fixtures dir] [--scripts dir] [--port N] [--token T] [--commands commands.jsonl]");
+            eprintln!(
+                "  run   --project arquivo.qxw [--fixtures dir] [--scripts dir] [--ticks N] [--mode Full] [--capture arquivo.csv]"
+            );
+            eprintln!(
+                "  serve --project arquivo.qxw [--fixtures dir] [--scripts dir] [--port N] [--token T] [--commands commands.jsonl] [--operate]"
+            );
             ExitCode::from(2)
         }
     }
@@ -62,7 +68,10 @@ fn soak(args: &[String]) -> ExitCode {
 
     let mut sorted = dts.clone();
     sorted.sort_by(f64::total_cmp);
-    println!("ticks: {ticks} · duração: {elapsed:.2} s · taxa média: {:.2} Hz", ticks as f64 / elapsed);
+    println!(
+        "ticks: {ticks} · duração: {elapsed:.2} s · taxa média: {:.2} Hz",
+        ticks as f64 / elapsed
+    );
     println!(
         "dt ms — min {:.1} · p50 {:.1} · p95 {:.1} · p99 {:.1} · max {:.1}",
         sorted[0],
@@ -188,13 +197,13 @@ fn run(args: &[String]) -> ExitCode {
         timer.doc.universes().len()
     );
 
-    // Autostart (o `<Engine Autostart>` do fork): cena, matriz ou coleção.
+    // O harness roda como o oráculo com `-p`: Operate (o autostart dispara aqui).
+    timer.set_mode(openlights_engine::mastertimer::Mode::Operate);
     if let Some(id) = workspace.engine.autostart {
-        if timer.start_function(id) {
-            eprintln!("autostart: função {id}");
-        } else {
-            eprintln!("aviso: autostart id {id} não encontrado (ou tipo fora do v1)");
-        }
+        eprintln!(
+            "autostart: função {id} ({} rodando)",
+            timer.running_ids().len()
+        );
     }
 
     let patched = patched_universes(&workspace);
@@ -366,7 +375,16 @@ fn serve(args: &[String]) -> ExitCode {
     };
     let defs = load_defs(fixtures_dir.as_deref());
     let scripts = load_scripts(scripts_dir.as_deref());
+    let mut workspace = workspace;
     let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+    timer.set_project_path(&project);
+    if args.iter().any(|arg| arg == "--operate") {
+        timer.set_mode(openlights_engine::mastertimer::Mode::Operate);
+    }
+    let mut context = DispatchContext {
+        virtual_console: workspace.virtual_console.clone(),
+        ..Default::default()
+    };
 
     let server = match ProtocolServer::start(port, token.clone()) {
         Ok(server) => server,
@@ -398,13 +416,100 @@ fn serve(args: &[String]) -> ExitCode {
         // Comandos aplicados na borda do tick (spec 06 §2).
         while let Some(command) = server.try_next_command() {
             command_log.record(tick_index, &command);
-            let events = apply_command(&command, &mut timer, tick_index);
+            let mut events = apply_command_ctx(&command, &mut timer, &mut context, tick_index);
+            // Pedidos de projeto precisam de filesystem: o loop executa e emite
+            // o resultado (o despachante não tem I/O).
+            match context.request.take() {
+                Some(ProjectRequest::Load(path)) => {
+                    match reload_project(&path, &defs, &scripts, &project) {
+                        Ok((new_workspace, mut new_timer)) => {
+                            let was_operate =
+                                timer.mode() == openlights_engine::mastertimer::Mode::Operate;
+                            new_timer.set_project_path(&path);
+                            if was_operate {
+                                new_timer.set_mode(openlights_engine::mastertimer::Mode::Operate);
+                            }
+                            workspace = new_workspace;
+                            timer = new_timer;
+                            context.virtual_console = workspace.virtual_console.clone();
+                            eprintln!("projeto carregado: {path}");
+                            events.push(openlights_protocol::Event::ProjectState {
+                                path,
+                                dirty: false,
+                            });
+                        }
+                        Err(error) => {
+                            eprintln!("falha ao carregar {path}: {error}");
+                            events.push(openlights_protocol::Event::Error {
+                                command: "engine.load_project".into(),
+                                reason: error,
+                            });
+                        }
+                    }
+                }
+                Some(ProjectRequest::Save) => {
+                    let path = timer.project_path().to_string();
+                    let saved =
+                        std::fs::write(&path, workspace.save()).map_err(|error| error.to_string());
+                    match saved {
+                        Ok(()) => {
+                            timer.set_project_dirty(false);
+                            eprintln!("projeto gravado: {path}");
+                            events.push(openlights_protocol::Event::ProjectState {
+                                path,
+                                dirty: false,
+                            });
+                        }
+                        Err(error) => {
+                            eprintln!("falha ao gravar {path}: {error}");
+                            events.push(openlights_protocol::Event::Error {
+                                command: "engine.save_project".into(),
+                                reason: error,
+                            });
+                        }
+                    }
+                }
+                None => {}
+            }
             server.broadcast(&events);
         }
         let tick = clock.next_tick();
         timer.tick(tick.frame_dt_ms.round() as u32);
         tick_index += 1;
+
+        // Monitor: stream dos universos assinados (spec 06 §3; default 25 Hz).
+        let subscribed = server.subscription();
+        if !subscribed.is_empty() {
+            let every = (50 / server.channels_hz()).max(1) as u64;
+            if tick_index % every == 0 {
+                let mut events = Vec::new();
+                for universe in subscribed {
+                    events.push(openlights_protocol::Event::ChannelsValues {
+                        universe,
+                        from: 0,
+                        values: timer.output_values(universe as usize, 0, 512),
+                    });
+                }
+                server.broadcast(&events);
+            }
+        }
     }
+}
+
+/// Recarrega um `.qxw` do disco e reconstrói o timer (defs/scripts correntes).
+fn reload_project(
+    path: &str,
+    defs: &FixtureDefCache,
+    scripts: &ScriptCache,
+    current: &str,
+) -> Result<(Workspace, MasterTimer), String> {
+    let source = std::fs::read_to_string(path)
+        .map_err(|error| format!("não consegui ler {path}: {error}"))?;
+    let workspace =
+        Workspace::load(&source).map_err(|error| format!("{path}: inválido — {error}"))?;
+    let _ = current;
+    let timer = MasterTimer::new(&workspace, defs, scripts);
+    Ok((workspace, timer))
 }
 
 #[cfg(test)]

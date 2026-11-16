@@ -90,7 +90,10 @@ impl FixtureDef {
                     .children_named("Channel")
                     .map(|channel| {
                         (
-                            channel.attr("Number").and_then(|n| n.parse().ok()).unwrap_or(0),
+                            channel
+                                .attr("Number")
+                                .and_then(|n| n.parse().ok())
+                                .unwrap_or(0),
                             channel.text().trim().to_string(),
                         )
                     })
@@ -116,7 +119,11 @@ impl FixtureDef {
             model: text_of(root, "Model"),
             type_name: {
                 let value = text_of(root, "Type");
-                if value.is_empty() { "Other".to_string() } else { value }
+                if value.is_empty() {
+                    "Other".to_string()
+                } else {
+                    value
+                }
             },
             creator: root.child("Creator").cloned(),
             channels,
@@ -134,7 +141,8 @@ impl FixtureDef {
         if let Some(creator) = &self.creator {
             root.children.push(Node::Element(creator.clone()));
         }
-        root.children.push(text_element("Manufacturer", &self.manufacturer));
+        root.children
+            .push(text_element("Manufacturer", &self.manufacturer));
         root.children.push(text_element("Model", &self.model));
         root.children.push(text_element("Type", &self.type_name));
         for channel in &self.channels {

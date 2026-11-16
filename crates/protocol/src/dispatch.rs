@@ -2,13 +2,45 @@
 
 use std::io::Write;
 
-use openlights_engine::mastertimer::MasterTimer;
+use openlights_engine::mastertimer::{MasterTimer, Mode};
 use openlights_engine::vc::{ButtonState, SliderMode, VcSlider};
+use openlights_engine::xml::Element;
 
-use crate::schema::{Command, Event, FunctionStatus, SpeeddialAction};
+use crate::layout;
+use crate::schema::{
+    Command, DialValue, EngineMode, Event, FrameValue, FunctionInfo, FunctionStatus, ProjectInfo,
+    SpeeddialAction, WidgetValue,
+};
+
+/// Contexto de projeto do despachante: o layout cru (só a UI lê) e o caminho.
+#[derive(Default)]
+pub struct DispatchContext {
+    /// `<VirtualConsole>` cru do projeto.
+    pub virtual_console: Option<Element>,
+    /// Pedido ao chamador (o loop do app/serve executa — precisa de filesystem).
+    pub request: Option<ProjectRequest>,
+    /// Projeto pronto para ser descrito nas respostas (`query.state`).
+    pub project_ready: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ProjectRequest {
+    Load(String),
+    Save,
+}
+
+/// Aplica um comando (sem contexto de projeto — testes e runner headless).
+pub fn apply_command(command: &Command, timer: &mut MasterTimer, tick: u64) -> Vec<Event> {
+    apply_command_ctx(command, timer, &mut DispatchContext::default(), tick)
+}
 
 /// Aplica um comando e devolve os eventos a emitir (o primeiro é o `ack`).
-pub fn apply_command(command: &Command, timer: &mut MasterTimer, tick: u64) -> Vec<Event> {
+pub fn apply_command_ctx(
+    command: &Command,
+    timer: &mut MasterTimer,
+    context: &mut DispatchContext,
+    tick: u64,
+) -> Vec<Event> {
     let name = command.name();
     let mut events = vec![Event::Ack {
         command: name.to_string(),
@@ -180,8 +212,156 @@ pub fn apply_command(command: &Command, timer: &mut MasterTimer, tick: u64) -> V
                 events.push(Event::FunctionState { id, running: false });
             }
         }
+        Command::EngineSet { mode } => {
+            timer.set_mode(match mode {
+                EngineMode::Design => Mode::Design,
+                EngineMode::Operate => Mode::Operate,
+            });
+            events.push(engine_state(timer));
+            for id in timer.running_ids() {
+                events.push(Event::FunctionState { id, running: true });
+            }
+        }
+        Command::EngineLoadProject { path } => {
+            context.request = Some(ProjectRequest::Load(path.clone()));
+            events.push(project_state(timer, context));
+        }
+        Command::EngineSaveProject => {
+            context.request = Some(ProjectRequest::Save);
+            events.push(project_state(timer, context));
+        }
+        // O valor só aparece no DMX depois do tick (a UI se atualiza pelo stream
+        // do Monitor ou localmente); o `ack` já confirma a borda.
+        Command::SimpleDeskSetChannel {
+            universe,
+            channel,
+            value,
+        } => timer.simple_desk_set_channel(*universe, *channel, *value),
+        Command::SimpleDeskReset { universe, channel } => {
+            timer.simple_desk_reset(*universe, *channel)
+        }
+        Command::QueryState => {
+            let mut buttons: Vec<WidgetValue> = timer
+                .vc
+                .buttons
+                .iter()
+                .map(|button| WidgetValue {
+                    id: button.id,
+                    value: state_code(button.state),
+                })
+                .collect();
+            buttons.sort_by_key(|button| button.id);
+            let sliders: Vec<WidgetValue> = timer
+                .vc
+                .sliders
+                .iter()
+                .map(|slider| WidgetValue {
+                    id: slider.id,
+                    value: slider_state_value(slider),
+                })
+                .collect();
+            let speed_dials: Vec<DialValue> = timer
+                .vc
+                .speed_dials
+                .iter()
+                .map(|dial| DialValue {
+                    id: dial.id,
+                    ms: dial.value,
+                    factor: dial.factor,
+                })
+                .collect();
+            let mut frames: Vec<FrameValue> = timer
+                .vc
+                .frames
+                .iter()
+                .map(|frame| FrameValue {
+                    id: frame.id,
+                    page: frame.current_page,
+                })
+                .collect();
+            frames.sort_by_key(|frame| frame.id);
+            events.push(Event::State {
+                mode: engine_mode(timer),
+                blackout: timer.blackout,
+                grandmaster: timer.doc.universes()[0].grandmaster().value,
+                global_transition_ms: timer.doc.global_transition_time(),
+                running: timer.running_ids(),
+                buttons,
+                sliders,
+                speed_dials,
+                frames,
+                project: ProjectInfo {
+                    path: timer.project_path().to_string(),
+                    dirty: timer.project_dirty(),
+                },
+            });
+        }
+        Command::QueryWidgets => {
+            let layout = context
+                .virtual_console
+                .as_ref()
+                .map(layout::parse)
+                .unwrap_or(layout::VcLayout {
+                    width: 1920,
+                    height: 1080,
+                    widgets: Vec::new(),
+                });
+            events.push(Event::WidgetsList {
+                width: layout.width,
+                height: layout.height,
+                widgets: layout.widgets,
+            });
+        }
+        Command::QueryFunctions => {
+            let functions: Vec<FunctionInfo> = timer
+                .function_info()
+                .iter()
+                .map(|(id, name, kind)| FunctionInfo {
+                    id: *id,
+                    name: name.clone(),
+                    kind: kind.clone(),
+                    running: timer.is_running(*id),
+                })
+                .collect();
+            events.push(Event::FunctionsList { functions });
+        }
+        Command::QueryChannels {
+            universe,
+            from,
+            count,
+        } => {
+            events.push(channels_values(timer, *universe, *from, *count));
+        }
     }
     events
+}
+
+fn engine_mode(timer: &MasterTimer) -> EngineMode {
+    match timer.mode() {
+        Mode::Design => EngineMode::Design,
+        Mode::Operate => EngineMode::Operate,
+    }
+}
+
+fn channels_values(timer: &MasterTimer, universe: u32, from: u32, count: u32) -> Event {
+    Event::ChannelsValues {
+        universe,
+        from,
+        values: timer.output_values(universe as usize, from as usize, count as usize),
+    }
+}
+
+fn project_state(timer: &MasterTimer, context: &DispatchContext) -> Event {
+    let mut event = Event::ProjectState {
+        path: timer.project_path().to_string(),
+        dirty: timer.project_dirty(),
+    };
+    if let Event::ProjectState { path, .. } = &mut event {
+        if let Some(ProjectRequest::Load(requested)) = &context.request {
+            *path = requested.clone();
+        }
+    }
+    event
 }
 
 fn state_code(state: ButtonState) -> u8 {
@@ -203,12 +383,17 @@ fn slider_state_value(slider: &VcSlider) -> u8 {
 fn frame_state(timer: &MasterTimer, id: u32) -> Event {
     Event::FrameState {
         id,
-        page: timer.vc.frame(id).map(|frame| frame.current_page).unwrap_or(0),
+        page: timer
+            .vc
+            .frame(id)
+            .map(|frame| frame.current_page)
+            .unwrap_or(0),
     }
 }
 
 fn engine_state(timer: &MasterTimer) -> Event {
     Event::EngineState {
+        mode: engine_mode(timer),
         blackout: timer.blackout,
         grandmaster: timer.doc.universes()[0].grandmaster().value,
         global_transition_ms: timer.doc.global_transition_time(),
@@ -274,7 +459,9 @@ mod tests {
             "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine><InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>{FIXTURE}{functions}</Engine><VirtualConsole>{vc}</VirtualConsole></Workspace>"
         );
         let workspace = Workspace::load(&xml).unwrap();
-        MasterTimer::new(&workspace, &defs, &ScriptCache::default())
+        let mut timer = MasterTimer::new(&workspace, &defs, &ScriptCache::default());
+        timer.set_mode(openlights_engine::mastertimer::Mode::Operate);
+        timer
     }
 
     fn toggle_scene_timer() -> MasterTimer {
@@ -349,6 +536,7 @@ mod tests {
         let mut timer = toggle_scene_timer();
         let events = apply_command(&Command::GrandmasterSet { value: 128 }, &mut timer, 0);
         assert!(events.contains(&Event::EngineState {
+            mode: EngineMode::Operate,
             blackout: false,
             grandmaster: 128,
             global_transition_ms: 0
@@ -356,6 +544,7 @@ mod tests {
 
         let events = apply_command(&Command::EngineBlackout { on: true }, &mut timer, 0);
         assert!(events.contains(&Event::EngineState {
+            mode: EngineMode::Operate,
             blackout: true,
             grandmaster: 128,
             global_transition_ms: 0
@@ -370,6 +559,183 @@ mod tests {
         }));
         timer.tick(20);
         assert_eq!(timer.output_for(0)[5], 0);
+    }
+
+    #[test]
+    fn mode_design_gates_widgets_and_operate_releases() {
+        let mut timer = toggle_scene_timer();
+        apply_command(
+            &Command::EngineSet {
+                mode: EngineMode::Design,
+            },
+            &mut timer,
+            0,
+        );
+        apply_command(&Command::WidgetPress { id: 20 }, &mut timer, 0);
+        assert!(!timer.is_running(0)); // Design: ignorado
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[5], 0);
+
+        let events = apply_command(
+            &Command::EngineSet {
+                mode: EngineMode::Operate,
+            },
+            &mut timer,
+            1,
+        );
+        assert!(events.iter().any(|event| matches!(
+            event,
+            Event::EngineState {
+                mode: EngineMode::Operate,
+                ..
+            }
+        )));
+        apply_command(&Command::WidgetPress { id: 20 }, &mut timer, 1);
+        assert!(timer.is_running(0));
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[5], 200);
+    }
+
+    #[test]
+    fn queries_return_state_widgets_functions_and_channels() {
+        let mut timer = toggle_scene_timer();
+        let mut context = DispatchContext {
+            virtual_console: None,
+            ..Default::default()
+        };
+        apply_command(&Command::WidgetPress { id: 20 }, &mut timer, 0);
+        timer.tick(20);
+
+        let events = apply_command_ctx(&Command::QueryState, &mut timer, &mut context, 1);
+        let state = events
+            .iter()
+            .find_map(|event| match event {
+                Event::State {
+                    mode,
+                    running,
+                    buttons,
+                    project,
+                    ..
+                } => Some((*mode, running.clone(), buttons.clone(), project.clone())),
+                _ => None,
+            })
+            .expect("state");
+        assert_eq!(state.0, EngineMode::Operate);
+        assert_eq!(state.1, vec![0]);
+        assert_eq!(state.2, vec![WidgetValue { id: 20, value: 255 }]);
+        assert_eq!(state.3.path, "");
+
+        // Layout: a VC de teste (um botão) vira widgets.list.
+        let vc = "<VirtualConsole><Frame><Button Caption=\"B\" ID=\"20\"><WindowState X=\"8\" Y=\"16\" Width=\"80\" Height=\"40\"/><Function ID=\"0\"/><Action>Toggle</Action></Button></Frame></VirtualConsole>";
+        context.virtual_console = Some(openlights_engine::xml::parse(vc).unwrap().root);
+        let events = apply_command_ctx(&Command::QueryWidgets, &mut timer, &mut context, 2);
+        let widgets = events
+            .iter()
+            .find_map(|event| match event {
+                Event::WidgetsList { widgets, .. } => Some(widgets.clone()),
+                _ => None,
+            })
+            .expect("widgets");
+        assert_eq!(widgets.len(), 1);
+        assert_eq!((widgets[0].id, widgets[0].x, widgets[0].y), (20, 8, 16));
+        assert_eq!(widgets[0].function, Some(0));
+
+        let events = apply_command_ctx(&Command::QueryFunctions, &mut timer, &mut context, 3);
+        let functions = events
+            .iter()
+            .find_map(|event| match event {
+                Event::FunctionsList { functions } => Some(functions.clone()),
+                _ => None,
+            })
+            .expect("functions");
+        assert_eq!(functions.len(), 1);
+        assert_eq!(functions[0].id, 0);
+        assert_eq!(functions[0].kind, "Scene");
+        assert!(functions[0].running);
+
+        let events = apply_command_ctx(
+            &Command::QueryChannels {
+                universe: 0,
+                from: 5,
+                count: 2,
+            },
+            &mut timer,
+            &mut context,
+            4,
+        );
+        // A saída termina no último canal usado (6 canais da fixture): o pedido
+        // é clampado pela saída.
+        assert!(events.contains(&Event::ChannelsValues {
+            universe: 0,
+            from: 5,
+            values: vec![200]
+        }));
+
+        // Simple Desk via protocol (o DMX aparece no tick seguinte).
+        apply_command_ctx(
+            &Command::SimpleDeskSetChannel {
+                universe: 0,
+                channel: 5,
+                value: 77,
+            },
+            &mut timer,
+            &mut context,
+            5,
+        );
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[5], 77);
+        let events = apply_command_ctx(
+            &Command::QueryChannels {
+                universe: 0,
+                from: 5,
+                count: 1,
+            },
+            &mut timer,
+            &mut context,
+            6,
+        );
+        assert!(events.contains(&Event::ChannelsValues {
+            universe: 0,
+            from: 5,
+            values: vec![77]
+        }));
+        apply_command_ctx(
+            &Command::SimpleDeskReset {
+                universe: 0,
+                channel: Some(5),
+            },
+            &mut timer,
+            &mut context,
+            7,
+        );
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[5], 200);
+    }
+
+    #[test]
+    fn load_and_save_are_requests_to_the_caller() {
+        let mut timer = toggle_scene_timer();
+        let mut context = DispatchContext::default();
+        let events = apply_command_ctx(
+            &Command::EngineLoadProject {
+                path: "/tmp/show.qxw".into(),
+            },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Load("/tmp/show.qxw".into()))
+        );
+        assert!(events.contains(&Event::ProjectState {
+            path: "/tmp/show.qxw".into(),
+            dirty: false
+        }));
+
+        context.request = None;
+        apply_command_ctx(&Command::EngineSaveProject, &mut timer, &mut context, 1);
+        assert_eq!(context.request, Some(ProjectRequest::Save));
     }
 
     #[test]

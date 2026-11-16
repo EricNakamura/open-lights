@@ -70,7 +70,10 @@ impl Element {
             out.push_str(&quick_xml::escape::escape(value));
             out.push('"');
         }
-        let has_element_children = self.children.iter().any(|node| matches!(node, Node::Element(_)));
+        let has_element_children = self
+            .children
+            .iter()
+            .any(|node| matches!(node, Node::Element(_)));
         let text = self.text();
         if !has_element_children && text.is_empty() {
             out.push_str("/>\n");
@@ -166,9 +169,9 @@ pub fn parse(input: &str) -> Result<Document, XmlError> {
             }
             Event::CData(cdata) => {
                 if let Some(parent) = stack.last_mut() {
-                    parent
-                        .children
-                        .push(Node::Text(String::from_utf8_lossy(&cdata.into_inner()).into_owned()));
+                    parent.children.push(Node::Text(
+                        String::from_utf8_lossy(&cdata.into_inner()).into_owned(),
+                    ));
                 }
             }
             Event::DocType(doc_type) => {

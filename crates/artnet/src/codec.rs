@@ -94,8 +94,7 @@ pub fn parse_artpollreply(data: &[u8]) -> Option<PollReply> {
         .collect::<String>()
         .trim_end()
         .to_string();
-    let port_address =
-        ((net_switch as u16) << 8) | ((sub_switch as u16) << 4) | (data[190] as u16);
+    let port_address = ((net_switch as u16) << 8) | ((sub_switch as u16) << 4) | (data[190] as u16);
     Some(PollReply {
         ip,
         oem,

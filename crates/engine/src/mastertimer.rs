@@ -11,10 +11,20 @@ use std::collections::HashMap;
 
 use crate::collection::Collection;
 use crate::doc::{Doc, FixtureDefCache};
+use crate::fadechannel::{self, INVALID};
+use crate::genericfader::FaderPriority;
 use crate::rgbmatrix::{RgbMatrix, ScriptCache, TICK_MS};
 use crate::scene::Scene;
 use crate::vc::{ButtonAction, ButtonState, SliderMode, VirtualConsole, write_level};
 use crate::workspace::{FunctionKind, Workspace};
+
+/// Modos do Doc (`doc.h:70`): Design não deixa os widgets da VC escreverem DMX;
+/// `setMode(Operate)` roda a função de autostart (`doc.cpp:345-375`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Design,
+    Operate,
+}
 
 /// Um dos três tipos rodáveis do v1 (a entrada da lista de funções).
 enum RunningFunction {
@@ -41,6 +51,11 @@ struct Running {
 pub struct MasterTimer {
     pub doc: Doc,
     pub vc: VirtualConsole,
+    /// `(id, nome, tipo)` de todas as funções do projeto (UI/harness).
+    function_info: Vec<(u32, String, String)>,
+    /// `Doc::fileName()`/`Doc::modified()` do fork (v1: só o caminho).
+    project_path: String,
+    project_dirty: bool,
     /// Templates por id de função (o `Doc` do fork persiste os objetos; nós
     /// clonamos por run e mantemos a intensidade ajustada no template).
     scene_defs: HashMap<u32, Scene>,
@@ -54,6 +69,16 @@ pub struct MasterTimer {
     flashing: Vec<(u32, Scene)>,
     /// `setBlackout`: flag do patch — troca o buffer enviado (spec f11 §6).
     pub blackout: bool,
+    /// `Doc::mode()` (Design default; autostart ao virar Operate).
+    mode: Mode,
+    /// `<Engine Autostart>` do `.qxw`.
+    autostart: Option<u32>,
+    /// Simple Desk (v1): override por canal absoluto (`valor`), fader próprio por
+    /// universo na prioridade `SimpleDesk` com o flag `Override` (fork:
+    /// `ui/src/simpledeskengine.cpp:286,378-388`).
+    simple_desk: HashMap<u32, u8>,
+    simple_desk_changed: bool,
+    simple_desk_faders: Vec<(usize, u64)>,
 }
 
 impl MasterTimer {
@@ -87,9 +112,32 @@ impl MasterTimer {
             .as_ref()
             .map(VirtualConsole::from_element)
             .unwrap_or_default();
+        let function_info = workspace
+            .engine
+            .functions
+            .iter()
+            .map(|function| {
+                (
+                    function.id(),
+                    function
+                        .element
+                        .attr("Name")
+                        .unwrap_or_default()
+                        .to_string(),
+                    function
+                        .element
+                        .attr("Type")
+                        .unwrap_or_default()
+                        .to_string(),
+                )
+            })
+            .collect();
         Self {
             doc,
             vc,
+            function_info,
+            project_path: String::new(),
+            project_dirty: false,
             scene_defs,
             matrix_defs,
             collection_defs,
@@ -97,7 +145,157 @@ impl MasterTimer {
             start_queue: Vec::new(),
             flashing: Vec::new(),
             blackout: false,
+            mode: Mode::Design,
+            autostart: workspace.engine.autostart,
+            simple_desk: HashMap::new(),
+            simple_desk_changed: false,
+            simple_desk_faders: Vec::new(),
         }
+    }
+
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    /// `(id, nome, tipo)` de todas as funções do projeto (UI/harness).
+    pub fn function_info(&self) -> &[(u32, String, String)] {
+        &self.function_info
+    }
+
+    pub fn project_path(&self) -> &str {
+        &self.project_path
+    }
+
+    pub fn project_dirty(&self) -> bool {
+        self.project_dirty
+    }
+
+    pub fn set_project_path(&mut self, path: &str) {
+        self.project_path = path.to_string();
+    }
+
+    pub fn set_project_dirty(&mut self, dirty: bool) {
+        self.project_dirty = dirty;
+    }
+
+    /// `Doc::setMode` (`doc.cpp:345-375`): a troca roda o autostart uma única vez
+    /// (modo igual não faz nada); Design **não** para funções que já rodam.
+    pub fn set_mode(&mut self, mode: Mode) {
+        if self.mode == mode {
+            return;
+        }
+        self.mode = mode;
+        if mode == Mode::Operate {
+            if let Some(id) = self.autostart {
+                self.start_function(id);
+            }
+        }
+    }
+
+    // ── Simple Desk (v1: override por canal) ─────────────────────────────────
+
+    /// `simpledesk.set_channel`: valor cru 0–255 no canal absoluto do universo.
+    pub fn simple_desk_set_channel(&mut self, universe: u32, channel: u32, value: u8) {
+        if channel >= 512 {
+            return;
+        }
+        self.simple_desk.insert(universe * 512 + channel, value);
+        self.simple_desk_changed = true;
+    }
+
+    /// `simpledesk.reset`: solta um canal (volta ao que os outros escrevem) ou o
+    /// universo inteiro (restaura os defaults; fork `simpledeskengine.cpp:300-375`).
+    pub fn simple_desk_reset(&mut self, universe: u32, channel: Option<u32>) {
+        match channel {
+            Some(channel) => {
+                self.simple_desk.remove(&(universe * 512 + channel));
+                let universe_index = universe as usize;
+                if let Some((_, fader_id)) = self
+                    .simple_desk_faders
+                    .iter()
+                    .find(|(index, _)| *index == universe_index)
+                {
+                    let fader_id = *fader_id;
+                    if let Some(fader) =
+                        self.doc.universes_mut()[universe_index].fader_mut(fader_id)
+                    {
+                        fader.remove(INVALID, universe * 512 + channel);
+                    }
+                }
+            }
+            None => {
+                self.simple_desk
+                    .retain(|address, _| address / 512 != universe);
+                let universe_index = universe as usize;
+                if universe_index >= self.doc.universes().len() {
+                    return;
+                }
+                if let Some(position) = self
+                    .simple_desk_faders
+                    .iter()
+                    .position(|(index, _)| *index == universe_index)
+                {
+                    let (_, fader_id) = self.simple_desk_faders.remove(position);
+                    self.doc.universes_mut()[universe_index].dismiss_fader(fader_id);
+                }
+                self.doc.universes_mut()[universe_index].reset_all();
+            }
+        }
+        self.simple_desk_changed = true;
+    }
+
+    /// A fase de sources do tick aplica os valores do Simple Desk (o fork é um
+    /// DMXSource: `writeDMX` com `Override` e prioridade `SimpleDesk`).
+    fn simple_desk_tick(&mut self) {
+        if !self.simple_desk_changed {
+            return;
+        }
+        self.simple_desk_changed = false;
+        let values: Vec<(u32, u8)> = self.simple_desk.iter().map(|(a, v)| (*a, *v)).collect();
+        for (address, value) in values {
+            let universe_index = address as usize / 512;
+            if universe_index >= self.doc.universes().len() {
+                continue;
+            }
+            let fader_id = match self
+                .simple_desk_faders
+                .iter()
+                .find(|(index, _)| *index == universe_index)
+            {
+                Some((_, id)) => *id,
+                None => {
+                    let id = self.doc.universes_mut()[universe_index]
+                        .request_fader(FaderPriority::SimpleDesk);
+                    self.simple_desk_faders.push((universe_index, id));
+                    id
+                }
+            };
+            let pre_gm = self.doc.universes_mut()[universe_index].pre_gm_value(address as usize);
+            let Some(fader) = self.doc.universes_mut()[universe_index].fader_mut(fader_id) else {
+                continue;
+            };
+            let fade =
+                fader.channel_or_create(INVALID, address, INVALID, address / 512, 0, pre_gm as u32);
+            fade.set_current(value as u32, 0);
+            fade.set_target(value as u32, 0);
+            fade.add_flag(fadechannel::OVERRIDE);
+        }
+    }
+
+    /// Valores para o Monitor (`query.channels`/stream): a saída pós-GM.
+    pub fn output_values(&self, universe: usize, from: usize, count: usize) -> Vec<u8> {
+        if universe >= self.doc.universes().len() {
+            return Vec::new();
+        }
+        let output = self.output_for(universe);
+        let from = from.min(output.len());
+        let end = (from + count).min(output.len());
+        output[from..end].to_vec()
+    }
+
+    /// Universos que o Monitor pode ler (todos os do doc).
+    pub fn universe_count(&self) -> usize {
+        self.doc.universes().len()
     }
 
     /// Na lista **sem stop pedido** (`stopped()`) ou na fila de start (a janela
@@ -122,7 +320,11 @@ impl MasterTimer {
     }
 
     pub fn is_flashing(&self, id: u32) -> bool {
-        if self.flashing.iter().any(|(flashing_id, _)| *flashing_id == id) {
+        if self
+            .flashing
+            .iter()
+            .any(|(flashing_id, _)| *flashing_id == id)
+        {
             return true;
         }
         self.running.iter().any(|running| {
@@ -175,10 +377,9 @@ impl MasterTimer {
         }
         // Matriz: `flash` liga a flag e `start(master)` põe na lista — o write do
         // tick marca os canais com `Flashing`/`ForceLTP`/`Override` (f13b §6.3).
-        let is_matrix = self
-            .running
-            .iter()
-            .any(|running| running.id == id && matches!(running.function, RunningFunction::RgbMatrix(_)));
+        let is_matrix = self.running.iter().any(|running| {
+            running.id == id && matches!(running.function, RunningFunction::RgbMatrix(_))
+        });
         if is_matrix {
             if let Some(running) = self.running.iter_mut().find(|running| running.id == id) {
                 if let RunningFunction::RgbMatrix(matrix) = &mut running.function {
@@ -209,10 +410,9 @@ impl MasterTimer {
 
     fn stop_flash(&mut self, id: u32) {
         // Matriz: `unFlash` desliga a flag e para (postRun/fade-out no próximo tick).
-        let is_matrix = self
-            .running
-            .iter()
-            .any(|running| running.id == id && matches!(running.function, RunningFunction::RgbMatrix(_)));
+        let is_matrix = self.running.iter().any(|running| {
+            running.id == id && matches!(running.function, RunningFunction::RgbMatrix(_))
+        });
         if is_matrix {
             if let Some(running) = self.running.iter_mut().find(|running| running.id == id) {
                 if let RunningFunction::RgbMatrix(matrix) = &mut running.function {
@@ -385,6 +585,8 @@ impl MasterTimer {
         for index in 0..self.vc.sliders.len() {
             write_level(&mut self.vc.sliders[index], &mut self.doc);
         }
+        // Simple Desk: override por canal (DMXSource do fork, prioridade máxima).
+        self.simple_desk_tick();
     }
 
     fn set_function_intensity(&mut self, id: u32, intensity: f64) {
@@ -438,7 +640,11 @@ impl MasterTimer {
 
     /// `widget.set_value` (0–255 cru): Level faz clamp em Low/High; Playback
     /// arma o contador de 5; GlobalTransition alimenta o `Doc` (spec §2/V7).
+    /// Em Design os widgets da VC não escrevem (fork: `vcbutton.cpp:717`, etc.).
     pub fn vc_set_slider_value(&mut self, id: u32, value: u8) {
+        if self.mode == Mode::Design {
+            return;
+        }
         let Some(slider) = self.vc.slider(id) else {
             return;
         };
@@ -452,6 +658,9 @@ impl MasterTimer {
 
     /// `widget.press` — Toggle e Flash já; Blackout/StopAll na fatia 2b.
     pub fn vc_press(&mut self, id: u32) {
+        if self.mode == Mode::Design {
+            return;
+        }
         let Some((action, function, flash_overrides, flash_force_ltp)) =
             self.vc.button(id).map(|button| {
                 (
@@ -496,6 +705,9 @@ impl MasterTimer {
 
     /// `widget.release` — desliga o Flash (`unFlash`).
     pub fn vc_release(&mut self, id: u32) {
+        if self.mode == Mode::Design {
+            return;
+        }
         let Some((action, function)) = self
             .vc
             .button(id)
@@ -518,6 +730,9 @@ impl MasterTimer {
 
     /// `widget.set_value {ms}`: gira o dial aplicando o `Factor` corrente.
     pub fn vc_speeddial_set_value(&mut self, id: u32, ms: u32) {
+        if self.mode == Mode::Design {
+            return;
+        }
         if let Some(dial) = self.vc.speed_dial_mut(id) {
             dial.value = ms;
         }
@@ -527,10 +742,15 @@ impl MasterTimer {
     /// `widget.preset {preset_id}`: preset relativo muda o `Factor`; preset
     /// fixo seta o valor absoluto do dial.
     pub fn vc_speeddial_preset(&mut self, id: u32, preset_id: u32) {
-        let preset = self
-            .vc
-            .speed_dial(id)
-            .and_then(|dial| dial.presets.iter().find(|preset| preset.id == preset_id).copied());
+        if self.mode == Mode::Design {
+            return;
+        }
+        let preset = self.vc.speed_dial(id).and_then(|dial| {
+            dial.presets
+                .iter()
+                .find(|preset| preset.id == preset_id)
+                .copied()
+        });
         let Some(preset) = preset else {
             return;
         };
@@ -737,12 +957,16 @@ mod tests {
             "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine><InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>{FIXTURE}{functions}</Engine><VirtualConsole>{vc}</VirtualConsole></Workspace>"
         );
         let workspace = Workspace::load(&xml).unwrap();
-        MasterTimer::new(&workspace, &defs(), &scripts())
+        let mut timer = MasterTimer::new(&workspace, &defs(), &scripts());
+        timer.set_mode(Mode::Operate); // operação (Design gateia os widgets)
+        timer
     }
 
     fn corpus_timer() -> MasterTimer {
         let workspace = Workspace::load(LEGACY).unwrap();
-        MasterTimer::new(&workspace, &defs(), &scripts())
+        let mut timer = MasterTimer::new(&workspace, &defs(), &scripts());
+        timer.set_mode(Mode::Operate);
+        timer
     }
 
     fn channel(timer: &MasterTimer, address: usize) -> u8 {
@@ -1021,6 +1245,56 @@ mod tests {
         assert!(!timer.is_running(0));
     }
 
+    /// Design gateia os widgets da VC; Operate roda o autostart (`doc.cpp:358-372`).
+    #[test]
+    fn design_gates_widgets_and_operate_runs_autostart() {
+        let xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine Autostart=\"0\"><InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap><Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>0</ID><Name>F</Name><Universe>0</Universe><Address>0</Address><Channels>6</Channels></Fixture><Function ID=\"0\" Type=\"Scene\" Name=\"S\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">5,200</FixtureVal></Function></Engine><VirtualConsole><Frame><Button ID=\"20\"><Function ID=\"0\"/><Action>Toggle</Action></Button></Frame></VirtualConsole></Workspace>";
+        let workspace = Workspace::load(xml).unwrap();
+        let mut timer = MasterTimer::new(&workspace, &defs(), &scripts());
+        assert_eq!(timer.mode(), Mode::Design);
+        timer.vc_press(20); // Design: ignorado (fork: vcbutton.cpp:717)
+        assert!(!timer.is_running(0));
+        timer.tick(20);
+        assert_eq!(channel(&timer, 5), 0);
+
+        timer.set_mode(Mode::Operate); // o autostart dispara na virada
+        assert!(timer.is_running(0));
+        timer.tick(20);
+        assert_eq!(channel(&timer, 5), 200);
+        timer.set_mode(Mode::Operate); // troca repetida não re-inicia
+        timer.set_mode(Mode::Design); // e Design não para funções
+        assert!(timer.is_running(0));
+    }
+
+    /// Simple Desk: override por canal (prioridade máxima) e reset devolvendo o canal.
+    #[test]
+    fn simple_desk_overrides_and_resets() {
+        let mut timer = make_timer(
+            "<Function ID=\"0\" Type=\"Scene\" Name=\"S\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">5,200,2,64</FixtureVal></Function>",
+            "",
+        );
+        timer.start_function(0);
+        timer.tick(20);
+        assert_eq!(channel(&timer, 5), 200); // cena (HTP)
+
+        timer.simple_desk_set_channel(0, 5, 128);
+        timer.tick(20);
+        assert_eq!(channel(&timer, 5), 128); // o override vence a cena
+
+        timer.simple_desk_reset(0, Some(5));
+        timer.tick(20);
+        assert_eq!(channel(&timer, 5), 200); // a cena volta a mandar
+
+        // Valor 0 é um override legítimo (não é "reset").
+        timer.simple_desk_set_channel(0, 5, 0);
+        timer.tick(20);
+        assert_eq!(channel(&timer, 5), 0);
+
+        timer.simple_desk_reset(0, None);
+        timer.tick(20);
+        assert_eq!(channel(&timer, 5), 200);
+    }
+
     /// V1/V2 (f13b §8): fase por tick e avanço do `stepIndex` com o corpus real.
     #[test]
     fn matrix_phase_and_step_advance_follow_the_vectors() {
@@ -1032,7 +1306,10 @@ mod tests {
         assert_eq!(matrix.step_index(), 0);
 
         timer.tick(20);
-        assert_eq!(timer.running_matrix(4).unwrap().phase(), 0.044009779951100246);
+        assert_eq!(
+            timer.running_matrix(4).unwrap().phase(),
+            0.044009779951100246
+        );
 
         for _ in 2..40 {
             timer.tick(20);
@@ -1044,7 +1321,10 @@ mod tests {
         for _ in 41..46 {
             timer.tick(20);
         }
-        assert_eq!(timer.running_matrix(4).unwrap().phase(), 0.012224938875306401); // wrap
+        assert_eq!(
+            timer.running_matrix(4).unwrap().phase(),
+            0.012224938875306401
+        ); // wrap
 
         for _ in 46..408 {
             timer.tick(20);

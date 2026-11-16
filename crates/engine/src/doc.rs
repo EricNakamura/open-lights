@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use crate::channel_preset::{self, Colour, Group};
 use crate::fadechannel::{CAN_FADE, HTP, INTENSITY, LTP};
 use crate::fixture_def::{Channel as DefChannel, FixtureDef};
-use crate::universe::{Forced, Universe, UNIVERSE_SIZE};
+use crate::universe::{Forced, UNIVERSE_SIZE, Universe};
 use crate::workspace::Workspace;
 use crate::xml::{Element, Node};
 
@@ -439,7 +439,10 @@ fn channels_group_from_element(element: &Element) -> ChannelsGroup {
         .map(|pair| (pair[0], pair[1]))
         .collect();
     ChannelsGroup {
-        id: element.attr("ID").and_then(|value| value.parse().ok()).unwrap_or(0),
+        id: element
+            .attr("ID")
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0),
         name: element.attr("Name").unwrap_or_default().to_string(),
         channels,
     }
@@ -460,7 +463,10 @@ fn fixture_group_from_element(element: &Element) -> FixtureGroup {
         .collect();
     heads.sort_by_key(|head| (head.y, head.x)); // ordem do QMap<QLCPoint>
     FixtureGroup {
-        id: element.attr("ID").and_then(|value| value.parse().ok()).unwrap_or(0),
+        id: element
+            .attr("ID")
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0),
         name: element
             .child("Name")
             .map(|name| name.text().trim().to_string())
@@ -531,8 +537,8 @@ mod tests {
         let mut doc = Doc::new(1);
         doc.add_fixture(miniled_spec(0, 0, &def)); // cobre 0..6
         doc.add_fixture(FixtureSpec {
-            forced_ltp: vec![0], // se a B ganhasse o endereço 2, a máscara viraria LTP
-            ..miniled_spec(1, 2, &def) // cobre 2..8
+            forced_ltp: vec![0],        // se a B ganhasse o endereço 2, a máscara viraria LTP
+            ..miniled_spec(1, 2, &def)  // cobre 2..8
         });
 
         let universe = &doc.universes()[0];
@@ -555,11 +561,16 @@ mod tests {
             forced_htp: vec![],
             forced_ltp: vec![],
         });
-        assert!(doc.fixtures()[0]
-            .channel_info
-            .iter()
-            .all(|info| info.group == Group::Intensity));
-        assert_eq!(doc.universes()[0].channel_mask(0), MASK_HTP | MASK_INTENSITY);
+        assert!(
+            doc.fixtures()[0]
+                .channel_info
+                .iter()
+                .all(|info| info.group == Group::Intensity)
+        );
+        assert_eq!(
+            doc.universes()[0].channel_mask(0),
+            MASK_HTP | MASK_INTENSITY
+        );
     }
 
     #[test]
