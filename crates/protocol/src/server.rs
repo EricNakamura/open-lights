@@ -185,7 +185,7 @@ mod tests {
 
     fn client(port: u16) -> Client {
         let (ws, _) = connect(format!("ws://127.0.0.1:{port}")).unwrap();
-        if let MaybeTlsStream::Plain(stream) = ws.get_ref() {
+        if let tungstenite::stream::MaybeTlsStream::Plain(stream) = ws.get_ref() {
             let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
         }
         ws
