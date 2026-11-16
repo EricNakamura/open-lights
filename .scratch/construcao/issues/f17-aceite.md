@@ -6,7 +6,7 @@ Blocked by: F1.1..F1.6
 
 ## Escopo
 
-Culto real com o fork de banco; registro do resultado. Ref.: inventário 04.
+Rodar **um culto real** com o `Legacy.qxw` no Open Lights, DMX idêntico ao fork no harness, com o fork de banco como fallback; registrar o resultado. Ref.: ticket 04 (aceite da v1).
 
 ## Notes
 
