@@ -16,6 +16,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "openlights-conformance"
+version = "0.1.0"
+
+[[package]]
 name = "openlights-engine"
 version = "0.1.0"
 dependencies = [
