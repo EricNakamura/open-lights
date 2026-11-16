@@ -80,6 +80,15 @@ pub enum Command {
 }
 
 impl Command {
+    /// Consultas (e só elas) valem para observadores: a spec 06 §6 reserva as
+    /// conexões extras para conferência — ler sim, operar não.
+    pub fn is_read_only(&self) -> bool {
+        matches!(
+            self,
+            Command::QueryState | Command::QueryWidgets | Command::QueryFunctions | Command::QueryChannels { .. }
+        )
+    }
+
     pub fn name(&self) -> &'static str {
         match self {
             Command::FunctionSetStatus { .. } => "function.set_status",

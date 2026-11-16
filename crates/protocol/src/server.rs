@@ -243,7 +243,7 @@ fn handle_connection(
                             continue;
                         }
                     };
-                    if is_control {
+                    if is_control || command.is_read_only() {
                         let _ = command_tx.send(command);
                     } else {
                         send_error(&mut ws, "observer_read_only");
@@ -343,7 +343,7 @@ mod tests {
             Some(Command::WidgetPress { id: 20 })
         );
 
-        // Observadora não controla: erro e nada no canal.
+        // Observadora não opera: erro e nada no canal.
         observer
             .send(Message::Text(
                 "{\"cmd\":\"grandmaster.set\",\"value\":10}".into(),
@@ -353,6 +353,15 @@ mod tests {
         assert_eq!(
             server.next_command_timeout(Duration::from_millis(100)),
             None
+        );
+
+        // Mas consultas (leitura) passam — é o caso do Monitor numa segunda tela.
+        observer
+            .send(Message::Text("{\"cmd\":\"query.state\"}".into()))
+            .unwrap();
+        assert_eq!(
+            server.next_command_timeout(Duration::from_secs(2)),
+            Some(Command::QueryState)
         );
 
         // Broadcast chega nas duas conexões.
