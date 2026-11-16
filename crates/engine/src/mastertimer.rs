@@ -1,15 +1,42 @@
-//! Orquestração do tick (v1): as funções (cenas) rodando pelos caminhos do
-//! `MasterTimer` do fork — a fila de start é drenada no mesmo tick (`write`
-//! imediato) e o stop cai no `postRun`/fade-out antes do tick de universo
-//! seguinte — mais as DMXSources (sliders Level/Playback), as cenas em flash e
-//! os universos. Spec: `notes/f11-semantica-vc.md` §2–§4; ordem: f04 §6.
+//! Orquestração do tick (v1): a "lista de funções" do `MasterTimer` do fork —
+//! cenas, matrizes e coleções — mais as DMXSources (sliders Level/Playback) e os
+//! universos. Ordem do tick: funções → sources → universos (f04 §6.1); a fila de
+//! start drena no **fim** da fase de funções (`preRun` + `write` imediatos — é o
+//! que dá o primeiro passo da matriz); o stop marca `stopped` e o `postRun`
+//! (fade-out) roda na fase de funções do tick seguinte, como o laço do
+//! `timerTickFunctions` (`mastertimer.cpp:227-316`). Spec: `f11-semantica-vc.md`
+//! §2–§4; matriz: `f13b-semantica-rgbmatrix.md` §6.
 
 use std::collections::HashMap;
 
+use crate::collection::Collection;
 use crate::doc::{Doc, FixtureDefCache};
+use crate::rgbmatrix::{RgbMatrix, ScriptCache, TICK_MS};
 use crate::scene::Scene;
 use crate::vc::{ButtonAction, ButtonState, SliderMode, VirtualConsole, write_level};
 use crate::workspace::{FunctionKind, Workspace};
+
+/// Um dos três tipos rodáveis do v1 (a entrada da lista de funções).
+enum RunningFunction {
+    Scene(Scene),
+    RgbMatrix(RgbMatrix),
+    Collection(CollectionRun),
+}
+
+/// Estado de runtime da coleção: filhos na ordem do `<Step>` e os que ainda
+/// rodam (os `m_runningChildren` do fork; a coleção para quando zera).
+struct CollectionRun {
+    /// Filhos que ainda rodam (os `m_runningChildren` do fork; a coleção para
+    /// quando zera).
+    running_children: Vec<u32>,
+}
+
+struct Running {
+    id: u32,
+    function: RunningFunction,
+    /// `Function::stopped()`: o `postRun` roda na próxima fase de funções.
+    stopped: bool,
+}
 
 pub struct MasterTimer {
     pub doc: Doc,
@@ -17,8 +44,12 @@ pub struct MasterTimer {
     /// Templates por id de função (o `Doc` do fork persiste os objetos; nós
     /// clonamos por run e mantemos a intensidade ajustada no template).
     scene_defs: HashMap<u32, Scene>,
-    /// Cenas rodando, na ordem de entrada (a "lista de funções" do MasterTimer).
-    running: Vec<(u32, Scene)>,
+    matrix_defs: HashMap<u32, RgbMatrix>,
+    collection_defs: HashMap<u32, Collection>,
+    /// A lista de funções rodando, na ordem de entrada.
+    running: Vec<Running>,
+    /// `m_startQueue`: drenada no fim da fase de funções (`preRun` + `write`).
+    start_queue: Vec<u32>,
     /// Cenas em flash (DMXSource próprio, fora da lista de funções).
     flashing: Vec<(u32, Scene)>,
     /// `setBlackout`: flag do patch — troca o buffer enviado (spec f11 §6).
@@ -26,14 +57,29 @@ pub struct MasterTimer {
 }
 
 impl MasterTimer {
-    pub fn new(workspace: &Workspace, defs: &FixtureDefCache) -> Self {
+    pub fn new(workspace: &Workspace, defs: &FixtureDefCache, scripts: &ScriptCache) -> Self {
         let doc = Doc::from_workspace(workspace, defs);
         let mut scene_defs = HashMap::new();
+        let mut matrix_defs = HashMap::new();
+        let mut collection_defs = HashMap::new();
         for function in &workspace.engine.functions {
-            if function.kind == FunctionKind::Scene {
-                if let Some(scene) = Scene::from_element(&function.element) {
-                    scene_defs.insert(scene.id, scene);
+            match function.kind {
+                FunctionKind::Scene => {
+                    if let Some(scene) = Scene::from_element(&function.element) {
+                        scene_defs.insert(scene.id, scene);
+                    }
                 }
+                FunctionKind::RgbMatrix => {
+                    if let Some(matrix) = RgbMatrix::from_element(&function.element, scripts) {
+                        matrix_defs.insert(matrix.id, matrix);
+                    }
+                }
+                FunctionKind::Collection => {
+                    if let Some(collection) = Collection::from_element(&function.element) {
+                        collection_defs.insert(collection.id, collection);
+                    }
+                }
+                _ => {}
             }
         }
         let vc = workspace
@@ -45,61 +91,112 @@ impl MasterTimer {
             doc,
             vc,
             scene_defs,
+            matrix_defs,
+            collection_defs,
             running: Vec::new(),
+            start_queue: Vec::new(),
             flashing: Vec::new(),
             blackout: false,
         }
     }
 
+    /// Na lista **sem stop pedido** (`stopped()`) ou na fila de start (a janela
+    /// sub-tick da fila conta como rodando — o fork só responde `isRunning()`
+    /// depois do dreno).
     pub fn is_running(&self, id: u32) -> bool {
-        self.running.iter().any(|(running_id, _)| *running_id == id)
+        self.start_queue.contains(&id)
+            || self
+                .running
+                .iter()
+                .any(|running| running.id == id && !running.stopped)
     }
 
     pub fn running_ids(&self) -> Vec<u32> {
-        self.running.iter().map(|(running_id, _)| *running_id).collect()
+        let mut ids = self.start_queue.clone();
+        for running in &self.running {
+            if !ids.contains(&running.id) {
+                ids.push(running.id);
+            }
+        }
+        ids
     }
 
     pub fn is_flashing(&self, id: u32) -> bool {
-        self.flashing.iter().any(|(flashing_id, _)| *flashing_id == id)
+        if self.flashing.iter().any(|(flashing_id, _)| *flashing_id == id) {
+            return true;
+        }
+        self.running.iter().any(|running| {
+            running.id == id
+                && matches!(&running.function, RunningFunction::RgbMatrix(matrix) if matrix.is_flashing())
+        })
     }
 
-    /// `Function::start` (v1: cenas): a fila drena no mesmo tick com um `write`
-    /// imediato (o botão aparece no tick em que foi apertado).
+    /// `Function::start` (master): enfileira; o dreno roda `preRun` + `write` no
+    /// fim da fase de funções do tick (mesmo tick se o comando veio da borda).
     pub fn start_function(&mut self, id: u32) -> bool {
         if self.is_running(id) {
-            return true; // source duplicada: a função continua (fork)
+            return true; // fonte duplicada: a função continua (fork)
         }
-        let Some(template) = self.scene_defs.get(&id) else {
+        let known = self.scene_defs.contains_key(&id)
+            || self.matrix_defs.contains_key(&id)
+            || self.collection_defs.contains_key(&id);
+        if !known {
             return false;
-        };
-        let mut scene = template.clone();
-        scene.write(&mut self.doc);
-        self.running.push((id, scene));
+        }
+        self.start_queue.push(id);
         true
     }
 
-    /// `Function::stop`: remove a source; o `postRun` (handleFadersEnd) roda
-    /// antes do próximo tick de universo — mesmo observável do fork.
+    /// `Function::stop(master)`: tira da fila ou marca o stop — o `postRun`
+    /// (fade-out) roda na fase de funções do próximo tick.
     pub fn stop_function(&mut self, id: u32) {
-        if let Some(index) = self
-            .running
-            .iter()
-            .position(|(running_id, _)| *running_id == id)
-        {
-            let (_, mut scene) = self.running.remove(index);
-            scene.stop(&mut self.doc);
+        if let Some(index) = self.start_queue.iter().position(|queued| *queued == id) {
+            // shortcut: o fork deixa a fila drenar e a função roda um tick antes
+            // de parar; remover direto só difere para start+stop no mesmo lote.
+            self.start_queue.remove(index);
+            return;
+        }
+        if let Some(running) = self.running.iter_mut().find(|running| running.id == id) {
+            running.stopped = true;
         }
     }
 
     /// Panic (`stopAllFunctions`).
     pub fn stop_all(&mut self) {
-        for (_, mut scene) in std::mem::take(&mut self.running) {
-            scene.stop(&mut self.doc);
+        self.start_queue.clear(); // shortcut: o fork drena a fila mesmo no panic
+        for running in &mut self.running {
+            running.stopped = true;
         }
     }
 
     fn start_flash(&mut self, id: u32, overrides: bool, force_ltp: bool) {
         if self.is_flashing(id) {
+            return;
+        }
+        // Matriz: `flash` liga a flag e `start(master)` põe na lista — o write do
+        // tick marca os canais com `Flashing`/`ForceLTP`/`Override` (f13b §6.3).
+        let is_matrix = self
+            .running
+            .iter()
+            .any(|running| running.id == id && matches!(running.function, RunningFunction::RgbMatrix(_)));
+        if is_matrix {
+            if let Some(running) = self.running.iter_mut().find(|running| running.id == id) {
+                if let RunningFunction::RgbMatrix(matrix) = &mut running.function {
+                    matrix.flash(overrides, force_ltp);
+                }
+            }
+            return;
+        }
+        if let Some(template) = self.matrix_defs.get(&id) {
+            let mut matrix = template.clone();
+            matrix.flash(overrides, force_ltp);
+            let ok = matrix.pre_run(&mut self.doc);
+            let wrote = ok && matrix.write(&mut self.doc, TICK_MS);
+            self.running.push(Running {
+                id,
+                function: RunningFunction::RgbMatrix(matrix),
+                stopped: !wrote,
+            });
             return;
         }
         let Some(template) = self.scene_defs.get(&id) else {
@@ -111,6 +208,20 @@ impl MasterTimer {
     }
 
     fn stop_flash(&mut self, id: u32) {
+        // Matriz: `unFlash` desliga a flag e para (postRun/fade-out no próximo tick).
+        let is_matrix = self
+            .running
+            .iter()
+            .any(|running| running.id == id && matches!(running.function, RunningFunction::RgbMatrix(_)));
+        if is_matrix {
+            if let Some(running) = self.running.iter_mut().find(|running| running.id == id) {
+                if let RunningFunction::RgbMatrix(matrix) = &mut running.function {
+                    matrix.unflash();
+                }
+                running.stopped = true;
+            }
+            return;
+        }
         if let Some(index) = self
             .flashing
             .iter()
@@ -121,16 +232,132 @@ impl MasterTimer {
         }
     }
 
-    /// Um frame: fontes (Playback → Level, na ordem dos sliders) → universos.
-    /// Devolve `hasChanged` agregado dos universos.
-    pub fn tick(&mut self, elapsed_ms: u32) -> bool {
+    /// Um frame: funções (`write` + dreno da fila) → sources → universos.
+    /// Devolve o `hasChanged` por universo (o `dataChanged` do patch de saída).
+    pub fn tick(&mut self, elapsed_ms: u32) -> Vec<bool> {
+        self.timer_tick_functions();
         self.run_sources();
-        let mut changed = false;
-        for universe in self.doc.universes_mut() {
-            changed |= universe.process_faders(elapsed_ms);
-        }
+        let changed: Vec<bool> = self
+            .doc
+            .universes_mut()
+            .iter_mut()
+            .map(|universe| universe.process_faders(elapsed_ms))
+            .collect();
         self.sync_button_states();
         changed
+    }
+
+    /// `timerTickFunctions` (`mastertimer.cpp:227-316`): a passada repete enquanto
+    /// alguma função for parada (o postRun de uma coleção pode parar filhos que
+    /// ainda não passaram na lista).
+    fn timer_tick_functions(&mut self) {
+        let mut first_iteration = true;
+        let mut stopped_a_function = true;
+        while stopped_a_function {
+            stopped_a_function = false;
+            let mut remove: Vec<usize> = Vec::new();
+            {
+                let running = &mut self.running;
+                let doc = &mut self.doc;
+                for index in 0..running.len() {
+                    let entry = &mut running[index];
+                    if entry.stopped {
+                        remove.push(index);
+                        stopped_a_function = true;
+                    } else if first_iteration && !write_running(&mut entry.function, doc) {
+                        entry.stopped = true; // `stop(master)` durante o write
+                    }
+                }
+            }
+            if !remove.is_empty() {
+                let mut removed: Vec<Running> = Vec::new();
+                for &index in remove.iter().rev() {
+                    removed.push(self.running.remove(index));
+                }
+                removed.reverse(); // postRun na ordem da lista (fork)
+                for entry in removed {
+                    self.post_run_entry(entry);
+                }
+            }
+            first_iteration = false;
+        }
+        self.drain_start_queue();
+    }
+
+    /// `Collection::postRun` + `Function::postRun`/`Scene::stop` da entrada.
+    fn post_run_entry(&mut self, entry: Running) {
+        let id = entry.id;
+        let mut children: Vec<u32> = Vec::new();
+        match entry.function {
+            RunningFunction::Scene(mut scene) => scene.stop(&mut self.doc),
+            RunningFunction::RgbMatrix(mut matrix) => matrix.post_run(&mut self.doc),
+            RunningFunction::Collection(mut run) => {
+                children = std::mem::take(&mut run.running_children)
+            }
+        }
+        // `slotChildStopped`: nenhuma coleção segura um filho já parado.
+        for running in &mut self.running {
+            if let RunningFunction::Collection(run) = &mut running.function {
+                run.running_children.retain(|&child| child != id);
+            }
+        }
+        // `stop(functionParent())` do `Collection::postRun` (v1: fonte única).
+        for child in children {
+            if let Some(target) = self.running.iter_mut().find(|running| running.id == child) {
+                target.stopped = true;
+            }
+        }
+    }
+
+    /// O dreno da fila (`mastertimer.cpp:286-312`): `preRun` + `write` + append.
+    /// Os filhos de uma coleção entram na fila durante o dreno e caem nele mesmo.
+    fn drain_start_queue(&mut self) {
+        while !self.start_queue.is_empty() {
+            let queue = std::mem::take(&mut self.start_queue);
+            for id in queue {
+                self.prepare_and_push(id);
+            }
+        }
+    }
+
+    fn prepare_and_push(&mut self, id: u32) {
+        if self.running.iter().any(|running| running.id == id) {
+            return; // o `start` já descarta fonte duplicada
+        }
+        if let Some(template) = self.scene_defs.get(&id) {
+            let mut scene = template.clone();
+            scene.write(&mut self.doc);
+            self.running.push(Running {
+                id,
+                function: RunningFunction::Scene(scene),
+                stopped: false,
+            });
+            return;
+        }
+        if let Some(template) = self.matrix_defs.get(&id) {
+            let mut matrix = template.clone();
+            let ok = matrix.pre_run(&mut self.doc);
+            let wrote = ok && matrix.write(&mut self.doc, TICK_MS);
+            self.running.push(Running {
+                id,
+                function: RunningFunction::RgbMatrix(matrix),
+                stopped: !wrote,
+            });
+            return;
+        }
+        if let Some(template) = self.collection_defs.get(&id) {
+            let children = template.steps.clone();
+            self.running.push(Running {
+                id,
+                function: RunningFunction::Collection(CollectionRun {
+                    running_children: children.clone(),
+                }),
+                stopped: false,
+            });
+            for child in children {
+                self.start_queue.push(child); // `Collection::preRun`
+            }
+        }
     }
 
     fn run_sources(&mut self) {
@@ -161,14 +388,18 @@ impl MasterTimer {
     }
 
     fn set_function_intensity(&mut self, id: u32, intensity: f64) {
-        if let Some((_, scene)) = self
-            .running
-            .iter_mut()
-            .find(|(running_id, _)| *running_id == id)
-        {
-            scene.set_intensity(&mut self.doc, intensity);
+        let doc = &mut self.doc;
+        if let Some(running) = self.running.iter_mut().find(|running| running.id == id) {
+            match &mut running.function {
+                RunningFunction::Scene(scene) => scene.set_intensity(doc, intensity),
+                RunningFunction::RgbMatrix(matrix) => matrix.set_intensity(doc, intensity),
+                RunningFunction::Collection(_) => {} // v1: não propaga aos filhos
+            }
         }
         if let Some(template) = self.scene_defs.get_mut(&id) {
+            template.intensity = intensity;
+        }
+        if let Some(template) = self.matrix_defs.get_mut(&id) {
             template.intensity = intensity;
         }
     }
@@ -176,21 +407,30 @@ impl MasterTimer {
     /// Estados Inactive/Monitoring/Active do botão (spec §3.3): Toggle
     /// acompanha a função; iniciada por outro caminho → Monitoring.
     fn sync_button_states(&mut self) {
-        for button in &mut self.vc.buttons {
+        let mut states: Vec<(u32, ButtonState)> = Vec::new();
+        for button in &self.vc.buttons {
             if button.action != ButtonAction::Toggle {
                 continue;
             }
             let Some(function) = button.function else {
                 continue;
             };
-            let running = self.running.iter().any(|(running_id, _)| *running_id == function);
-            button.state = if !running {
-                ButtonState::Inactive
-            } else if button.state == ButtonState::Active {
-                ButtonState::Active
-            } else {
-                ButtonState::Monitoring
-            };
+            let running = self.is_running(function);
+            states.push((
+                button.id,
+                if !running {
+                    ButtonState::Inactive
+                } else if button.state == ButtonState::Active {
+                    ButtonState::Active
+                } else {
+                    ButtonState::Monitoring
+                },
+            ));
+        }
+        for (id, state) in states {
+            if let Some(button) = self.vc.button_mut(id) {
+                button.state = state;
+            }
         }
     }
 
@@ -328,27 +568,70 @@ impl MasterTimer {
                     template.duration = value;
                 }
             }
-            if let Some((_, scene)) = self
-                .running
-                .iter_mut()
-                .find(|(running_id, _)| *running_id == entry.function)
-            {
+            if let Some(template) = self.matrix_defs.get_mut(&entry.function) {
                 if let Some(value) = fade_in {
-                    scene.fade_in = value;
+                    template.fade_in = value;
                 }
                 if let Some(value) = fade_out {
-                    scene.fade_out = value;
+                    template.fade_out = value;
                 }
                 if let Some(value) = duration {
-                    scene.duration = value;
+                    template.duration = value;
+                }
+            }
+            if let Some(running) = self
+                .running
+                .iter_mut()
+                .find(|running| running.id == entry.function)
+            {
+                match &mut running.function {
+                    RunningFunction::Scene(scene) => {
+                        if let Some(value) = fade_in {
+                            scene.fade_in = value;
+                        }
+                        if let Some(value) = fade_out {
+                            scene.fade_out = value;
+                        }
+                        if let Some(value) = duration {
+                            scene.duration = value;
+                        }
+                    }
+                    RunningFunction::RgbMatrix(matrix) => {
+                        if let Some(value) = fade_in {
+                            matrix.fade_in = value;
+                        }
+                        if let Some(value) = fade_out {
+                            matrix.fade_out = value;
+                        }
+                        if let Some(value) = duration {
+                            matrix.duration = value;
+                        }
+                    }
+                    RunningFunction::Collection(_) => {}
                 }
             }
         }
     }
 
-    /// Template da função (leitura — protocolo e testes).
+    /// Template da cena (leitura — protocolo e testes).
     pub fn scene_template(&self, id: u32) -> Option<&Scene> {
         self.scene_defs.get(&id)
+    }
+
+    /// Template da matriz (leitura — protocolo e testes).
+    pub fn matrix_template(&self, id: u32) -> Option<&RgbMatrix> {
+        self.matrix_defs.get(&id)
+    }
+
+    /// Matriz rodando (fase/`stepIndex` para testes e diagnóstico).
+    pub fn running_matrix(&self, id: u32) -> Option<&RgbMatrix> {
+        self.running
+            .iter()
+            .find(|running| running.id == id)
+            .and_then(|running| match &running.function {
+                RunningFunction::RgbMatrix(matrix) => Some(matrix),
+                _ => None,
+            })
     }
 
     // ── GM / blackout / páginas / panic (spec f11 §5/§6/V6) ────────────────
@@ -405,6 +688,19 @@ impl MasterTimer {
     }
 }
 
+/// `write()` da função do tick; `false` = `stop(master)` pedido no meio do write.
+fn write_running(function: &mut RunningFunction, doc: &mut Doc) -> bool {
+    match function {
+        RunningFunction::Scene(scene) => {
+            scene.write(doc); // só a primeira write cria faders (fork)
+            true
+        }
+        RunningFunction::RgbMatrix(matrix) => matrix.write(doc, TICK_MS),
+        // `Collection::write` para quando todos os filhos pararam.
+        RunningFunction::Collection(run) => !run.running_children.is_empty(),
+    }
+}
+
 /// `ms × (multipliers[i] / 1000)` truncado (índice 0 = não controla).
 fn scale_speed(ms: u32, index: u8) -> Option<u32> {
     let multiplier = *crate::vc::SPEED_MULTIPLIERS.get(index as usize)?;
@@ -419,8 +715,10 @@ mod tests {
     use super::*;
     use crate::fixture_def::FixtureDef;
     use crate::vc::ButtonState;
+    use std::path::PathBuf;
 
     const MINILED: &str = include_str!("../testdata/Generic-MiniLED.qxf");
+    const LEGACY: &str = include_str!("../testdata/Legacy.qxw");
     const FIXTURE: &str = "<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>0</ID><Name>F</Name><Universe>0</Universe><Address>0</Address><Channels>6</Channels></Fixture>";
 
     fn defs() -> FixtureDefCache {
@@ -430,12 +728,21 @@ mod tests {
         cache
     }
 
+    fn scripts() -> ScriptCache {
+        ScriptCache::load_dirs(&[PathBuf::from("testdata")])
+    }
+
     fn make_timer(functions: &str, vc: &str) -> MasterTimer {
         let xml = format!(
             "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine><InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>{FIXTURE}{functions}</Engine><VirtualConsole>{vc}</VirtualConsole></Workspace>"
         );
         let workspace = Workspace::load(&xml).unwrap();
-        MasterTimer::new(&workspace, &defs())
+        MasterTimer::new(&workspace, &defs(), &scripts())
+    }
+
+    fn corpus_timer() -> MasterTimer {
+        let workspace = Workspace::load(LEGACY).unwrap();
+        MasterTimer::new(&workspace, &defs(), &scripts())
     }
 
     fn channel(timer: &MasterTimer, address: usize) -> u8 {
@@ -451,12 +758,12 @@ mod tests {
         );
         assert!(!timer.is_running(0));
         timer.vc_press(20);
-        assert!(timer.is_running(0));
+        assert!(timer.is_running(0)); // na fila de start
         timer.tick(20);
         assert_eq!(channel(&timer, 5), 200); // canal 5 = White (Intensity/HTP)
 
         timer.vc_press(20);
-        assert!(!timer.is_running(0));
+        assert!(!timer.is_running(0)); // stop pedido: o postRun cai no tick
         timer.tick(20);
         assert_eq!(channel(&timer, 5), 0); // fade-out de 1 tick (fadeOut 0 → 20 ms)
     }
@@ -493,6 +800,7 @@ mod tests {
     }
 
     /// V2: Playback dirige intensidade (51 → 40) e stop com fade de 1 tick.
+    /// O start do slider cai na fila do tick e drena no seguinte (fork).
     #[test]
     fn v2_playback_slider_drives_scene_intensity() {
         let mut timer = make_timer(
@@ -500,14 +808,17 @@ mod tests {
             "<Slider ID=\"31\" Caption=\"P\"><SliderMode>Playback</SliderMode><Playback><Function ID=\"3\"/></Playback></Slider>",
         );
         timer.vc_set_slider_value(31, 51);
-        timer.tick(20);
+        timer.tick(20); // consome o contador e enfileira
         assert!(timer.is_running(3));
+        timer.tick(20); // dreno: preRun + write com a intensidade 0,2
         assert_eq!(channel(&timer, 0), 40); // trunc(200 × 51/255) no morph do CrossFade
 
         timer.vc_set_slider_value(31, 0);
-        timer.tick(20);
-        assert_eq!(channel(&timer, 0), 0);
+        timer.tick(20); // consome o 0 e marca o stop (depois da fase de funções)
         assert!(!timer.is_running(3));
+        assert_eq!(channel(&timer, 0), 40); // o fade-out ainda não começou
+        timer.tick(20); // postRun: fade de 20 ms
+        assert_eq!(channel(&timer, 0), 0);
     }
 
     /// V7: slider GlobalTransition alimenta o Doc; a cena usa o tempo global.
@@ -708,5 +1019,114 @@ mod tests {
         timer.tick(20);
         assert_eq!(channel(&timer, 0), 0);
         assert!(!timer.is_running(0));
+    }
+
+    /// V1/V2 (f13b §8): fase por tick e avanço do `stepIndex` com o corpus real.
+    #[test]
+    fn matrix_phase_and_step_advance_follow_the_vectors() {
+        let mut timer = corpus_timer();
+        assert!(timer.start_function(4));
+        timer.tick(20);
+        let matrix = timer.running_matrix(4).unwrap();
+        assert_eq!(matrix.phase(), 0.022004889975550123);
+        assert_eq!(matrix.step_index(), 0);
+
+        timer.tick(20);
+        assert_eq!(timer.running_matrix(4).unwrap().phase(), 0.044009779951100246);
+
+        for _ in 2..40 {
+            timer.tick(20);
+        }
+        assert_eq!(timer.running_matrix(4).unwrap().step_index(), 0); // avança no tick 41
+        timer.tick(20);
+        assert_eq!(timer.running_matrix(4).unwrap().step_index(), 1);
+
+        for _ in 41..46 {
+            timer.tick(20);
+        }
+        assert_eq!(timer.running_matrix(4).unwrap().phase(), 0.012224938875306401); // wrap
+
+        for _ in 46..408 {
+            timer.tick(20);
+        }
+        assert_eq!(timer.running_matrix(4).unwrap().step_index(), 9);
+        timer.tick(20);
+        assert_eq!(timer.running_matrix(4).unwrap().step_index(), 10); // 10 passos em 409 ticks
+    }
+
+    /// V4 (f13b §7.2): `[Scene 5, RGBMatrix 4]` — tick 1 dá os dimmers do gate
+    /// (cena 255 menos o fade-in de 550 ms, `Subtractive`).
+    #[test]
+    fn sine_over_scene_tick_one_matches_the_gate_vector() {
+        let mut timer = corpus_timer();
+        timer.start_function(5); // Scene "MiniLED ON": o fader dela fica primeiro
+        timer.start_function(4); // RGBMatrix "Sine"
+        timer.tick(20);
+        let dimmers: Vec<u8> = [0, 16, 32, 48, 64, 80, 96, 112]
+            .iter()
+            .map(|address| channel(&timer, *address))
+            .collect();
+        assert_eq!(dimmers, vec![247, 246, 247, 250, 254, 255, 254, 250]);
+
+        // A matriz não escreve RGBW: canais 1..5 seguem o que a cena mandou.
+        assert_eq!(channel(&timer, 1), 0); // strobe (LTP, 0)
+        assert_eq!(channel(&timer, 2), 0); // red (zero por tick)
+        assert_eq!(channel(&timer, 3), 0);
+        assert_eq!(channel(&timer, 4), 0);
+        assert_eq!(channel(&timer, 5), 0);
+    }
+
+    /// Matriz sozinha (`Subtractive` contra preGM 0) não acende nada (f13b §7.2).
+    #[test]
+    fn matrix_alone_subtracts_from_zero() {
+        let mut timer = corpus_timer();
+        timer.start_function(4);
+        timer.tick(20);
+        for address in [0, 16, 32, 48, 64, 80, 96, 112] {
+            assert_eq!(channel(&timer, address), 0);
+        }
+    }
+
+    /// Coleção: filhos na ordem do `<Step>` (o fader da cena fica primeiro).
+    #[test]
+    fn collection_orders_children() {
+        let functions = "<Function ID=\"1\" Type=\"Scene\" Name=\"S\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">5,255</FixtureVal></Function><Function ID=\"4\" Type=\"RGBMatrix\" Name=\"M\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"20\"/><Direction>Forward</Direction><RunOrder>Loop</RunOrder><Algorithm Type=\"RGBLua\">Onda Sine Continua</Algorithm><Color Index=\"0\">4294967295</Color><ControlMode>White</ControlMode><FixtureGroup>0</FixtureGroup><Property Name=\"resolution\" Value=\"4\"/></Function><Function ID=\"30\" Type=\"Collection\" Name=\"C\"><Step Number=\"0\">1</Step><Step Number=\"1\">4</Step></Function>";
+        let group = "<FixtureGroup ID=\"0\"><Name>G</Name><Size X=\"1\" Y=\"1\"/><Head X=\"0\" Y=\"0\" Fixture=\"0\">0</Head></FixtureGroup>";
+        let xml = format!(
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine><InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>{FIXTURE}{group}{functions}</Engine></Workspace>"
+        );
+        let workspace = Workspace::load(&xml).unwrap();
+        let mut timer = MasterTimer::new(&workspace, &defs(), &scripts());
+        timer.start_function(30);
+        timer.tick(20);
+        // Ordem: coleção, cena, matriz (os faders seguem a ordem de criação).
+        assert_eq!(timer.running_ids(), vec![30, 1, 4]);
+        assert_eq!(channel(&timer, 5), 255); // a cena rodou
+        assert!(timer.running_matrix(4).is_some());
+    }
+
+    /// Coleção com um `SingleShot` só: quando o filho para, a coleção para.
+    #[test]
+    fn collection_stops_when_children_stop() {
+        let functions = "<Function ID=\"4\" Type=\"RGBMatrix\" Name=\"M\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"20\"/><Direction>Forward</Direction><RunOrder>SingleShot</RunOrder><Algorithm Type=\"RGBLua\">Onda Sine Continua</Algorithm><Color Index=\"0\">4294967295</Color><ControlMode>White</ControlMode><FixtureGroup>0</FixtureGroup><Property Name=\"resolution\" Value=\"4\"/></Function><Function ID=\"30\" Type=\"Collection\" Name=\"C\"><Step Number=\"0\">4</Step></Function>";
+        let group = "<FixtureGroup ID=\"0\"><Name>G</Name><Size X=\"1\" Y=\"1\"/><Head X=\"0\" Y=\"0\" Fixture=\"0\">0</Head></FixtureGroup>";
+        let xml = format!(
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine><InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>{FIXTURE}{group}{functions}</Engine></Workspace>"
+        );
+        let workspace = Workspace::load(&xml).unwrap();
+        let mut timer = MasterTimer::new(&workspace, &defs(), &scripts());
+        timer.start_function(30);
+        timer.tick(20);
+        assert_eq!(timer.running_ids(), vec![30, 4]);
+
+        // SingleShot de 4 passos (20 ms cada): para no tick 4, postRun no 5.
+        for _ in 0..4 {
+            timer.tick(20);
+        }
+        assert!(!timer.is_running(4));
+        assert!(timer.is_running(30)); // a coleção ainda vê o filho no tick em que ele parou
+        timer.tick(20); // a coleção vê os filhos vazios e pede o stop
+        timer.tick(20); // postRun da coleção
+        assert!(!timer.is_running(30));
     }
 }

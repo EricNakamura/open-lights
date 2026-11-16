@@ -451,7 +451,7 @@ Padrão: 9 intervalos de 41 ticks e 1 de 40 ⇒ **10 passos a cada 409 ticks = 8
 
 `<Color Index="0">4294967295</Color>` ⇒ `QColor::fromRgb(0xFFFFFFFF)` ⇒ branco (255,255,255) válido. `m_rgbColors[1]` é `QColor()` inválido ⇒ `calculateColorDelta` deixa `m_crDelta = m_cgDelta = m_cbDelta = 0` ⇒ `updateStepColor` escreve `255 + 0*idx/11 = 255` em qualquer passo. `stepColor().rgb() = 0xFFFFFF` ⇒ `rgbMap(..., 16777215, ...)` e `r_base = g_base = b_base = 255`.
 
-Contraexemplo (vetor sintético, se o harness criar `<Color Index="1">4294901760</Color>` = vermelho): `deltas = (-255, 0, 0)`; com `n = 12`: passo 0 ⇒ (255,255,255); passo 5 ⇒ `setRed(255 + (-255*5/11)) = 255 + (-115) = 140` (**truncamento para zero**: `-1275/11 = -115`); passo 11 ⇒ `255 - 255 = 0`.
+Contraexemplo (vetor sintético, se o harness criar `<Color Index="1">4294901760</Color>` = 0xFFFF0000 = vermelho): `deltas = (0, -255, -255)`; com `n = 12`: passo 0 ⇒ (255,255,255); passo 5 ⇒ `setGreen(255 + (-255*5/11)) = 255 + (-115) = 140` (**truncamento para zero**: `-1275/11 = -115`); passo 11 ⇒ (255,0,0). (O número 4294901760 é vermelho, não ciano: o delta de R é 0.)
 
 ### V4 — escrita `Dimmer` para 2 heads, tick 1 (fontes: `rgbmatrix.cpp:1062-1101, 979-1001, 1117-1135`; `genericfader.cpp:225-324`)
 

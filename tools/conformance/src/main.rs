@@ -92,7 +92,7 @@ fn diff(args: &[String]) -> ExitCode {
         "comparados {} · delta máximo {} · divergências {}",
         report.compared, report.max_delta, report.divergence_count
     );
-    for divergence in report.divergences.iter().take(5) {
+    for divergence in &report.divergences {
         println!(
             "  frame {} canal {}: A={} B={} (tolerado ≤{})",
             divergence.frame, divergence.channel, divergence.a, divergence.b, divergence.allowed

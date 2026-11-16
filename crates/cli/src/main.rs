@@ -10,10 +10,10 @@ use std::time::Instant;
 
 use openlights_artnet::{LineController, TransmitMode, UdpSink};
 use openlights_engine::clock::{RealClock, TickSource};
-use openlights_engine::doc::{Doc, FixtureDefCache};
+use openlights_engine::doc::FixtureDefCache;
 use openlights_engine::fixture_def::FixtureDef;
 use openlights_engine::mastertimer::MasterTimer;
-use openlights_engine::scene::Scene;
+use openlights_engine::rgbmatrix::ScriptCache;
 use openlights_engine::workspace::Workspace;
 use openlights_protocol::{CommandLog, ProtocolServer, apply_command};
 
@@ -28,8 +28,8 @@ fn main() -> ExitCode {
             eprintln!("uso: openlights <soak|check|run|serve> [opções]");
             eprintln!("  soak  [--ticks N] [--capture arquivo.csv]   mede o relógio de 50 Hz");
             eprintln!("  check --project arquivo.qxw                 carrega e resume um projeto");
-            eprintln!("  run   --project arquivo.qxw [--fixtures dir] [--ticks N] [--mode Full] [--capture arquivo.csv]");
-            eprintln!("  serve --project arquivo.qxw [--fixtures dir] [--port N] [--token T] [--commands commands.jsonl]");
+            eprintln!("  run   --project arquivo.qxw [--fixtures dir] [--scripts dir] [--ticks N] [--mode Full] [--capture arquivo.csv]");
+            eprintln!("  serve --project arquivo.qxw [--fixtures dir] [--scripts dir] [--port N] [--token T] [--commands commands.jsonl]");
             ExitCode::from(2)
         }
     }
@@ -155,6 +155,7 @@ fn run(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
     let fixtures_dir = flag(args, "--fixtures");
+    let scripts_dir = flag(args, "--scripts");
     let ticks: usize = flag(args, "--ticks")
         .and_then(|value| value.parse().ok())
         .unwrap_or(300);
@@ -179,31 +180,20 @@ fn run(args: &[String]) -> ExitCode {
         }
     };
     let defs = load_defs(fixtures_dir.as_deref());
-    let mut doc = Doc::from_workspace(&workspace, &defs);
+    let scripts = load_scripts(scripts_dir.as_deref());
+    let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
     eprintln!(
         "{project}: {} fixtures · {} universos",
-        doc.fixtures().len(),
-        doc.universes().len()
+        timer.doc.fixtures().len(),
+        timer.doc.universes().len()
     );
 
-    // Autostart de cena (o `<Engine Autostart>` do fork; só cenas no v1).
+    // Autostart (o `<Engine Autostart>` do fork): cena, matriz ou coleção.
     if let Some(id) = workspace.engine.autostart {
-        let function = workspace.engine.functions.iter().find(|f| f.id() == id);
-        match function {
-            Some(function) if function.element.attr("Type") == Some("Scene") => {
-                if let Some(mut scene) = Scene::from_element(&function.element) {
-                    scene.write(&mut doc);
-                    eprintln!(
-                        "autostart: cena \"{}\" ({} valores)",
-                        scene.name,
-                        scene.values().len()
-                    );
-                }
-            }
-            Some(function) => {
-                eprintln!("aviso: autostart tipo {:?} fora do v1", function.element.attr("Type"));
-            }
-            None => eprintln!("aviso: autostart id {id} não encontrado"),
+        if timer.start_function(id) {
+            eprintln!("autostart: função {id}");
+        } else {
+            eprintln!("aviso: autostart id {id} não encontrado (ou tipo fora do v1)");
         }
     }
 
@@ -223,20 +213,22 @@ fn run(args: &[String]) -> ExitCode {
     }
     eprintln!("outputs casados: {:?} · modo {}", patched, mode.name());
 
-    // Relógio virtual: 20 ms por frame, como o harness a 50 Hz.
-    let universe_count = doc.universes().len();
+    let universe_count = timer.doc.universes().len();
 
     // Frame 0: estado inicial antes de qualquer tick de universo — o comparador
     // alinha pela primeira mudança; sem isso o nosso capture começa já em movimento.
     for universe in 0..universe_count {
-        controller.write_universe(universe as u32, doc.universes()[universe].output(), true);
+        let output = timer.output_for(universe);
+        controller.write_universe(universe as u32, output, true);
     }
 
+    // Relógio virtual: 20 ms por frame, como o harness a 50 Hz.
     for frame in 0..ticks {
         controller.sink_mut().host_ns = (frame as u64 + 1) * 20_000_000;
+        let changed = timer.tick(20);
         for universe in 0..universe_count {
-            let changed = doc.universes_mut()[universe].process_faders(20);
-            controller.write_universe(universe as u32, doc.universes()[universe].output(), changed);
+            let output = timer.output_for(universe);
+            controller.write_universe(universe as u32, output, changed[universe]);
         }
         controller.tick();
     }
@@ -315,6 +307,14 @@ fn load_defs(dir: Option<&str>) -> FixtureDefCache {
     cache
 }
 
+/// Scripts Lua do RGBMatrix (cache por nome declarado; `name = "..."`).
+fn load_scripts(dir: Option<&str>) -> ScriptCache {
+    let Some(dir) = dir else {
+        return ScriptCache::default();
+    };
+    ScriptCache::load_dirs(&[std::path::PathBuf::from(dir)])
+}
+
 /// Universos do `.qxw` que têm patch de saída (`<Output>`), com o `ID` do arquivo.
 fn patched_universes(workspace: &Workspace) -> Vec<u32> {
     workspace
@@ -344,6 +344,7 @@ fn serve(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
     let fixtures_dir = flag(args, "--fixtures");
+    let scripts_dir = flag(args, "--scripts");
     let port: u16 = flag(args, "--port")
         .and_then(|value| value.parse().ok())
         .unwrap_or(openlights_protocol::DEFAULT_PORT);
@@ -364,7 +365,8 @@ fn serve(args: &[String]) -> ExitCode {
         }
     };
     let defs = load_defs(fixtures_dir.as_deref());
-    let mut timer = MasterTimer::new(&workspace, &defs);
+    let scripts = load_scripts(scripts_dir.as_deref());
+    let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
 
     let server = match ProtocolServer::start(port, token.clone()) {
         Ok(server) => server,

@@ -216,10 +216,12 @@ pub fn compare(a: &[Frame], b: &[Frame], align: bool) -> Report {
     report
 }
 
-/// Tolerância do canal no frame `ia` de A: **exata** em platôs (valor repetindo
-/// com os dois vizinhos) e na chegada de rampa (o alvo apareceu neste índice);
-/// início e meio de rampa usam `max(1, ceil(LSB_ms × 15))` — os 15 ms calibram
-/// os ~4 LSB medidos no gate (o fork tem dt real de 14–25 ms num fade de 1 s).
+/// Platô e chegada de rampa: **exatos** (é o que pega diferença real de engine
+/// em cenário estático). Um valor que repete 2–3 frames num sinal em movimento
+/// (o topo da senoide) **não** é platô — o dt medido do fork (19–21 ms) desloca
+/// 1–4 LSB ali; exigimos constância numa janela de ±3 frames.
+const PLATEAU_HALF: usize = 3;
+
 fn allowed_delta(a: &[Frame], ia: usize, channel: usize, equal: bool) -> u8 {
     if equal {
         return 0;
@@ -228,32 +230,32 @@ fn allowed_delta(a: &[Frame], ia: usize, channel: usize, equal: bool) -> u8 {
     let previous = ia.checked_sub(1).map(|index| a[index].data[channel]);
     let next = a.get(ia + 1).map(|frame| frame.data[channel]);
 
-    let plateau = previous == Some(value) && next == Some(value);
+    let complete_window = ia >= PLATEAU_HALF && ia + PLATEAU_HALF < a.len();
+    let plateau = complete_window
+        && (ia - PLATEAU_HALF..=ia + PLATEAU_HALF)
+            .all(|index| a[index].data[channel] == value);
     let landing = previous != Some(value) && next == Some(value);
     if plateau || landing {
         return 0; // platô ou chegada de rampa: exato
     }
 
-    // Meio de rampa: inclinação local (LSB/ms) × 10 ms, mínimo 1.
-    let (slope, dt_ns): (f64, u64) = match (previous, next) {
-        (Some(before), Some(after)) => {
-            let dt = a[ia + 1].host_ns.saturating_sub(a[ia - 1].host_ns);
-            ((after.abs_diff(before)) as f64, dt)
+    // Inclinação local (LSB/ms) = **maior** das duas diferenças de 1 frame sobre
+    // o seu próprio dt: num ponto de virada (crista/vale da onda) a diferença de
+    // 2 frames subestima o movimento (a derivada troca de sinal).
+    let one_frame = |from: &Frame, to: &Frame| -> Option<f64> {
+        let dt = to.host_ns.saturating_sub(from.host_ns);
+        if dt == 0 {
+            return None;
         }
-        (Some(before), None) => {
-            let dt = a[ia].host_ns.saturating_sub(a[ia - 1].host_ns);
-            ((value.abs_diff(before)) as f64, dt)
-        }
-        (None, Some(after)) => {
-            let dt = a[ia + 1].host_ns.saturating_sub(a[ia].host_ns);
-            ((after.abs_diff(value)) as f64, dt)
-        }
+        Some(from.data[channel].abs_diff(to.data[channel]) as f64 / (dt as f64 / 1e6))
+    };
+    let forward = next.map(|_| one_frame(&a[ia], &a[ia + 1])).flatten();
+    let backward = previous.map(|_| one_frame(&a[ia - 1], &a[ia])).flatten();
+    let lsb_per_ms = match (forward, backward) {
+        (Some(forward), Some(backward)) => forward.max(backward),
+        (Some(only), None) | (None, Some(only)) => only,
         (None, None) => return 1,
     };
-    if dt_ns == 0 {
-        return 1;
-    }
-    let lsb_per_ms = slope / (dt_ns as f64 / 1e6);
     let tolerance = (lsb_per_ms * 15.0).ceil().max(1.0);
     tolerance.min(255.0) as u8
 }
@@ -320,6 +322,28 @@ mod tests {
         assert_eq!(divergence.a, 100);
         assert_eq!(divergence.b, 101);
         assert_eq!(divergence.allowed, 0);
+    }
+
+    /// Repetição curta (o topo da senoide) não é platô: a janela de ±3 frames
+    /// não é constante ⇒ tolerância de rampa.
+    #[test]
+    fn short_repetition_is_not_a_plateau() {
+        // 250, 250, 250 no meio de uma rampa lenta (1 LSB/frame).
+        let a: Vec<u8> = (0..40u32)
+            .map(|index| (200 + index.saturating_sub(5).min(10)) as u8)
+            .collect();
+        let mut b = a.clone();
+        b[12] = b[12].saturating_add(1);
+        let report = compare(&load(&a), &load(&b), true);
+        assert_eq!(report.verdict(), Verdict::Pass, "{:?}", report.divergences);
+        assert_eq!(report.divergences.len(), 0);
+
+        // Já um platô longo segue exato.
+        let mut b = a.clone();
+        b[30] = b[30].saturating_add(1);
+        let report = compare(&load(&a), &load(&b), true);
+        assert_eq!(report.verdict(), Verdict::Fail);
+        assert_eq!(report.divergences[0].allowed, 0);
     }
 
     #[test]

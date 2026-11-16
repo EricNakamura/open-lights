@@ -260,6 +260,7 @@ mod tests {
     use super::*;
     use openlights_engine::doc::FixtureDefCache;
     use openlights_engine::fixture_def::FixtureDef;
+    use openlights_engine::rgbmatrix::ScriptCache;
     use openlights_engine::workspace::Workspace;
 
     const MINILED: &str = include_str!("../../../crates/engine/testdata/Generic-MiniLED.qxf");
@@ -273,7 +274,7 @@ mod tests {
             "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine><InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>{FIXTURE}{functions}</Engine><VirtualConsole>{vc}</VirtualConsole></Workspace>"
         );
         let workspace = Workspace::load(&xml).unwrap();
-        MasterTimer::new(&workspace, &defs)
+        MasterTimer::new(&workspace, &defs, &ScriptCache::default())
     }
 
     fn toggle_scene_timer() -> MasterTimer {

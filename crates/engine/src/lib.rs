@@ -2,12 +2,14 @@
 
 pub mod channel_preset;
 pub mod clock;
+pub mod collection;
 pub mod doc;
 pub mod fadechannel;
 pub mod fixture_def;
 pub mod genericfader;
 pub mod lua_script;
 pub mod mastertimer;
+pub mod rgbmatrix;
 pub mod scene;
 pub mod universe;
 pub mod vc;

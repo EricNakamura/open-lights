@@ -1,5 +1,7 @@
 //! Scene v1 (porte de `scene.cpp`; spec `f04-semantica-nucleo.md` §5).
 //! Fora do v1: paletas, blend functions, beats, flash pela VC e `setValue` ao vivo.
+//! `<ChannelGroupsVal>` é **metadado do editor**: o engine do fork nunca escreve
+//! DMX a partir dele (só de `m_values`; `scene.cpp:827-861`).
 
 use crate::doc::Doc;
 use crate::fadechannel::{self, FadeChannel};
@@ -25,7 +27,6 @@ pub struct Scene {
     /// `Function::adjustIntensity` do fork: o Playback slider dirige a intensidade.
     pub intensity: f64,
     values: Vec<SceneValue>,
-    channel_group_values: Vec<(u32, u8)>,
     /// `(índice do universo, id do fader)`.
     faders: Vec<(usize, u64)>,
     running: bool,
@@ -71,18 +72,6 @@ impl Scene {
             }
         }
 
-        let mut channel_group_values = Vec::new();
-        for group_val in element.children_named("ChannelGroupsVal") {
-            let parts: Vec<u32> = group_val
-                .text()
-                .split(',')
-                .filter_map(|part| part.trim().parse().ok())
-                .collect();
-            for pair in parts.chunks_exact(2) {
-                channel_group_values.push((pair[0], pair[1] as u8));
-            }
-        }
-
         Some(Scene {
             id: element.attr("ID").and_then(|value| value.parse().ok()).unwrap_or(0),
             name: element.attr("Name").unwrap_or_default().to_string(),
@@ -90,7 +79,6 @@ impl Scene {
             fade_out,
             duration,
             values,
-            channel_group_values,
             faders: Vec::new(),
             running: false,
             flashing: false,
@@ -123,23 +111,12 @@ impl Scene {
         if self.running {
             return;
         }
-        if self.values.is_empty() && self.channel_group_values.is_empty() {
+        if self.values.is_empty() {
             return;
         }
         let fade_in = self.effective_fade(doc, self.fade_in);
 
         let mut expanded = self.values.clone();
-        for (group_id, value) in &self.channel_group_values {
-            if let Some(group) = doc.channels_group(*group_id) {
-                for (fixture, channel) in &group.channels {
-                    expanded.push(SceneValue {
-                        fixture: *fixture,
-                        channel: *channel,
-                        value: *value,
-                    });
-                }
-            }
-        }
         expanded.sort_by_key(|value| (value.fixture, value.channel)); // QMap ordenado
         for value in &expanded {
             self.process_value(doc, fade_in, value);
@@ -235,17 +212,6 @@ impl Scene {
             FaderPriority::Auto
         };
         let mut expanded = self.values.clone();
-        for (group_id, value) in &self.channel_group_values {
-            if let Some(group) = doc.channels_group(*group_id) {
-                for (fixture, channel) in &group.channels {
-                    expanded.push(SceneValue {
-                        fixture: *fixture,
-                        channel: *channel,
-                        value: *value,
-                    });
-                }
-            }
-        }
         expanded.sort_by_key(|value| (value.fixture, value.channel));
         for value in &expanded {
             let Some(fixture) = doc.fixture(value.fixture) else {
@@ -353,7 +319,6 @@ mod tests {
                     value,
                 })
                 .collect(),
-            channel_group_values: vec![],
             faders: vec![],
             running: false,
             flashing: false,
@@ -416,20 +381,22 @@ mod tests {
         assert_eq!(doc.universes()[0].pre_gm_value(5), 0);
     }
 
-    /// `ChannelGroupsVal` expande para os canais do grupo.
+    /// `ChannelGroupsVal` é metadado do editor: **não** vira escrita de DMX
+    /// (`scene.cpp:827-861` só percorre `m_values`).
     #[test]
-    fn channel_group_values_expand_to_channels() {
+    fn channel_group_values_do_not_write_dmx() {
         let mut doc = doc_with_fixture();
         doc.add_channels_group(ChannelsGroup {
             id: 1,
             name: "G".into(),
             channels: vec![(0, 5)],
         });
-        let mut scene = scene(0, 0, vec![]);
-        scene.channel_group_values.push((1, 200));
+        let xml = "<Function ID=\"2\" Type=\"Scene\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><ChannelGroupsVal>1,200</ChannelGroupsVal></Function>";
+        let document = crate::xml::parse(xml).unwrap();
+        let mut scene = Scene::from_element(&document.root).unwrap();
         scene.write(&mut doc);
         tick(&mut doc, 20);
-        assert_eq!(doc.universes()[0].pre_gm_value(5), 200);
+        assert_eq!(doc.universes()[0].pre_gm_value(5), 0);
     }
 
     /// Transição global sobrepõe o fadeIn (exceto flash) — fork, §5.2.
@@ -446,7 +413,7 @@ mod tests {
         assert_eq!(doc.universes()[0].pre_gm_value(5), 255);
     }
 
-    /// Parse de `<Function Type="Scene">`: Speed + FixtureVal + ChannelGroupsVal.
+    /// Parse de `<Function Type="Scene">`: Speed + FixtureVal (ChannelGroupsVal é metadado).
     #[test]
     fn parses_speed_and_values() {
         let source = "<Function ID=\"2\" Type=\"Scene\" Name=\"X\"><Speed FadeIn=\"100\" FadeOut=\"1\" Duration=\"0\"/><FixtureVal ID=\"8\">0,6</FixtureVal><FixtureVal ID=\"0\">2,0,3,0,4,255,5,0</FixtureVal><ChannelGroupsVal>1,0</ChannelGroupsVal></Function>";
@@ -456,6 +423,5 @@ mod tests {
         assert_eq!(scene.fade_out, 1);
         assert_eq!(scene.values().len(), 5);
         assert_eq!(scene.values()[0], SceneValue { fixture: 8, channel: 0, value: 6 });
-        assert_eq!(scene.channel_group_values, vec![(1, 0)]);
     }
 }

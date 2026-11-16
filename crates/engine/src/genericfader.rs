@@ -187,6 +187,31 @@ impl GenericFader {
         self.channels.remove(&channel_hash(fixture, channel));
     }
 
+    /// `channelFaderLocked` (`genericfader.cpp:162-223`) com `handleSecondary = false`
+    /// (o fader do RGBMatrix): obtém o canal ou **cria** uma vez com o corrente do
+    /// universo (`setCurrent(preGM)`); ticks seguintes reusam o canal existente.
+    pub fn channel_or_create(
+        &mut self,
+        fixture: u32,
+        channel: u32,
+        address: u32,
+        universe: u32,
+        flags: u32,
+        pre_gm: u32,
+    ) -> &mut FadeChannel {
+        let key = channel_hash(fixture, channel);
+        if !self.channels.contains_key(&key) {
+            let mut fade = FadeChannel::with_channel(channel);
+            fade.fixture = fixture;
+            fade.universe = universe;
+            fade.address = address;
+            fade.flags = flags;
+            fade.set_current(pre_gm, 0);
+            self.channels.insert(key, fade);
+        }
+        self.channels.get_mut(&key).expect("canal recém-inserido")
+    }
+
     pub fn remove_all(&mut self) {
         self.channels.clear();
     }
