@@ -206,20 +206,15 @@ fn run(args: &[String]) -> ExitCode {
         );
     }
 
-    let patched = patched_universes(&workspace);
-    let mut controller = LineController::new(
+    let (mut controller, patched) = configure_artnet(
+        &workspace,
         CsvSink {
             rows: Vec::new(),
             idx: 0,
             host_ns: 0,
         },
-        "127.0.0.1".parse().expect("ip fixo"),
-        "127.0.0.1:6454".parse().expect("socket fixo"),
-        false,
+        mode,
     );
-    for &universe in &patched {
-        controller.add_output(universe, universe as u16, mode, None);
-    }
     eprintln!("outputs casados: {:?} · modo {}", patched, mode.name());
 
     let universe_count = timer.doc.universes().len();
@@ -324,25 +319,55 @@ fn load_scripts(dir: Option<&str>) -> ScriptCache {
     ScriptCache::load_dirs(&[std::path::PathBuf::from(dir)])
 }
 
-/// Universos do `.qxw` que têm patch de saída (`<Output>`), com o `ID` do arquivo.
-fn patched_universes(workspace: &Workspace) -> Vec<u32> {
-    workspace
-        .engine
-        .input_output_map
-        .as_ref()
-        .map(|map| {
-            map.children_named("Universe")
-                .enumerate()
-                .filter(|(_, universe)| universe.children_named("Output").next().is_some())
-                .map(|(index, universe)| {
-                    universe
-                        .attr("ID")
-                        .and_then(|value| value.parse().ok())
-                        .unwrap_or(index as u32)
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+/// Patch Art-Net do `.qxw` → controller: `PluginParameters.outputIP` (ou o
+/// `Name` quando é um IP) vira destino fixo; `outputUni`/`transmitMode` vêm do
+/// arquivo (fallback: o modo do CLI). Autoconfig por ArtPoll fica fora do v1.
+fn configure_artnet<S: UdpSink>(
+    workspace: &Workspace,
+    sink: S,
+    mode: TransmitMode,
+) -> (LineController<S>, Vec<u32>) {
+    let mut controller = LineController::new(
+        sink,
+        "0.0.0.0".parse().expect("ip fixo"),
+        "255.255.255.255:6454".parse().expect("socket fixo"),
+        false,
+    );
+    let mut patched = Vec::new();
+    if let Some(map) = &workspace.engine.input_output_map {
+        for (index, universe) in map.children_named("Universe").enumerate() {
+            let id = universe
+                .attr("ID")
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(index as u32);
+            let Some(output) = universe.children_named("Output").next() else {
+                continue;
+            };
+            if output.attr("Plugin") != Some("ArtNet") {
+                continue;
+            }
+            let params = output.child("PluginParameters");
+            let output_ip = params
+                .and_then(|params| params.attr("outputIP"))
+                .and_then(|ip| ip.parse().ok())
+                .or_else(|| {
+                    output
+                        .attr("Name")
+                        .and_then(|name| name.parse::<std::net::Ipv4Addr>().ok())
+                });
+            let artnet_universe = params
+                .and_then(|params| params.attr("outputUni"))
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(id as u16);
+            let universe_mode = params
+                .and_then(|params| params.attr("transmitMode"))
+                .and_then(TransmitMode::from_name)
+                .unwrap_or(mode);
+            controller.add_output(id, artnet_universe, universe_mode, output_ip);
+            patched.push(id);
+        }
+    }
+    (controller, patched)
 }
 
 /// `serve`: engine a 50 Hz com o protocolo WebSocket — a UI (F1.4) desenvolve
@@ -385,6 +410,18 @@ fn serve(args: &[String]) -> ExitCode {
         virtual_console: workspace.virtual_console.clone(),
         ..Default::default()
     };
+
+    // Saída Art-Net do patch (o app/venue precisa; o harness captura no 6454).
+    let socket = match std::net::UdpSocket::bind("0.0.0.0:0") {
+        Ok(socket) => socket,
+        Err(error) => {
+            eprintln!("não consegui abrir o socket UDP: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let (mut controller, patched) = configure_artnet(&workspace, socket, TransmitMode::Full);
+    controller.open();
+    eprintln!("outputs Art-Net: {:?}", patched);
 
     let server = match ProtocolServer::start(port, token.clone()) {
         Ok(server) => server,
@@ -474,8 +511,15 @@ fn serve(args: &[String]) -> ExitCode {
             server.broadcast(&events);
         }
         let tick = clock.next_tick();
-        timer.tick(tick.frame_dt_ms.round() as u32);
+        let changed = timer.tick(tick.frame_dt_ms.round() as u32);
         tick_index += 1;
+        // DMX no fio (é o app de produção: o patch do .qxw manda no universo).
+        for &universe in &patched {
+            let changed = changed.get(universe as usize).copied().unwrap_or(false);
+            let output = timer.output_for(universe as usize);
+            controller.write_universe(universe, output, changed);
+        }
+        controller.tick();
 
         // Monitor: stream dos universos assinados (spec 06 §3; default 25 Hz).
         let subscribed = server.subscription();

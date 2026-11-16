@@ -1,0 +1,87 @@
+[
+ {
+  "name": "toggle MiniLED ON (2)",
+  "start": 1794837204.418411,
+  "end": 1794837206.457074
+ },
+ {
+  "name": "flash White pulse (1)",
+  "start": 1794837206.457224,
+  "end": 1794837208.493338
+ },
+ {
+  "name": "release White pulse (1)",
+  "start": 1794837208.4934661,
+  "end": 1794837210.535579
+ },
+ {
+  "name": "toggle Sine (5) \u2014 matriz Subtractive",
+  "start": 1794837210.535703,
+  "end": 1794837213.58032
+ },
+ {
+  "name": "slider GlobalTransition (10) = 51",
+  "start": 1794837213.5804732,
+  "end": 1794837215.1267729
+ },
+ {
+  "name": "toggle MiniLED AMBAR (12) com transi\u00e7\u00e3o",
+  "start": 1794837215.126882,
+  "end": 1794837218.1671748
+ },
+ {
+  "name": "flash MiniLED Strobe (4)",
+  "start": 1794837218.167327,
+  "end": 1794837220.210667
+ },
+ {
+  "name": "release MiniLED Strobe (4)",
+  "start": 1794837220.210804,
+  "end": 1794837221.753731
+ },
+ {
+  "name": "simple desk CH17 = 200",
+  "start": 1794837221.753869,
+  "end": 1794837223.7991629
+ },
+ {
+  "name": "simple desk solta o CH17",
+  "start": 1794837223.79931,
+  "end": 1794837225.844485
+ },
+ {
+  "name": "GM = 128",
+  "start": 1794837225.8446138,
+  "end": 1794837227.38514
+ },
+ {
+  "name": "GM = 255",
+  "start": 1794837227.385304,
+  "end": 1794837228.926544
+ },
+ {
+  "name": "stop das cenas por setFunctionStatus",
+  "start": 1794837228.926975,
+  "end": 1794837230.9688058
+ },
+ {
+  "name": "design: widgets mudos (13 fica parado)",
+  "start": 1794837230.969005,
+  "end": 1794837232.512983
+ },
+ {
+  "name": "operate: 13 agora liga",
+  "start": 1794837232.513122,
+  "end": 1794837235.0512588
+ },
+ {
+  "name": "slider GlobalTransition (10) = 0",
+  "start": 1794837235.0514061,
+  "end": 1794837236.5897942
+ },
+ {
+  "name": "reset do universo do simple desk",
+  "start": 1794837236.589917,
+  "end": 1794837238.6312
+ }
+]

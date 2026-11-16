@@ -5,7 +5,11 @@ Usage: python3 capture.py --seconds 6 --out run1.csv [--bind 127.0.0.1] [--port 
 
 Coexists with the QLC+ fork's own socket (Qt binds 0.0.0.0:6454 with
 ShareAddress|ReuseAddressHint -> SO_REUSEADDR+SO_REUSEPORT on macOS).
-Writes CSV: frame_index_per_universe,host_mono_ns,universe,sequence,length,data_hex
+Writes CSV: frame_index_per_universe,host_wall_ns,universe,sequence,length,data_hex
+
+O `host_ns` é **relógio de parede** (`time.time_ns()`): em alguns ambientes o
+`time.monotonic()` reinicia (~0) por processo, o que quebraria o alinhamento
+entre a captura e os scripts de comando (cada um é um processo).
 """
 import argparse
 import socket
@@ -40,7 +44,7 @@ def main():
                 pkt, _ = sock.recvfrom(2048)
             except socket.timeout:
                 continue
-            t = time.monotonic_ns()
+            t = time.time_ns()
             if len(pkt) < 18 or pkt[0:8] != b"Art-Net\x00":
                 other += 1
                 continue
