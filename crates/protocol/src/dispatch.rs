@@ -285,6 +285,7 @@ pub fn apply_command_ctx(
                 blackout: timer.blackout,
                 grandmaster: timer.doc.universes()[0].grandmaster().value,
                 global_transition_ms: timer.doc.global_transition_time(),
+                universes: timer.universe_count() as u32,
                 running: timer.running_ids(),
                 buttons,
                 sliders,

@@ -1,0 +1,154 @@
+//! Store da UI: guarda o layout + o estado de runtime e reduz os eventos do
+//! engine. Sem framework — a App usa `useSyncExternalStore`.
+
+import type { EngineMode, Event, FunctionInfo, WidgetInfo } from "./protocol";
+
+export interface AppState {
+  status: "connecting" | "open" | "closed";
+  mode: EngineMode;
+  blackout: boolean;
+  grandmaster: number;
+  globalTransitionMs: number;
+  projectPath: string;
+  projectDirty: boolean;
+  universes: number;
+  canvas: { width: number; height: number };
+  widgets: WidgetInfo[];
+  functions: FunctionInfo[];
+  buttons: Record<number, number>; // 0 inactive, 127 monitoring, 255 active
+  sliders: Record<number, number>;
+  dials: Record<number, { ms: number; factor: number }>;
+  frames: Record<number, number>; // página
+  running: Set<number>;
+  channels: { universe: number; from: number; values: number[] } | null;
+}
+
+export const initialState: AppState = {
+  status: "connecting",
+  mode: "design",
+  blackout: false,
+  grandmaster: 255,
+  globalTransitionMs: 0,
+  projectPath: "",
+  projectDirty: false,
+  universes: 0,
+  canvas: { width: 1920, height: 1080 },
+  widgets: [],
+  functions: [],
+  buttons: {},
+  sliders: {},
+  dials: {},
+  frames: {},
+  running: new Set(),
+  channels: null,
+};
+
+export class AppStore {
+  private state = initialState;
+  private listeners = new Set<() => void>();
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getSnapshot = () => this.state;
+
+  update(change: (state: AppState) => AppState) {
+    this.state = change(this.state);
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+
+  /// Reduz um evento do engine.
+  apply(event: Event) {
+    this.update((state) => reduce(state, event));
+  }
+}
+
+export function reduce(state: AppState, event: Event): AppState {
+  switch (event.event) {
+    case "welcome":
+      return state;
+    case "state": {
+      const buttons: Record<number, number> = {};
+      for (const button of event.buttons) {
+        buttons[button.id] = button.value;
+      }
+      const sliders: Record<number, number> = {};
+      for (const slider of event.sliders) {
+        sliders[slider.id] = slider.value;
+      }
+      const dials: Record<number, { ms: number; factor: number }> = {};
+      for (const dial of event.speed_dials) {
+        dials[dial.id] = { ms: dial.ms, factor: dial.factor };
+      }
+      const frames: Record<number, number> = {};
+      for (const frame of event.frames) {
+        frames[frame.id] = frame.page;
+      }
+      return {
+        ...state,
+        mode: event.mode,
+        blackout: event.blackout,
+        grandmaster: event.grandmaster,
+        globalTransitionMs: event.global_transition_ms,
+        running: new Set(event.running),
+        buttons,
+        sliders,
+        dials,
+        frames,
+        projectPath: event.project.path,
+        projectDirty: event.project.dirty,
+        universes: event.universes,
+      };
+    }
+    case "engine.state":
+      return {
+        ...state,
+        mode: event.mode,
+        blackout: event.blackout,
+        grandmaster: event.grandmaster,
+        globalTransitionMs: event.global_transition_ms,
+      };
+    case "widgets.list":
+      return {
+        ...state,
+        canvas: { width: event.width, height: event.height },
+        widgets: event.widgets,
+      };
+    case "functions.list":
+      return { ...state, functions: event.functions };
+    case "function.state": {
+      const running = new Set(state.running);
+      if (event.running) {
+        running.add(event.id);
+      } else {
+        running.delete(event.id);
+      }
+      return { ...state, running };
+    }
+    case "widget.button":
+      return { ...state, buttons: { ...state.buttons, [event.id]: event.state } };
+    case "widget.slider":
+      return { ...state, sliders: { ...state.sliders, [event.id]: event.value } };
+    case "widget.speed_dial":
+      return {
+        ...state,
+        dials: { ...state.dials, [event.id]: { ms: event.ms, factor: event.factor } },
+      };
+    case "widget.frame":
+      return { ...state, frames: { ...state.frames, [event.id]: event.page } };
+    case "channels.values":
+      return {
+        ...state,
+        channels: { universe: event.universe, from: event.from, values: event.values },
+      };
+    case "project.state":
+      return { ...state, projectPath: event.path, projectDirty: event.dirty };
+    case "ack":
+    case "error":
+      return state;
+  }
+}

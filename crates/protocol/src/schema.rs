@@ -154,6 +154,8 @@ pub enum Event {
         blackout: bool,
         grandmaster: u8,
         global_transition_ms: u32,
+        /// Universos do projeto (Simple Desk/Monitor sabem o alcance).
+        universes: u32,
         running: Vec<u32>,
         buttons: Vec<WidgetValue>,
         sliders: Vec<WidgetValue>,
