@@ -61,7 +61,7 @@ impl Rgb {
 
 /// Cache de scripts por **nome declarado** (spec 05-luajit §1.1): sistema
 /// primeiro, usuário depois (o de usuário ganha).
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct ScriptCache {
     scripts: HashMap<String, PathBuf>,
 }

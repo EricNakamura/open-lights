@@ -10,7 +10,19 @@ import { Monitor } from "./screens/Monitor";
 
 type Screen = "vc" | "desk" | "monitor";
 
+/// O shell (Tauri) injeta `window.__OPENLIGHTS__` antes da página; no dev o
+/// token/porta vêm da query string.
+declare global {
+  interface Window {
+    __OPENLIGHTS__?: { port: number; token: string; project?: string };
+  }
+}
+
 function connectionParams() {
+  const injected = window.__OPENLIGHTS__;
+  if (injected) {
+    return { url: `ws://127.0.0.1:${injected.port}`, token: injected.token };
+  }
   const params = new URLSearchParams(window.location.search);
   const port = params.get("port") ?? "9765";
   const token = params.get("token") ?? "openlights-dev";

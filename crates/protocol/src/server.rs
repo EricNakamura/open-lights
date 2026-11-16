@@ -197,6 +197,7 @@ fn handle_connection(
         role: role.to_string(),
     })?;
     ws.send(Message::Text(welcome.into()))?;
+    eprintln!("cliente conectado ({role})");
 
     let (event_tx, event_rx) = mpsc::channel::<String>();
     if let Ok(mut subscribers) = subscribers.lock() {

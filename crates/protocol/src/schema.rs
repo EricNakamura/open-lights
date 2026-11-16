@@ -85,7 +85,10 @@ impl Command {
     pub fn is_read_only(&self) -> bool {
         matches!(
             self,
-            Command::QueryState | Command::QueryWidgets | Command::QueryFunctions | Command::QueryChannels { .. }
+            Command::QueryState
+                | Command::QueryWidgets
+                | Command::QueryFunctions
+                | Command::QueryChannels { .. }
         )
     }
 
