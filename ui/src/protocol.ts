@@ -198,6 +198,8 @@ export type Command =
   | { cmd: "programmer.set_value"; fixture: number; channel: number; value: number }
   | { cmd: "programmer.reset_value"; fixture: number; channel?: number }
   | { cmd: "programmer.apply_palette"; id: number }
+  | { cmd: "programmer.set_dimmer"; value: number }
+  | { cmd: "programmer.set_color"; red: number; green: number; blue: number; white: number }
   | { cmd: "programmer.clear" }
   | { cmd: "programmer.store"; name: string }
   | { cmd: "group.create"; name: string }

@@ -1,21 +1,21 @@
-//! SHOW · LIVE (referência quadro 01): pools à esquerda, workspace com a grade
-//! de cenas e as bancadas, barra de status (drawer colapsado). O modo EDIT
-//! (drawer do programmer) chega no S2.
+//! SHOW · LIVE/EDIT (quadros 01/02/03): pools, grade de cenas, bancadas e
+//! drawer do programmer (EDIT) ou barra de status (LIVE). Blind vem do engine;
+//! o chrome do workspace fica âmbar no EDIT e vermelho no BLIND.
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import type { EngineClient } from "../protocol";
 import { AppStore } from "../store";
 import { Bank } from "./bank/Bank";
 import { useConsole } from "./ConsoleContext";
+import { ProgrammerDrawer } from "./drawer/ProgrammerDrawer";
 import { PlaybackGrid } from "./grid/PlaybackGrid";
 import { Pools } from "./pools/Pools";
 import { StatusBar } from "./StatusBar";
 
 export function ShowScreen({ store, client }: { store: AppStore; client: EngineClient }) {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  const { blind, storeArmed } = useConsole();
-  const [selectedGroups, setSelectedGroups] = useState<Set<number>>(new Set());
-  const [selectedPalettes, setSelectedPalettes] = useState<Set<number>>(new Set());
+  const { mode, storeArmed } = useConsole();
+  const blind = state.blind;
 
   // `fade_in` das cenas da grade (o `scene.state` fica cacheado no store).
   // Só quando a lista de funções muda: depender de `sceneStates` aqui faria
@@ -29,58 +29,55 @@ export function ShowScreen({ store, client }: { store: AppStore; client: EngineC
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.functions, client]);
 
-  const toggleGroup = (id: number) => {
-    setSelectedGroups((current) => {
-      const next = new Set(current);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  };
-
-  const togglePalette = (id: number) => {
-    setSelectedPalettes((current) => {
-      const next = new Set(current);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  };
+  const toggleGroup = (id: number) =>
+    client.send({ cmd: "programmer.select", groups: [id], toggle: true });
+  const applyPalette = (id: number) => client.send({ cmd: "programmer.apply_palette", id });
+  const selected = state.programmer.selection.length;
 
   return (
     <div className="flex h-full min-h-0">
       <Pools
         groups={state.groups}
-        selectedGroups={selectedGroups}
+        selection={state.programmer.selection}
         onToggleGroup={toggleGroup}
         palettes={state.palettes}
-        selectedPalettes={selectedPalettes}
-        onTogglePalette={togglePalette}
+        onApplyPalette={applyPalette}
       />
-      <section className="flex min-w-0 flex-1 flex-col">
+      <section
+        className={`flex min-w-0 flex-1 flex-col border ${
+          blind ? "border-danger" : mode === "edit" ? "border-edit" : "border-transparent"
+        }`}
+      >
         <div className="min-h-0 flex-1 overflow-y-auto">
           <PlaybackGrid
             functions={state.functions}
             running={state.running}
             sceneStates={state.sceneStates}
             storeArmed={storeArmed}
+            hasProgrammer={state.programmer.values.length > 0}
             client={client}
           />
         </div>
         <Bank widgets={state.widgets} sliders={state.sliders} client={client} />
-        <StatusBar
-          message={
-            blind ? "BLIND ATIVO · NADA VAI PARA A SAÍDA DMX" : "NENHUM APARELHO SELECIONADO"
-          }
-          count={blind ? "SAÍDA CONGELADA" : "0 SELECIONADOS"}
-          tone={blind ? "blind" : "normal"}
-        />
+        {mode === "edit" ? (
+          <ProgrammerDrawer store={store} client={client} />
+        ) : (
+          <StatusBar
+            message={
+              blind
+                ? "BLIND ATIVO · NADA VAI PARA A SAÍDA DMX"
+                : selected > 0
+                  ? "APARELHOS SELECIONADOS"
+                  : "NENHUM APARELHO SELECIONADO"
+            }
+            count={
+              blind
+                ? "SAÍDA CONGELADA"
+                : `${selected} ${selected === 1 ? "SELECIONADO" : "SELECIONADOS"}`
+            }
+            tone={blind ? "blind" : "normal"}
+          />
+        )}
       </section>
     </div>
   );

@@ -15,12 +15,14 @@ export function PlaybackGrid({
   running,
   sceneStates,
   storeArmed,
+  hasProgrammer,
   client,
 }: {
   functions: FunctionInfo[];
   running: Set<number>;
   sceneStates: Record<number, SceneStateEvent>;
   storeArmed: boolean;
+  hasProgrammer: boolean;
   client: EngineClient;
 }) {
   const slots = Math.max(SLOTS, functions.length);
@@ -40,7 +42,13 @@ export function PlaybackGrid({
               client={client}
             />
           ) : (
-            <EmptyCell key={`empty-${index}`} index={index} storeArmed={storeArmed} client={client} />
+            <EmptyCell
+              key={`empty-${index}`}
+              index={index}
+              storeArmed={storeArmed}
+              hasProgrammer={hasProgrammer}
+              client={client}
+            />
           );
         })}
       </div>
@@ -102,14 +110,21 @@ function SceneCell({
 function EmptyCell({
   index,
   storeArmed,
+  hasProgrammer,
   client,
 }: {
   index: number;
   storeArmed: boolean;
+  hasProgrammer: boolean;
   client: EngineClient;
 }) {
   const number = String(index + 1).padStart(2, "0");
   const create = () => {
+    if (storeArmed && hasProgrammer) {
+      const name = window.prompt("Nome da cena", `Cena ${number}`);
+      if (name) client.send({ cmd: "programmer.store", name });
+      return;
+    }
     const name = window.prompt("Nome da cena", `Cena ${number}`);
     if (!name) return;
     if (storeArmed) {
@@ -123,11 +138,19 @@ function EmptyCell({
       aria-label={`Célula ${number} vazia`}
       title={storeArmed ? "Gravar cena aqui" : "Criar cena"}
       onClick={create}
-      className="group flex h-20 w-full items-center justify-center rounded-lg border border-dashed border-track hover:border-hover"
+      className={`group flex h-20 w-full items-center justify-center rounded-lg border border-dashed ${
+        storeArmed ? "border-edit/60" : "border-track hover:border-hover"
+      }`}
     >
-      <span className="text-[18px] text-track opacity-0 transition-opacity group-hover:opacity-100">
-        +
-      </span>
+      {storeArmed ? (
+        <span className="text-[9px] font-medium tracking-[0.08em] text-edit uppercase">
+          Gravar aqui
+        </span>
+      ) : (
+        <span className="text-[18px] text-track opacity-0 transition-opacity group-hover:opacity-100">
+          +
+        </span>
+      )}
     </button>
   );
 }

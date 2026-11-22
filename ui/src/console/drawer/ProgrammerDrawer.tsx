@@ -1,0 +1,281 @@
+//! Drawer do PROGRAMMER (referência quadro 02, 220px): selecionados, dimmer,
+//! pan/tilt (read-only até a 21), color·rgbw, tempo (read-only até a 19),
+//! DMX OUT (stream do universo 0) e o chip STORE ARMADO.
+//!
+//! DIMMER/COLOR usam os setters semânticos do engine (`programmer.set_dimmer` /
+//! `programmer.set_color`) — o front não conhece o índice dos canais.
+
+import { useEffect, useState, useSyncExternalStore } from "react";
+import type { EngineClient } from "../../protocol";
+import { AppStore } from "../../store";
+import { useConsole } from "../ConsoleContext";
+
+export function ProgrammerDrawer({
+  store,
+  client,
+}: {
+  store: AppStore;
+  client: EngineClient;
+}) {
+  const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const { storeArmed } = useConsole();
+  const selection = state.programmer.selection;
+  const [dimmer, setDimmer] = useState(0);
+  const [rgbw, setRgbw] = useState({ r: 255, g: 255, b: 255, w: 0 });
+
+  // Stream dos primeiros canais do universo 0 para o DMX OUT (12 Hz).
+  useEffect(() => {
+    client.send({ cmd: "subscribe", channels: [0], channels_hz: 12 });
+  }, [client]);
+
+  const setColor = (next: typeof rgbw) => {
+    setRgbw(next);
+    client.send({
+      cmd: "programmer.set_color",
+      red: next.r,
+      green: next.g,
+      blue: next.b,
+      white: next.w,
+    });
+  };
+  const applyDimmer = (value: number) => {
+    setDimmer(value);
+    client.send({ cmd: "programmer.set_dimmer", value });
+  };
+
+  const names = selection.map(
+    (id) => state.fixtures.find((fixture) => fixture.id === id)?.name ?? `Fixture ${id}`,
+  );
+  const hex = `#${[rgbw.r, rgbw.g, rgbw.b]
+    .map((channel) => channel.toString(16).padStart(2, "0"))
+    .join("")}`;
+  const dmx = state.channels?.values ?? [];
+
+  return (
+    <div className="flex h-[220px] shrink-0 gap-3 overflow-x-auto border-t border-line bg-surface px-4 py-3">
+      <section className="flex w-[190px] shrink-0 flex-col gap-1">
+        <SectionLabel>SELECIONADOS · {selection.length}</SectionLabel>
+        <div className="flex flex-col gap-0.5 overflow-y-auto">
+          {names.length === 0 ? (
+            <p className="text-[10px] text-dim">nenhum aparelho selecionado</p>
+          ) : (
+            names.map((name, index) => (
+              <button
+                key={`${selection[index]}-${name}`}
+                onClick={() =>
+                  client.send({
+                    cmd: "programmer.select",
+                    fixtures: [selection[index]],
+                    toggle: true,
+                  })
+                }
+                className="flex h-6 items-center justify-between rounded border border-line bg-control px-2 text-left text-[10px] text-ink-label hover:border-hover"
+              >
+                <span className="truncate">{name}</span>
+                <span className="font-mono text-[9px] text-edit">P</span>
+              </button>
+            ))
+          )}
+        </div>
+      </section>
+
+      <section className="flex w-[130px] shrink-0 flex-col gap-1">
+        <SectionLabel>DIMMER</SectionLabel>
+        <div className="flex items-center gap-2">
+          <Dial value={dimmer} onChange={applyDimmer} />
+          <input
+            aria-label="Dimmer"
+            type="number"
+            min={0}
+            max={255}
+            value={dimmer}
+            onChange={(event) => applyDimmer(Number(event.target.value) || 0)}
+            className="h-7 w-[46px] rounded border border-line bg-field px-1 text-center font-mono text-[11px] text-danger"
+          />
+        </div>
+        <p className="font-mono text-[9px] text-dim">{Math.round((dimmer / 255) * 100)}% · 0-255</p>
+      </section>
+
+      <section
+        className="flex w-[150px] shrink-0 flex-col gap-1 opacity-60"
+        title="PAN/TILT chega na issue 21 (posições aplicáveis)"
+      >
+        <SectionLabel>PAN / TILT</SectionLabel>
+        <div className="relative h-[72px] w-full rounded border border-line bg-field">
+          <span className="absolute top-1/2 left-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-edit" />
+        </div>
+        <p className="text-center font-mono text-[9px] text-dim">— / —</p>
+      </section>
+
+      <section className="flex w-[200px] shrink-0 flex-col gap-1">
+        <SectionLabel>COLOR · RGBW</SectionLabel>
+        <div className="flex items-center gap-2">
+          <button
+            aria-label="Roda de cor"
+            title="cor (matiz)"
+            onClick={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              const angle =
+                (Math.atan2(
+                  event.clientY - (rect.top + rect.height / 2),
+                  event.clientX - (rect.left + rect.width / 2),
+                ) *
+                  180) /
+                Math.PI;
+              const [r, g, b] = hueToRgb((angle + 360) % 360);
+              setColor({ r, g, b, w: 0 });
+            }}
+            className="h-[64px] w-[64px] shrink-0 rounded-full"
+            style={{
+              background:
+                "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)",
+            }}
+          />
+          <span
+            className="h-8 w-8 shrink-0 rounded border border-line"
+            style={{ backgroundColor: hex }}
+            title={hex}
+          />
+          <div className="flex flex-1 flex-col gap-0.5">
+            {(["r", "g", "b", "w"] as const).map((channel) => (
+              <label key={channel} className="flex items-center gap-1">
+                <span className="w-2 font-mono text-[9px] text-dim uppercase">{channel}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={255}
+                  value={rgbw[channel]}
+                  aria-label={`Cor ${channel.toUpperCase()}`}
+                  onChange={(event) =>
+                    setColor({ ...rgbw, [channel]: Number(event.target.value) })
+                  }
+                  className="h-1 flex-1 accent-edit"
+                />
+                <span className="w-6 text-right font-mono text-[9px] text-ink">
+                  {rgbw[channel]}
+                </span>
+              </label>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="flex w-[130px] shrink-0 flex-col gap-1 opacity-60" title="TEMPO/BPM na issue 19">
+        <SectionLabel>TEMPO</SectionLabel>
+        <label className="flex items-center gap-1 text-[9px] text-dim">
+          FADE
+          <input
+            disabled
+            value="2.0s"
+            className="h-6 w-[64px] rounded border border-line bg-field px-1 font-mono text-[10px] text-danger"
+          />
+        </label>
+        <label className="flex items-center gap-1 text-[9px] text-dim">
+          DELAY
+          <input
+            disabled
+            value="0.0s"
+            className="h-6 w-[64px] rounded border border-line bg-field px-1 font-mono text-[10px] text-ink"
+          />
+        </label>
+        <div className="flex gap-1">
+          <button disabled className="h-6 flex-1 rounded border border-line bg-control text-[9px] text-dim">
+            128
+          </button>
+          <button disabled className="h-6 w-7 rounded border border-line bg-control text-[9px] text-dim">
+            C
+          </button>
+        </div>
+      </section>
+
+      <section className="flex w-[150px] shrink-0 flex-col gap-1">
+        <SectionLabel>DMX OUT · UNIV 1</SectionLabel>
+        <div className="grid grid-cols-2 gap-x-3 font-mono text-[10px] leading-4">
+          {Array.from({ length: 6 }, (_, index) => (
+            <span key={index} className="flex justify-between">
+              <span className="text-dim">{String(index + 1).padStart(3, "0")}</span>
+              <span className="text-ink">{String(dmx[index] ?? 0).padStart(3, "0")}</span>
+            </span>
+          ))}
+        </div>
+      </section>
+
+      <div className="flex-1" />
+
+      {storeArmed && (
+        <div className="flex h-[76px] w-[200px] shrink-0 flex-col justify-center gap-1 rounded-lg border border-edit bg-edit/10 px-3">
+          <span className="text-[10px] font-medium tracking-[0.08em] text-edit uppercase">
+            Store armado
+          </span>
+          <span className="text-[10px] leading-tight text-edit/80">
+            clique numa célula do console para gravar
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SectionLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="text-[10px] tracking-[0.1em] text-muted uppercase">{children}</span>
+  );
+}
+
+/// Gauge de 270° (track em `--color-track`, valor em âmbar) + slider nativo.
+function Dial({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+  const percent = value / 255;
+  const start = -225;
+  const track = arc(start, start + 270);
+  const level = percent > 0 ? arc(start, start + 270 * percent) : null;
+  return (
+    <div className="flex flex-col items-center">
+      <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden>
+        <path d={track} fill="none" stroke="var(--color-track)" strokeWidth="4" strokeLinecap="round" />
+        {level && (
+          <path d={level} fill="none" stroke="var(--color-edit)" strokeWidth="4" strokeLinecap="round" />
+        )}
+        <circle cx="32" cy="32" r="18" fill="var(--color-control)" stroke="var(--color-line)" />
+        <text
+          x="32"
+          y="36"
+          textAnchor="middle"
+          fill="var(--color-ink)"
+          fontFamily="var(--font-mono)"
+          fontSize="11"
+        >
+          {value}
+        </text>
+      </svg>
+      <input
+        aria-label="Dimmer dial"
+        type="range"
+        min={0}
+        max={255}
+        value={value}
+        onChange={(event) => onChange(Number(event.target.value))}
+        className="h-1 w-[64px] accent-edit"
+      />
+    </div>
+  );
+}
+
+function arc(fromDegrees: number, toDegrees: number): string {
+  const point = (degrees: number) => {
+    const radians = (degrees * Math.PI) / 180;
+    return { x: 32 + 26 * Math.cos(radians), y: 32 + 26 * Math.sin(radians) };
+  };
+  const start = point(fromDegrees);
+  const end = point(toDegrees);
+  const large = toDegrees - fromDegrees > 180 ? 1 : 0;
+  return `M ${start.x} ${start.y} A 26 26 0 ${large} 1 ${end.x} ${end.y}`;
+}
+
+/// Matiz (0–360) em RGB pleno (mesma matemática do `QColor::fromHsv`).
+function hueToRgb(hue: number): [number, number, number] {
+  const channel = (offset: number) => {
+    const k = (offset + hue / 60) % 6;
+    return Math.round(255 * (1 - Math.max(0, Math.min(k, 4 - k, 1))));
+  };
+  return [channel(5), channel(3), channel(1)];
+}

@@ -1,7 +1,7 @@
 # S2 · SHOW · EDIT + BLIND (drawer, chrome, GRAVAR AQUI)
 
 Type: implement
-Status: ready-for-agent
+Status: done
 Blocked by: 05, 06
 
 ## Escopo
@@ -28,3 +28,12 @@ O modo EDIT completo (quadro 02) e o chrome do BLIND (quadro 03): drawer de prog
 
 - Testes de interação (mock de client): seleção via pool e via lista; dimmer/color emitem `programmer.set_value` nos canais certos; STORE armado grava na célula e desarma; BLIND emite `engine.blind` e troca o chrome/status.
 - Comparação visual com os quadros 02 e 03 (drawer, GRAVAR AQUI, fader vermelho, chrome).
+
+## Entrega (22/nov/2026)
+
+- **Drawer** (`console/drawer/ProgrammerDrawer.tsx`, 220px): SELECIONADOS (linhas com badge P, clique remove via `programmer.select toggle`), DIMMER (gauge 270° + slider + input → `programmer.set_dimmer`), PAN/TILT read-only (issue 21), COLOR·RGBW (roda de matiz por `conic-gradient` + swatch + sliders R/G/B/W → `programmer.set_color`), TEMPO read-only (issue 19), `DMX OUT · UNIV 1` (subscribe 12 Hz + primeiros 6 canais) e chip `STORE ARMADO` com a dica do design.
+- **Chrome**: workspace com contorno âmbar no EDIT e vermelho no BLIND; drawer substitui a barra de status no EDIT; BLIND do dock agora liga `engine.blind` (estado do engine) e a barra mostra `BLIND ATIVO · NADA VAI PARA A SAÍDA DMX` / `SAÍDA CONGELADA`.
+- **Pools reais**: grupo aceso quando todas as fixtures estão na seleção (`programmer.state`), clique = `programmer.select {groups, toggle}`; paleta = `programmer.apply_palette`.
+- **Grade**: com STORE armado e programmer preenchido a célula vazia vira `GRAVAR AQUI` (âmbar) e grava `programmer.store`; sem programmer cai no `dmxdump.to_scene`; sem STORE segue `scene.create`.
+- **Dock**: CLEAR limpa valores + seleção; UPDATE segue desabilitado (issue 13).
+- **Testes**: console (BLIND emite `engine.blind`, mensagem vermelha) + SHOW (drawer dimmer/cor/subscribe, paleta aplicada, grupo via `programmer.state`, STORE do programmer). UI 42 verdes. QA visual a 1920×1080 com o engine real no `/tmp/palettes.qxw`.

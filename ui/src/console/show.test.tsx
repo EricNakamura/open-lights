@@ -153,8 +153,8 @@ describe("SHOW · LIVE (S1)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("pools de paletas: swatch de cor e linha de posição (E2a)", () => {
-    const { container } = setup();
+  it("pools de paletas: swatch de cor e aplicar paleta nos selecionados", () => {
+    const { container, sent } = setup();
     const swatch = container.querySelector('[aria-label="Cor Branco Quente"]') as HTMLElement;
     expect(swatch).toBeTruthy();
     expect(swatch.style.backgroundColor).toBe("rgb(255, 233, 196)");
@@ -164,11 +164,72 @@ describe("SHOW · LIVE (S1)", () => {
     )!;
     expect(position).toBeTruthy();
     act(() => position.click());
-    expect(position.className).toContain("border-edit");
+    expect(sent).toContainEqual({ cmd: "programmer.apply_palette", id: 1 });
+  });
+
+  it("drawer do EDIT: dimmer, cor e DMX OUT", () => {
+    const { container, sent, store } = setup();
+    const edit = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Edit",
+    )!;
+    act(() => edit.click());
+    expect(container.textContent).toContain("SELECIONADOS · 0");
+    expect(container.textContent).toContain("DMX OUT · UNIV 1");
+    expect(sent).toContainEqual({ cmd: "subscribe", channels: [0], channels_hz: 12 });
+
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    const dimmer = container.querySelector('input[aria-label="Dimmer"]') as HTMLInputElement;
+    act(() => {
+      setter.call(dimmer, "200");
+      dimmer.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(sent).toContainEqual({ cmd: "programmer.set_dimmer", value: 200 });
+
+    const red = container.querySelector('input[aria-label="Cor R"]') as HTMLInputElement;
+    act(() => {
+      setter.call(red, "10");
+      red.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(sent).toContainEqual({
+      cmd: "programmer.set_color",
+      red: 10,
+      green: 255,
+      blue: 255,
+      white: 0,
+    });
+
+    act(() =>
+      store.apply({
+        event: "channels.values",
+        universe: 0,
+        from: 0,
+        values: [1, 2, 3, 4, 5, 6],
+      }),
+    );
+    expect(container.textContent).toContain("DMX OUT · UNIV 1");
+  });
+
+  it("STORE com programmer grava a cena via programmer.store", () => {
+    const { container, sent, store } = setup();
+    vi.stubGlobal("prompt", vi.fn(() => "Cena programmer"));
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [0],
+        values: [{ fixture: 0, channel: 2, value: 99 }],
+      }),
+    );
+    const storeButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Store",
+    )!;
+    act(() => storeButton.click());
+    act(() => (container.querySelector('[aria-label="Célula 03 vazia"]') as HTMLElement).click());
+    expect(sent).toContainEqual({ cmd: "programmer.store", name: "Cena programmer" });
+    vi.unstubAllGlobals();
   });
 
   it("bancada mostra valor e emite widget.set_value; pool alterna seleção", () => {
-    const { container, sent } = setup();
+    const { container, sent, store } = setup();
     expect(container.textContent).toContain("Global Transition");
     expect(container.textContent).toContain("1 BANCADA");
     expect(container.textContent).toContain("0%");
@@ -187,6 +248,8 @@ describe("SHOW · LIVE (S1)", () => {
       (button) => button.textContent === "FRONTAL",
     )!;
     act(() => grupo.click());
+    expect(sent).toContainEqual({ cmd: "programmer.select", groups: [0], toggle: true });
+    act(() => store.apply({ event: "programmer.state", selection: [0, 1], values: [] }));
     expect(grupo.className).toContain("border-edit");
   });
 });

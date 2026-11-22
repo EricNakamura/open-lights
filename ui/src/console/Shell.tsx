@@ -1,5 +1,5 @@
 //! Shell do console: TopBar + área de trabalho + dock direito. O contexto de
-//! UI (LIVE/EDIT, blind, STORE armado) mora aqui.
+//! UI (LIVE/EDIT, STORE armado) mora aqui; blind/programmer vêm do engine.
 
 import { useMemo, useState, useSyncExternalStore } from "react";
 import type { EngineClient } from "../protocol";
@@ -23,11 +23,10 @@ export function Shell({
 }) {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [mode, setMode] = useState<ConsoleMode>("live");
-  const [blind, setBlind] = useState(false);
   const [storeArmed, setStoreArmed] = useState(false);
   const ui = useMemo(
-    () => ({ mode, setMode, blind, setBlind, storeArmed, setStoreArmed }),
-    [mode, blind, storeArmed],
+    () => ({ mode, setMode, storeArmed, setStoreArmed }),
+    [mode, storeArmed],
   );
   return (
     <ConsoleContext.Provider value={ui}>
@@ -35,7 +34,7 @@ export function Shell({
         <TopBar state={state} client={client} onSetup={onSetup} onLegacy={onLegacy} />
         <div className="flex min-h-0 flex-1">
           <main className="min-h-0 min-w-0 flex-1">{children}</main>
-          <SideDock />
+          <SideDock client={client} blind={state.blind} />
         </div>
       </div>
     </ConsoleContext.Provider>

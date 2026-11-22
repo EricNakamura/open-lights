@@ -17,11 +17,11 @@ export function TopBar({
   onSetup: () => void;
   onLegacy: () => void;
 }) {
-  const { mode, setMode, blind } = useConsole();
+  const { mode, setMode } = useConsole();
   return (
     <header
       className={`flex h-[60px] shrink-0 items-center gap-3 border-b bg-surface px-4 ${
-        blind ? "border-danger" : "border-line"
+        state.blind ? "border-danger" : "border-line"
       }`}
     >
       <div className="flex flex-1 items-center gap-2">

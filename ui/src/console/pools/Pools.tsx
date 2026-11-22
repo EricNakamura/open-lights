@@ -1,27 +1,29 @@
 //! Pools do console (referência quadro 01): GRUPOS, CORES e POSIÇÕES & EFEITOS.
 //! GRUPOS vem de `groups.list`; CORES/POSIÇÕES das paletas do `.qxw`
-//! (`palettes.list`, E2a). Aplicar paleta nos selecionados chega na E2b.
+//! (`palettes.list`). O grupo fica aceso quando todas as fixtures dele estão na
+//! seleção do programmer; clicar alterna a seleção (E2b) e clicar numa paleta
+//! aplica nos selecionados.
 
 import type { GroupInfo, PaletteInfo } from "../../protocol";
 import { SectionHead } from "../SectionHead";
 
 export function Pools({
   groups,
-  selectedGroups,
+  selection,
   onToggleGroup,
   palettes,
-  selectedPalettes,
-  onTogglePalette,
+  onApplyPalette,
 }: {
   groups: GroupInfo[];
-  selectedGroups: Set<number>;
+  selection: number[];
   onToggleGroup: (id: number) => void;
   palettes: PaletteInfo[];
-  selectedPalettes: Set<number>;
-  onTogglePalette: (id: number) => void;
+  onApplyPalette: (id: number) => void;
 }) {
   const colors = palettes.filter((palette) => palette.type === "Color");
   const positions = palettes.filter((palette) => palette.type !== "Color");
+  const selected = new Set(selection);
+
   return (
     <aside className="flex w-[280px] shrink-0 flex-col gap-3 overflow-y-auto border-r border-line bg-surface px-[13px] py-[13px]">
       <section className="flex flex-col gap-2">
@@ -31,7 +33,8 @@ export function Pools({
         ) : (
           <div className="grid grid-cols-2 gap-x-1.5 gap-y-2.5">
             {groups.map((group) => {
-              const active = selectedGroups.has(group.id);
+              const active =
+                group.fixtures.length > 0 && group.fixtures.every((id) => selected.has(id));
               return (
                 <button
                   key={group.id}
@@ -57,21 +60,16 @@ export function Pools({
           <Empty label="sem paletas no show" />
         ) : (
           <div className="grid grid-cols-6 gap-x-[7.6px] gap-y-2.5">
-            {colors.map((palette) => {
-              const active = selectedPalettes.has(palette.id);
-              return (
-                <button
-                  key={palette.id}
-                  onClick={() => onTogglePalette(palette.id)}
-                  title={palette.name || "cor"}
-                  aria-label={`Cor ${palette.name || palette.id}`}
-                  className={`h-9 w-9 rounded-[4px] border ${
-                    active ? "border-edit ring-1 ring-edit" : "border-line"
-                  }`}
-                  style={{ backgroundColor: swatch(palette.value) }}
-                />
-              );
-            })}
+            {colors.map((palette) => (
+              <button
+                key={palette.id}
+                onClick={() => onApplyPalette(palette.id)}
+                title={`${palette.name || "cor"} (aplicar nos selecionados)`}
+                aria-label={`Cor ${palette.name || palette.id}`}
+                className="h-9 w-9 rounded-[4px] border border-line hover:border-edit"
+                style={{ backgroundColor: swatch(palette.value) }}
+              />
+            ))}
           </div>
         )}
       </section>
@@ -82,23 +80,16 @@ export function Pools({
           <Empty label="sem paletas no show" />
         ) : (
           <div className="flex flex-col gap-1.5">
-            {positions.map((palette) => {
-              const active = selectedPalettes.has(palette.id);
-              return (
-                <button
-                  key={palette.id}
-                  onClick={() => onTogglePalette(palette.id)}
-                  title={`${palette.type} · ${palette.name || palette.id}`}
-                  className={`h-[30px] truncate rounded-md border px-2.5 text-left text-[10px] tracking-[0.06em] uppercase ${
-                    active
-                      ? "border-edit bg-edit/20 text-edit"
-                      : "border-line bg-control text-ink-label hover:border-hover"
-                  }`}
-                >
-                  {palette.name || palette.type}
-                </button>
-              );
-            })}
+            {positions.map((palette) => (
+              <button
+                key={palette.id}
+                onClick={() => onApplyPalette(palette.id)}
+                title={`${palette.type} · aplicar nos selecionados`}
+                className="h-[30px] truncate rounded-md border border-line bg-control px-2.5 text-left text-[10px] tracking-[0.06em] text-ink-label uppercase hover:border-hover"
+              >
+                {palette.name || palette.type}
+              </button>
+            ))}
           </div>
         )}
       </section>

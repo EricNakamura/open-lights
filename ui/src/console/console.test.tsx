@@ -75,19 +75,32 @@ describe("console (shell S0)", () => {
     expect(sent).toContainEqual({ cmd: "engine.blackout", on: true });
   });
 
-  it("STORE arma/desarma e o blind mostra a mensagem vermelha no status", () => {
-    const { container } = setup();
-    const store = [...container.querySelectorAll("button")].find(
+  it("STORE arma/desarma e o BLIND manda engine.blind", () => {
+    const { container, sent, store } = setup();
+    const storeButton = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Store",
     )!;
-    act(() => store.click());
-    expect(store.className).toContain("border-edit");
+    act(() => storeButton.click());
+    expect(storeButton.className).toContain("border-edit");
 
-    // BLIND fica desabilitado até a issue 06 — mexer na UI só pelo contexto.
     const blindButton = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Blind",
     )!;
-    expect(blindButton.hasAttribute("disabled")).toBe(true);
+    act(() => blindButton.click());
+    expect(sent).toContainEqual({ cmd: "engine.blind", on: true });
+
+    act(() =>
+      store.apply({
+        event: "engine.state",
+        mode: "operate",
+        blackout: false,
+        grandmaster: 128,
+        global_transition_ms: 0,
+        blind: true,
+      }),
+    );
+    expect(container.textContent).toContain("BLIND ATIVO · NADA VAI PARA A SAÍDA DMX");
+    expect(container.textContent).toContain("SAÍDA CONGELADA");
   });
 
   it("SETUP navega e o Clássicas chama onLegacy", () => {

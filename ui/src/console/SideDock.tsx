@@ -1,11 +1,12 @@
-//! Dock direito do console (STORE/UPDATE/CLEAR/BLIND). STORE arma o store;
-//! UPDATE/CLEAR esperam o programmer (issue 05/13) e BLIND espera o engine
-//! (issue 06) — por ora ficam desabilitados com dica.
+//! Dock direito do console (STORE/UPDATE/CLEAR/BLIND). STORE arma a gravação;
+//! CLEAR limpa o programmer; BLIND liga o blind do engine; UPDATE espera a
+//! issue 13.
 
+import type { EngineClient } from "../protocol";
 import { useConsole } from "./ConsoleContext";
 
-export function SideDock() {
-  const { storeArmed, setStoreArmed, blind, setBlind } = useConsole();
+export function SideDock({ client, blind }: { client: EngineClient; blind: boolean }) {
+  const { storeArmed, setStoreArmed } = useConsole();
   return (
     <aside className="flex w-[80px] shrink-0 flex-col items-center gap-2 bg-surface pt-3">
       <DockButton
@@ -19,16 +20,22 @@ export function SideDock() {
       <DockButton label="Update" disabled title="TODO issue 13 (UPDATE de célula)">
         <UpdateIcon />
       </DockButton>
-      <DockButton label="Clear" disabled title="TODO issue 05 (programmer)">
+      <DockButton
+        label="Clear"
+        title="Limpar o programmer (valores + seleção)"
+        onClick={() => {
+          client.send({ cmd: "programmer.clear" });
+          client.send({ cmd: "programmer.clear_selection" });
+        }}
+      >
         <ClearIcon />
       </DockButton>
       <DockButton
         label="Blind"
-        disabled
-        title="TODO issue 06 (blind no engine)"
         active={blind}
         tone="danger"
-        onClick={() => setBlind(!blind)}
+        title="Blind: congela a saída Art-Net"
+        onClick={() => client.send({ cmd: "engine.blind", on: !blind })}
       >
         <BlindIcon />
       </DockButton>
