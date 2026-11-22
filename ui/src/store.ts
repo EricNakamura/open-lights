@@ -7,6 +7,7 @@ import type {
   FixtureDefInfo,
   FixtureInfo,
   FunctionInfo,
+  GroupInfo,
   RgbMatrixMapEvent,
   RgbMatrixStateEvent,
   SceneStateEvent,
@@ -39,8 +40,8 @@ export interface AppState {
   fixtures: FixtureInfo[];
   patch: UniversePatchInfo[];
   fixtureDefs: FixtureDefInfo[];
+  groups: GroupInfo[];
 }
-
 export const initialState: AppState = {
   status: "connecting",
   mode: "design",
@@ -65,6 +66,7 @@ export const initialState: AppState = {
   fixtures: [],
   patch: [],
   fixtureDefs: [],
+  groups: [],
 };
 
 export class AppStore {
@@ -179,6 +181,8 @@ export function reduce(state: AppState, event: Event): AppState {
       return { ...state, matrixMaps: { ...state.matrixMaps, [event.id]: event } };
     case "fixtures.list":
       return { ...state, fixtures: event.fixtures };
+    case "groups.list":
+      return { ...state, groups: event.groups };
     case "patch.list":
       return { ...state, patch: event.universes };
     case "fixture_defs.list":

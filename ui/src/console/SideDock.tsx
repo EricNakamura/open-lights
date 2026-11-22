@@ -1,0 +1,115 @@
+//! Dock direito do console (STORE/UPDATE/CLEAR/BLIND). STORE arma o store;
+//! UPDATE/CLEAR esperam o programmer (issue 05/13) e BLIND espera o engine
+//! (issue 06) — por ora ficam desabilitados com dica.
+
+import { useConsole } from "./ConsoleContext";
+
+export function SideDock() {
+  const { storeArmed, setStoreArmed, blind, setBlind } = useConsole();
+  return (
+    <aside className="flex w-[80px] shrink-0 flex-col items-center gap-2 bg-surface pt-3">
+      <DockButton
+        label="Store"
+        active={storeArmed}
+        tone="edit"
+        onClick={() => setStoreArmed(!storeArmed)}
+      >
+        <StoreIcon />
+      </DockButton>
+      <DockButton label="Update" disabled title="TODO issue 13 (UPDATE de célula)">
+        <UpdateIcon />
+      </DockButton>
+      <DockButton label="Clear" disabled title="TODO issue 05 (programmer)">
+        <ClearIcon />
+      </DockButton>
+      <DockButton
+        label="Blind"
+        disabled
+        title="TODO issue 06 (blind no engine)"
+        active={blind}
+        tone="danger"
+        onClick={() => setBlind(!blind)}
+      >
+        <BlindIcon />
+      </DockButton>
+    </aside>
+  );
+}
+
+function DockButton({
+  label,
+  children,
+  onClick,
+  active,
+  tone,
+  disabled,
+  title,
+}: {
+  label: string;
+  children: React.ReactNode;
+  onClick?: () => void;
+  active?: boolean;
+  tone?: "edit" | "danger";
+  disabled?: boolean;
+  title?: string;
+}) {
+  const activeClass =
+    tone === "edit" ? "border-edit text-edit" : "border-danger text-danger";
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      title={title ?? label}
+      className={`flex h-[60px] w-[58px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border bg-control ${
+        active ? activeClass : "border-line text-muted hover:text-ink-label"
+      } ${disabled ? "cursor-not-allowed opacity-40" : ""}`}
+    >
+      {children}
+      <span className="text-[10px] tracking-[0.1em] uppercase">{label}</span>
+    </button>
+  );
+}
+
+function StoreIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <circle cx="8" cy="8" r="6.25" stroke="currentColor" strokeWidth="1.5" />
+      <circle cx="8" cy="8" r="2" fill="currentColor" />
+    </svg>
+  );
+}
+
+function UpdateIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path
+        d="M3 13h2.2L13 5.2 10.8 3 3 10.8V13Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function ClearIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path d="M10 3 5 8l5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function BlindIcon() {
+  return (
+    <svg width="18" height="16" viewBox="0 0 18 16" fill="none" aria-hidden>
+      <path
+        d="M4.2 4.2C2.7 5.3 1.6 6.8 1 8c1.3 2.6 4.4 4.5 8 4.5 1.5 0 2.9-.4 4.1-1M7 3.8A9.6 9.6 0 0 1 9 3.5c3.6 0 6.7 1.9 8 4.5-.6 1.2-1.6 2.5-3 3.5"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+      <path d="M2.5 2.5l13 11" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}

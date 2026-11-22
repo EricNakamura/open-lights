@@ -67,6 +67,13 @@ export interface FixtureInfo {
   model: string;
 }
 
+export interface GroupInfo {
+  id: number;
+  name: string;
+  fixtures: number[];
+  size: { x: number; y: number };
+}
+
 export type SceneStateEvent = {
   event: "scene.state";
   id: number;
@@ -126,6 +133,7 @@ export type Event =
   | RgbMatrixStateEvent
   | RgbMatrixMapEvent
   | { event: "fixtures.list"; fixtures: FixtureInfo[] }
+  | { event: "groups.list"; groups: GroupInfo[] }
   | { event: "patch.list"; universes: UniversePatchInfo[] }
   | { event: "fixture_defs.list"; defs: FixtureDefInfo[] }
   | { event: "state"; mode: EngineMode; blackout: boolean; grandmaster: number; global_transition_ms: number; universes: number; running: number[]; buttons: { id: number; value: number }[]; sliders: { id: number; value: number }[]; speed_dials: { id: number; ms: number; factor: number }[]; frames: { id: number; page: number }[]; project: { path: string; dirty: boolean } }
@@ -167,6 +175,10 @@ export type Command =
   | { cmd: "query.fixtures" }
   | { cmd: "query.patch" }
   | { cmd: "query.fixture_defs" }
+  | { cmd: "query.groups" }
+  | { cmd: "group.create"; name: string }
+  | { cmd: "group.set_fixtures"; id: number; fixtures: number[] }
+  | { cmd: "group.delete"; id: number }
   | { cmd: "fixture.set_patch"; id: number; universe?: number; address?: number; name?: string }
   | { cmd: "fixture.add"; manufacturer: string; model: string; mode: string; universe: number; address: number; name: string }
   | { cmd: "fixture.delete"; id: number }

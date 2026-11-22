@@ -1,7 +1,7 @@
 # S0 · Fundação visual (tokens, fontes, shell, rota)
 
 Type: implement
-Status: ready-for-agent
+Status: done
 Blocked by: —
 
 ## Escopo
@@ -22,3 +22,11 @@ Fundação do redesenho: tokens Tailwind, fontes empacotadas, shell do console (
 
 - Shell renderiza com os tokens e fontes da referência; MASTER e BLACKOUT operam o engine; SETUP navega para a rota (vazia nesta fatia).
 - Teste smoke do Shell (renderiza, MASTER emite `grandmaster.set`, BLACKOUT alterna).
+
+## Entrega (22/nov/2026)
+
+- **Tokens** em `@theme` (`ui/src/styles.css`) + `@font-face` (Inter var + JetBrains Mono var, subsets latin, empacotadas em `ui/public/fonts` com README/OFL). CSS antigo intacto (classes das telas clássicas).
+- **Shell** (`ui/src/console/`): `Shell/TopBar/SideDock/StatusBar/ConsoleContext` + `ConsoleApp` (rota SHOW ⇄ SETUP) e stubs `ShowScreen`/`SetupScreen` que as fatias S1/S3 preenchem. MASTER → `grandmaster.set`, BLACKOUT → `engine.blackout`; BPM é placeholder (issue 19); UPDATE/CLEAR/BLIND desabilitados com TODO (issues 05/06/13).
+- **Telas antigas**: saíram da navegação para `ui/src/legacy/LegacyApp.tsx` (shell antigo completo, com Design/Operate/Panic/GM), alcançáveis pelo botão temporário "Clássicas" no TopBar — some no S5 (issue 22). `App.tsx` agora roteia console ⇄ clássicas e envia `query.groups` no welcome.
+- **Cliente**: tipos do `groups.list` (E1) no `protocol.ts`/`store.ts`.
+- **Testes**: `ui/src/console/console.test.tsx` (4 casos: copy do shell, MASTER/BLACKOUT, STORE armando + BLIND desabilitado, navegação SETUP/Clássicas). Suíte UI 19 verdes; `cargo test` 181 verdes.

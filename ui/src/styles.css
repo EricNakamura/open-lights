@@ -1,5 +1,53 @@
 @import "tailwindcss";
 
+/* ── Fontes do console (offline; ver ui/public/fonts/README.md) ───────────── */
+
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/inter-var.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrains-mono-var.woff2") format("woff2");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ── Tokens do console redesign (ui_ux/referencia.xml) ────────────────────── */
+/* Extração e papéis: .scratch/console-redesign/research/01-referencia.md      */
+
+@theme {
+  --font-ui: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* superfícies */
+  --color-app: #121418; /* fundo do app/canvas */
+  --color-surface: #1b1e24; /* header, pools, cards */
+  --color-control: #22262e; /* botões, pills, faders, tabela */
+  --color-raised: #232730; /* controle elevado */
+  --color-track: #333842; /* trilhos e divisórias internas */
+  --color-line: #2a2e37; /* borda hairline */
+  --color-field: #14171c; /* campos e borda de célula vazia */
+  --color-field-alt: #171a20;
+
+  /* texto */
+  --color-ink: #e6e8ec; /* nomes e valores */
+  --color-ink-label: #c8ccd4; /* rótulo de botão */
+  --color-muted: #9aa1ad; /* rótulo de seção */
+  --color-dim: #6e7683; /* metas, hints, disabled */
+  --color-hover: #4a4f58;
+
+  /* sinais */
+  --color-accent: #00e5a0; /* operação (verde) */
+  --color-danger: #ff4d4d; /* alerta/blind/pisco (vermelho) */
+  --color-edit: #ffb020; /* edição/store (âmbar) */
+}
+
 :root {
   color-scheme: dark;
   --bg: #14161a;
@@ -11,7 +59,7 @@
   --active: #35b86b;
   --monitor: #c9962a;
   --danger: #c94a3a;
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
 }
 
 * { box-sizing: border-box; }

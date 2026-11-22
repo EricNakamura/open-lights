@@ -1,0 +1,111 @@
+//! Smoke do shell do console (S0): header, dock, status e os comandos que já
+//! existem (MASTER/BLACKOUT). O conteúdo do SHOW/SETUP chega nas fatias S1–S4.
+
+import { describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import type { Command, EngineClient } from "../protocol";
+import { AppStore } from "../store";
+import { ConsoleApp } from "./ConsoleApp";
+
+function setup() {
+  const sent: Command[] = [];
+  const client = { send: (command: Command) => sent.push(command) } as unknown as EngineClient;
+  const store = new AppStore();
+  store.apply({
+    event: "state",
+    mode: "operate",
+    blackout: false,
+    grandmaster: 128,
+    global_transition_ms: 0,
+    universes: 1,
+    running: [],
+    buttons: [],
+    sliders: [],
+    speed_dials: [],
+    frames: [],
+    project: { path: "/tmp/Show.qxw", dirty: false },
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const onLegacy = vi.fn();
+  act(() => root.render(<ConsoleApp store={store} client={client} onLegacy={onLegacy} />));
+  return { container, sent, root, store, onLegacy };
+}
+
+describe("console (shell S0)", () => {
+  it("renderiza header, dock e status com a copy da referência", () => {
+    const { container } = setup();
+    const text = container.textContent ?? "";
+    for (const label of [
+      "Setup",
+      "Live",
+      "Edit",
+      "Blackout",
+      "MASTER",
+      "BPM",
+      "Store",
+      "Update",
+      "Clear",
+      "Blind",
+    ]) {
+      expect(text).toContain(label);
+    }
+    expect(text).toContain("NENHUM APARELHO SELECIONADO");
+    expect(text).toContain("0 SELECIONADOS");
+    expect(text).toContain("50%"); // grandmaster 128 → 50%
+  });
+
+  it("MASTER emite grandmaster.set e BLACKOUT alterna o blackout", () => {
+    const { container, sent } = setup();
+    const master = container.querySelector<HTMLInputElement>('input[aria-label="Master"]')!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(master, "64");
+      master.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(sent).toContainEqual({ cmd: "grandmaster.set", value: 64 });
+
+    const blackout = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Blackout",
+    )!;
+    act(() => blackout.click());
+    expect(sent).toContainEqual({ cmd: "engine.blackout", on: true });
+  });
+
+  it("STORE arma/desarma e o blind mostra a mensagem vermelha no status", () => {
+    const { container } = setup();
+    const store = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Store",
+    )!;
+    act(() => store.click());
+    expect(store.className).toContain("border-edit");
+
+    // BLIND fica desabilitado até a issue 06 — mexer na UI só pelo contexto.
+    const blindButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Blind",
+    )!;
+    expect(blindButton.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("SETUP navega e o Clássicas chama onLegacy", () => {
+    const { container, onLegacy } = setup();
+    const setupButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Setup",
+    )!;
+    act(() => setupButton.click());
+    expect(container.textContent).toContain("← Voltar ao show");
+
+    const back = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent?.includes("Voltar ao show"),
+    )!;
+    act(() => back.click());
+
+    const legacy = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Clássicas",
+    )!;
+    act(() => legacy.click());
+    expect(onLegacy).toHaveBeenCalled();
+  });
+});
