@@ -24,5 +24,5 @@ Refs: `issues/04-e2a-paletas.md`, `qlcpalette.cpp` (Shutter/Gobo/Zoom).
 
 - **Pan/Tilt/PanTilt aplicáveis**: `RuntimeFixture` ganhou `pan_max`/`tilt_max` (lidos do `<Mode><Physical><Focus PanMax/TiltMax>`, com fallback na def e no default do fork 360/270) e `position_to_values` (graus → MSB + LSB `*Fine`, `chDone` por head). As paletas `Pan`, `Tilt` e `PanTilt` agora resolvem valores e o pool POSIÇÕES aplica nos selecionados.
 - **Drawer**: PAN/TILT virou interativo — pad (clique → pan 0–360 / tilt 0–270), inputs numéricos e `programmer.set_pan_tilt` (graus → DMX por fixture).
-- **Testes**: paleta Pan/Tilt/PanTilt com def sintética de moving head (3ch com PanFine) e `programmer.set_pan_tilt` no engine; drawer no `show.test`. Rust 199 verdes; UI 53. O corpus (MiniLED) não tem Pan/Tilt — a validação visual depende do show real do Eric.
+- **Testes**: paleta Pan/Tilt/PanTilt com def sintética de moving head (3ch com PanFine) e `programmer.set_pan_tilt` no engine; drawer no `show.test`. Rust 198 verdes; UI 53. O corpus (MiniLED) não tem Pan/Tilt — a validação visual depende do show real do Eric.
 - **Pendente nesta issue**: Shutter/Gobo/Zoom/Position3D aplicáveis, fanning (issue 11) e edição/criação de paletas na UI.

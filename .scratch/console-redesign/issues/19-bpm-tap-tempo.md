@@ -27,5 +27,5 @@ Refs: `crates/engine/src/clock.rs` (Tick.beat), `scene.rs` do fork (`tempoType`)
 - **Engine**: `MasterTimer::set_bpm`/`bpm()` ligam o gerador de batidas interno (`BeatClock` do `<BeatGenerator>`): BPM 0 desliga, >0 passa a bater a cada `60000/BPM` ms. O BPM aparece em `engine.state`/`state`.
 - **Protocolo**: `engine.set_bpm { bpm }` → `engine.state` com `bpm`.
 - **UI**: o chip BPM do header virou input numérico (0–300; vazio = —) e o TEMPO do drawer ganhou `TAP` (até 4 intervalos numa janela de 3 s) e `C` (limpa). `lib/tap.ts` com testes (120 BPM a 500 ms; média; janela).
-- **Testes**: `tapBpm` (UI), `engine.set_bpm` no protocolo. QA real: input 120 → `query.state.bpm = 120`; C → 0. Rust 200 verdes; UI 56.
+- **Testes**: `tapBpm` (UI), `engine.set_bpm` no protocolo. QA real: input 120 → `query.state.bpm = 120`; C → 0. Rust 198 verdes; UI 56.
 - **Nota**: o BPM é de sessão (não grava no `.qxw`; o `<BeatGenerator>` do arquivo permanece). As funções em Beats (cenas/chasers) passam a seguir a batida.
