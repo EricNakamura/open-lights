@@ -1,7 +1,7 @@
 # S1 · SHOW · LIVE (pools, grade de cenas, bancadas, status)
 
 Type: implement
-Status: ready-for-agent
+Status: done
 Blocked by: 01, 02
 
 ## Escopo
@@ -21,3 +21,12 @@ A tela viva da referência: shell (01) + pools + grade `PLAYBACK · PÁGINA 1` +
 
 - Smoke tests com estado fake: célula por kind/estado, click emite `function.set_status`, `+` cria cena, STORE armado cria cena via dump, bancada emite `widget.set_value`, meta de cenas correta.
 - Comparação visual com o quadro 01 da referência (grid/pools/bancadas/status).
+
+## Entrega (22/nov/2026)
+
+- **Pools** (`console/pools/Pools.tsx`): GRUPOS reais (`groups.list`, botões 124×32, seleção âmbar); CORES e POSIÇÕES & EFEITOS com estado vazio honesto (“sem paletas no show”) até a issue 04.
+- **Grade** (`console/grid/PlaybackGrid.tsx`): células = funções em ordem, 11 colunas, pitch 190px (3 linhas visíveis), 33 slots mínimos; Scene verde / RGBMatrix vermelho / demais âmbar (10% parada, 20% rodando via `state.running`); número + nome + `fade_in` (ms→s, `query.scene` cacheado no store); clique alterna `function.set_status`; vazias tracejadas com `+` no hover — `scene.create` ou, com STORE armado, `dmxdump.to_scene`; meta `N/48 CENAS`.
+- **Bancadas** (`console/bank/Bank.tsx`): uma coluna por widget `slider` (181px), trilho/level/thumb da referência, input nativo invisível (drag/teclado) → `widget.set_value`; botão por `slider_mode` (submaster→FLASH com restauração no release, playback→GO, level→TOGGLE; `global_transition` sem botão); meta singular/plural.
+- **ShowScreen**: pools + grade rolável + bancada + StatusBar (drawer colapsado); efeito de `query.scene` sem depender de `sceneStates` (evitava re-disparo em herd O(n²) — 18 queries por carga).
+- **Colisões de CSS legado corrigidas**: `.grid`/`.cell` do Monitor (e `.cell` do patch dos Editores) renomeados para `monitor-grid`/`monitor-cell`/`patch-cell` — o CSS antigo vinha depois das utilities e sobrescrevia `grid-cols-11`/`gap` da grade nova.
+- **Testes**: `console/show.test.tsx` (4 casos: kind/estado/fade/metas, toggle, criação/dump com STORE, fader + seleção de grupo). UI 23 verdes; Rust 181 verdes; comparação visual com o quadro 01 baterada a 1920×1080 (desvios esperados: 1 bancada do corpus, sem paletas).

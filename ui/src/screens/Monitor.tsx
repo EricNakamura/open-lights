@@ -19,7 +19,7 @@ export function Monitor({ client, state }: { client: EngineClient; state: AppSta
     const value = channelValue(state, universe, channel);
     const tone = value === null ? "none" : value > 200 ? "high" : value > 60 ? "mid" : value > 0 ? "low" : "zero";
     cells.push(
-      <div className={`cell ${tone}`} key={channel} title={`canal ${channel}`}>
+      <div className={`monitor-cell ${tone}`} key={channel} title={`canal ${channel}`}>
         <span className="cell-number">{channel}</span>
         <span className="cell-value">{value ?? "–"}</span>
       </div>,
@@ -41,7 +41,7 @@ export function Monitor({ client, state }: { client: EngineClient; state: AppSta
         </label>
         <span className="monitor-hint">valores DMX (pós-GM) · 25 Hz</span>
       </div>
-      <div className="grid">{cells}</div>
+      <div className="monitor-grid">{cells}</div>
     </div>
   );
 }

@@ -96,7 +96,7 @@ describe("Monitor", () => {
     store.apply({ event: "channels.values", universe: 0, from: 0, values: [10, 20, 30] });
     const container = render(<Monitor client={client} state={store.getSnapshot()} />);
     expect(sent[0]).toEqual({ cmd: "subscribe", channels: [0], channels_hz: 25 });
-    const cells = [...container.querySelectorAll(".cell")];
+    const cells = [...container.querySelectorAll(".monitor-cell")];
     expect(cells.length).toBe(512);
     expect(cells[1].textContent).toContain("20");
     expect(cells[1].className).toContain("low");

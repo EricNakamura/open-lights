@@ -28,7 +28,7 @@ export function ConsoleApp({
       onSetup={() => setView("setup")}
       onLegacy={onLegacy}
     >
-      <ShowScreen />
+      <ShowScreen store={store} client={client} />
     </Shell>
   );
 }

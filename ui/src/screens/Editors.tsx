@@ -612,7 +612,7 @@ function PatchMap({ fixtures }: { fixtures: AppState["fixtures"] }) {
                 const owners = inside.filter(
                   (fixture) => channel >= fixture.address && channel < fixture.address + fixture.channels,
                 );
-                const classes = ["cell"];
+                const classes = ["patch-cell"];
                 if (owners.length > 0) classes.push("used");
                 if (owners.length > 1) classes.push("overlap");
                 const title = owners.length

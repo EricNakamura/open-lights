@@ -183,9 +183,9 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .patch { padding: 10px 14px; }
 .patch h4 { margin: 10px 0 6px; font-size: 13px; }
 .patch-grid { display: grid; grid-template-columns: repeat(32, 1fr); gap: 2px; }
-.patch-grid .cell { height: 12px; border-radius: 2px; background: #202329; }
-.patch-grid .cell.used { background: var(--accent); }
-.patch-grid .cell.overlap { background: var(--danger); }
+.patch-grid .patch-cell { height: 12px; border-radius: 2px; background: #202329; }
+.patch-grid .patch-cell.used { background: var(--accent); }
+.patch-grid .patch-cell.overlap { background: var(--danger); }
 .add-fixture { padding: 8px 0; }
 .add-fixture select, .add-fixture input { background: #191c21; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; }
 .add-fixture input[type="number"] { width: 72px; }
@@ -211,18 +211,18 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .channel-reset { background: transparent; border: none; color: var(--dim); cursor: pointer; }
 .channel-reset:hover { color: var(--text); }
 
-.grid { display: grid; grid-template-columns: repeat(16, minmax(48px, 1fr)); gap: 2px; padding: 10px 12px; }
-.cell {
+.monitor-grid { display: grid; grid-template-columns: repeat(16, minmax(48px, 1fr)); gap: 2px; padding: 10px 12px; }
+.monitor-cell {
   display: flex; flex-direction: column; align-items: center;
   border: 1px solid var(--line); border-radius: 3px; padding: 2px;
   font-size: 11px; background: #1a1d22;
 }
 .cell-number { font-size: 9px; color: var(--dim); }
-.cell.zero .cell-value { color: #555b66; }
-.cell.low .cell-value { color: #7fa4c9; }
-.cell.mid .cell-value { color: #d8dbe2; }
-.cell.high { background: #223328; border-color: var(--active); }
-.cell.high .cell-value { color: #8fe0b0; font-weight: 600; }
+.monitor-cell.zero .cell-value { color: #555b66; }
+.monitor-cell.low .cell-value { color: #7fa4c9; }
+.monitor-cell.mid .cell-value { color: #d8dbe2; }
+.monitor-cell.high { background: #223328; border-color: var(--active); }
+.monitor-cell.high .cell-value { color: #8fe0b0; font-weight: 600; }
 
 /* Menu de contexto compacto (react-contexify) */
 .contexify.contexify {

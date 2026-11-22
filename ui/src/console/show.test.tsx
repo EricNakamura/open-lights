@@ -1,0 +1,170 @@
+//! SHOW · LIVE (S1): pools, grade de cenas e bancadas em cima de estado fake —
+//! os critérios da issue 03 (kind/estado das células, toggle, criação/storage,
+//! fader e metas).
+
+import { describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import type { Command, EngineClient, WidgetInfo } from "../protocol";
+import { AppStore } from "../store";
+import { ConsoleApp } from "./ConsoleApp";
+
+function widget(partial: Partial<WidgetInfo> & { id: number; kind: string }): WidgetInfo {
+  return {
+    caption: "",
+    parent: null,
+    x: 0,
+    y: 0,
+    width: 80,
+    height: 80,
+    visible: true,
+    frame_style: "None",
+    background: "Default",
+    foreground: "Default",
+    font: "Default",
+    action: null,
+    function: null,
+    slider_mode: null,
+    widget_style: null,
+    inverted: null,
+    low_limit: null,
+    high_limit: null,
+    pages: null,
+    page: null,
+    disabled: null,
+    allow_children: null,
+    show_header: null,
+    key: null,
+    presets: [],
+    ...partial,
+  };
+}
+
+function setup() {
+  const sent: Command[] = [];
+  const client = { send: (command: Command) => sent.push(command) } as unknown as EngineClient;
+  const store = new AppStore();
+  store.apply({
+    event: "state",
+    mode: "operate",
+    blackout: false,
+    grandmaster: 255,
+    global_transition_ms: 0,
+    universes: 1,
+    running: [4],
+    buttons: [],
+    sliders: [{ id: 10, value: 0 }],
+    speed_dials: [],
+    frames: [],
+    project: { path: "", dirty: false },
+  });
+  store.apply({
+    event: "functions.list",
+    functions: [
+      { id: 0, name: "ABERTURA", kind: "Scene", running: false },
+      { id: 4, name: "PISCO A", kind: "RGBMatrix", running: true },
+    ],
+  });
+  store.apply({
+    event: "groups.list",
+    groups: [{ id: 0, name: "FRONTAL", fixtures: [0, 1], size: { x: 2, y: 1 } }],
+  });
+  store.apply({
+    event: "widgets.list",
+    width: 1920,
+    height: 1080,
+    widgets: [
+      widget({
+        id: 10,
+        kind: "slider",
+        caption: "Global Transition",
+        slider_mode: "global_transition",
+      }),
+    ],
+  });
+  store.apply({
+    event: "scene.state",
+    id: 0,
+    name: "ABERTURA",
+    fade_in: 3500,
+    fade_out: 0,
+    duration: 0,
+    values: [],
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  act(() => root.render(<ConsoleApp store={store} client={client} onLegacy={vi.fn()} />));
+  return { container, sent, store, root };
+}
+
+describe("SHOW · LIVE (S1)", () => {
+  it("grade por kind/estado com fade da cena e metas", () => {
+    const { container } = setup();
+    expect(container.textContent).toContain("PLAYBACK · PÁGINA 1");
+    expect(container.textContent).toContain("2/48 CENAS");
+
+    const abertura = container.querySelector('[aria-label="Cena 01 ABERTURA"]')!;
+    expect(abertura.getAttribute("data-tone")).toBe("accent");
+    expect(abertura.getAttribute("data-running")).toBe("false");
+    expect(abertura.textContent).toContain("3.5s");
+
+    const pisco = container.querySelector('[aria-label="Cena 02 PISCO A"]')!;
+    expect(pisco.getAttribute("data-tone")).toBe("danger");
+    expect(pisco.getAttribute("data-running")).toBe("true");
+  });
+
+  it("clique liga/desliga a função", () => {
+    const { container, sent } = setup();
+    act(() =>
+      (container.querySelector('[aria-label="Cena 01 ABERTURA"]') as HTMLElement).click(),
+    );
+    expect(sent).toContainEqual({ cmd: "function.set_status", id: 0, status: "running" });
+
+    act(() => (container.querySelector('[aria-label="Cena 02 PISCO A"]') as HTMLElement).click());
+    expect(sent).toContainEqual({ cmd: "function.set_status", id: 4, status: "stopped" });
+  });
+
+  it("célula vazia cria cena; STORE armado grava o dump atual", () => {
+    const { container, sent } = setup();
+    vi.stubGlobal("prompt", vi.fn(() => "Cena teste"));
+
+    act(() => (container.querySelector('[aria-label="Célula 03 vazia"]') as HTMLElement).click());
+    expect(sent).toContainEqual({ cmd: "scene.create", name: "Cena teste" });
+
+    const storeButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Store",
+    )!;
+    act(() => storeButton.click());
+    act(() => (container.querySelector('[aria-label="Célula 04 vazia"]') as HTMLElement).click());
+    expect(sent).toContainEqual({
+      cmd: "dmxdump.to_scene",
+      name: "Cena teste",
+      nonzero_only: true,
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it("bancada mostra valor e emite widget.set_value; pool alterna seleção", () => {
+    const { container, sent } = setup();
+    expect(container.textContent).toContain("Global Transition");
+    expect(container.textContent).toContain("1 BANCADA");
+    expect(container.textContent).toContain("0%");
+
+    const fader = container.querySelector(
+      'input[aria-label="Global Transition nível"]',
+    ) as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(fader, "200");
+      fader.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(sent).toContainEqual({ cmd: "widget.set_value", id: 10, value: 200 });
+
+    const grupo = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "FRONTAL",
+    )!;
+    act(() => grupo.click());
+    expect(grupo.className).toContain("border-edit");
+  });
+});
