@@ -15,6 +15,13 @@ interface GenericRow {
   mode: string;
 }
 
+export interface AddTarget {
+  manufacturer: string;
+  model: string;
+  mode: string;
+  channels: number;
+}
+
 const GENERICS: {
   key: string;
   label: string;
@@ -112,9 +119,11 @@ function libraryRows(fixtures: FixtureInfo[]): LibraryRow[] {
 export function Library({
   fixtures,
   defs,
+  onAdd,
 }: {
   fixtures: FixtureInfo[];
   defs: FixtureDefInfo[];
+  onAdd: (target: AddTarget) => void;
 }) {
   const [query, setQuery] = useState("");
   const search = query.trim().toLowerCase();
@@ -173,10 +182,17 @@ export function Library({
                 <span className="font-mono text-[10px] text-dim">{row.channels} ch</span>
                 <button
                   type="button"
-                  disabled
+                  onClick={() =>
+                    onAdd({
+                      manufacturer: row.manufacturer,
+                      model: row.model,
+                      mode: row.mode,
+                      channels: row.channels,
+                    })
+                  }
                   aria-label={`Adicionar ${row.label} ${row.channels}ch`}
-                  title="TODO issue 09"
-                  className="flex h-5 w-5 cursor-not-allowed items-center justify-center rounded border border-line text-[13px] text-dim"
+                  title={`Adicionar ${row.label} · ${row.channels} ch`}
+                  className="flex h-5 w-5 cursor-pointer items-center justify-center rounded border border-line text-[13px] text-dim hover:border-edit hover:text-edit"
                 >
                   +
                 </button>
@@ -206,10 +222,17 @@ export function Library({
                 </span>
                 <button
                   type="button"
-                  disabled
+                  onClick={() =>
+                    onAdd({
+                      manufacturer: row.manufacturer,
+                      model: row.model,
+                      mode: row.mode,
+                      channels: row.channels,
+                    })
+                  }
                   aria-label={`Adicionar ${row.model} ${row.mode}`}
-                  title="TODO issue 09"
-                  className="flex h-6 w-6 cursor-not-allowed items-center justify-center rounded border border-line text-[14px] text-dim"
+                  title={`Adicionar ${row.model} · ${row.mode}`}
+                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-line text-[14px] text-dim hover:border-edit hover:text-edit"
                 >
                   +
                 </button>

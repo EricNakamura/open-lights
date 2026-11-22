@@ -1,7 +1,7 @@
 # S3 · SETUP · SIMPLES (library, cards, DIP, régua, conflito)
 
 Type: implement
-Status: ready-for-agent
+Status: done
 Blocked by: 01, 02
 
 ## Escopo
@@ -25,3 +25,10 @@ O quadro 04: header do SETUP, Library, APARELHOS PATCHADOS com cards agrupados +
 
 - Testes: `dip` (A001 → DIP 1; endereços de borda 512), `patch` (blocos, próximo livre, sobreposição), smoke do SETUP, resolver emite a sequência de `set_patch` esperada.
 - Comparação visual com o quadro 04 (cards, DIP, régua, legenda, alerta).
+
+## Entrega (22/nov/2026)
+
+- `SetupScreen` (SIMPLES) + `SetupHeader` (VOLTAR AO SHOW, chip SHOW/projeto, toggle SIMPLES/TÉCNICO, SAÍDAS verde), `Library` (busca, dropzone desabilitado → 17, GENÉRICOS filtrados por `fixture_defs`, BIBLIOTECA DO SHOW), `PatchArea`/`FixtureCard` (cards agrupados, guia de unidades, DIP 1–10, TERAR/LOCATE desabilitados → 16), `UniverseRuler` (tabs, ocupação, zoom, ticks 001–512, blocos coloridos por grupo, legenda) e `ConflictAlert` + `RESOLVER AUTOMATICAMENTE`.
+- **Helpers puros** `lib/dip.ts` (endereço→bits, `A001`, menor DIP) e `lib/patch.ts` (cards, grupo do card, ocupação, próximo livre, conflitos por par, resequence, cores por índice) com testes.
+- **Convenção**: tela 1-based (`A001`, `UNIVERSO 1`), engine 0-based — `SetupScreen` soma/subtrai nas bordas. Endereço 512 não cabe nos dips 1–9 (mostra `DIP 1–9 OFF`); o card inicial expandido é o primeiro.
+- Desabilitados com TODO: importar (17), `+` da Library (09 — o popover chegou no S4), LOCATE/TESTAR (16), `+ NOVO UNIVERSO`. Testes `setup.test.tsx` + helpers.

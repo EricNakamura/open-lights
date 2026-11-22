@@ -66,6 +66,18 @@ export function UniverseRuler({
     }
     return entries;
   }, []);
+  // Rótulos dos blocos em linhas, como no design (Haze/2x Strobo não colidem).
+  const labels: { card: PatchCard; row: number }[] = [];
+  const rowEnds: number[] = [];
+  for (const { card } of universeCards) {
+    let row = rowEnds.findIndex((end) => card.start > end);
+    if (row === -1) {
+      row = rowEnds.length;
+      rowEnds.push(0);
+    }
+    rowEnds[row] = card.start + 24;
+    labels.push({ card, row });
+  }
 
   return (
     <section className="shrink-0 border-t border-line px-4 pt-3 pb-4">
@@ -162,20 +174,29 @@ export function UniverseRuler({
                   data-card={card.key}
                   data-conflict={isConflicted}
                   title={`${card.fixtures.length}x ${card.model} · ${channelRange(card.start, card.end)}`}
-                  className="absolute top-0 flex h-7 items-center overflow-hidden rounded-[3px] border px-1.5 text-[9px] whitespace-nowrap"
+                  className="absolute top-0 h-7 rounded-[3px] border"
                   style={{
                     left: `${position(card.start)}%`,
                     width: `${width}%`,
                     minWidth: "4px",
                     borderColor: color,
-                    color,
                     backgroundColor: `color-mix(in srgb, ${color} 16%, transparent)`,
                   }}
-                >
-                  {card.fixtures.length}x {card.model}
-                </div>
+                />
               );
             })}
+          </div>
+
+          <div className="relative mt-1 h-[26px]">
+            {labels.map(({ card, row }) => (
+              <span
+                key={card.key}
+                className="absolute text-[9px] whitespace-nowrap text-dim"
+                style={{ left: `${position(card.start)}%`, top: `${row * 11}px` }}
+              >
+                {card.fixtures.length}x {card.model}
+              </span>
+            ))}
           </div>
 
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">

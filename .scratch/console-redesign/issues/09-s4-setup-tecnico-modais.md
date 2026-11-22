@@ -1,7 +1,7 @@
 # S4 · SETUP · TÉCNICO + modais (tabela, lote, saídas, adicionar fixture, assistente)
 
 Type: implement
-Status: ready-for-agent
+Status: done
 Blocked by: 02, 08
 
 ## Escopo
@@ -24,3 +24,10 @@ O quadro 05 (tabela densa + ações em lote + alerta) e o quadro 06 (modal SAÍD
 
 - Testes: edição de patch/nome/modo emite os comandos; lote excluir/reendereçar; popover calcula endereços sequenciais e quantidade; modal de saídas emite `patch.set_output`; esc limpa seleção.
 - Comparação visual com os quadros 05 e 06.
+
+## Entrega (22/nov/2026)
+
+- **TÉCNICO**: `TechView`/`TechTable`/`BulkBar` — tabela densa com NOME/PATCH editáveis (commit no blur/Enter; patch 1-based na tela, 0-based no `fixture.set_patch`), MODO por `fixture_defs` (`fixture.set_mode`), exclusão por linha e em lote, reendereçar sequencial no primeiro bloco livre que caiba os selecionados (ignorando os próprios), `esc` limpa a seleção, INV/SWAP/CURVA/locate desabilitados (16) e conflito na régua + alerta reutilizado.
+- **Modais**: `OutputsModal` (por universo; só Art-Net habilitado; IP/Univ/modo → `patch.set_output`; status derivado do `state.status` + patch; 760px para caber a linha), `AddFixtureModal` (quantidade, grupo de destino, endereço auto-patch com próximo livre, nomes `<Modelo> NN`, N× `fixture.add` + append no grupo; `shortcut:` ids previstos por `max+1` porque o `fixture.add` não devolve id) e `FirstRunModal` (abre com projeto carregado e zero fixtures, uma vez por sessão; GERAR desabilitado → 14; TELA LIMPA fecha).
+- A Library e a régua continuam presentes no TÉCNICO, como no quadro 05. Testes `setup-s4.test.tsx` (10 casos) + adaptações do S3.
+- Fora: `SEM SAÍDA`/Hz (18), geração automática (14), reabrir assistente.

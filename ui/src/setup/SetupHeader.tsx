@@ -9,12 +9,14 @@ export function SetupHeader({
   mode,
   onMode,
   onBack,
+  onOutputs,
 }: {
   projectName: string;
   dirty: boolean;
   mode: SetupMode;
   onMode: (mode: SetupMode) => void;
   onBack: () => void;
+  onOutputs: () => void;
 }) {
   return (
     <header className="flex h-[60px] shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
@@ -41,16 +43,15 @@ export function SetupHeader({
         <ModePill active={mode === "simples"} onClick={() => onMode("simples")}>
           Simples
         </ModePill>
-        <ModePill active={mode === "tecnico"} onClick={() => onMode("tecnico")}>
+        <ModePill active={mode === "tecnico"} onClick={() => onMode("tecnico")} tone="edit">
           Técnico
         </ModePill>
       </div>
 
       <div className="flex flex-1 items-center justify-end">
         <button
-          disabled
-          title="TODO issue 09"
-          className="flex h-[34px] cursor-not-allowed items-center gap-2 rounded-md border border-accent/40 bg-accent/10 px-4 text-[10.5px] font-medium tracking-[0.08em] text-accent/60 uppercase"
+          onClick={onOutputs}
+          className="flex h-[34px] cursor-pointer items-center gap-2 rounded-md border border-accent/60 bg-accent/10 px-4 text-[10.5px] font-medium tracking-[0.08em] text-accent uppercase hover:bg-accent/20"
         >
           <span aria-hidden>●</span> Saídas DMX / Rede
         </button>
@@ -61,18 +62,21 @@ export function SetupHeader({
 
 function ModePill({
   active,
+  tone = "neutral",
   onClick,
   children,
 }: {
   active: boolean;
+  tone?: "neutral" | "edit";
   onClick: () => void;
   children: React.ReactNode;
 }) {
+  const activeClass = tone === "edit" ? "bg-edit/20 text-edit" : "bg-track text-ink";
   return (
     <button
       onClick={onClick}
       className={`h-[26px] cursor-pointer rounded-md px-4 text-[10.5px] font-medium tracking-[0.08em] uppercase ${
-        active ? "bg-track text-ink" : "text-dim hover:text-muted"
+        active ? activeClass : "text-dim hover:text-muted"
       }`}
     >
       {children}

@@ -1,15 +1,21 @@
-//! SETUP · SIMPLES (referência quadro 04): Library, aparelhos patchados com
-//! guia/DIP, régua do universo e resolução de conflito. O modo TÉCNICO e os
-//! modais chegam na issue 09.
+//! SETUP: SIMPLES (quadro 04) e TÉCNICO (quadro 05), com os modais do quadro
+//! 06 (saídas, adicionar fixture e assistente de primeira abertura).
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { EngineClient } from "../protocol";
 import { AppStore } from "../store";
 import { overlaps, patchCards, resequence } from "../lib/patch";
-import { Library } from "./Library";
+import { Library, type AddTarget } from "./Library";
 import { SetupHeader, type SetupMode } from "./SetupHeader";
+import { AddFixtureModal } from "./modals/AddFixtureModal";
+import { FirstRunModal } from "./modals/FirstRunModal";
+import { OutputsModal } from "./modals/OutputsModal";
 import { PatchArea } from "./patch/PatchArea";
 import { UniverseRuler } from "./patch/UniverseRuler";
+import { TechView } from "./tech/TechView";
+
+/// O assistente abre uma vez por sessão, mesmo que o SETUP seja remontado.
+let firstRunShown = false;
 
 export function SetupScreen({
   store,
@@ -22,6 +28,9 @@ export function SetupScreen({
 }) {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [mode, setMode] = useState<SetupMode>("simples");
+  const [outputsOpen, setOutputsOpen] = useState(false);
+  const [addTarget, setAddTarget] = useState<AddTarget | null>(null);
+  const [firstRunOpen, setFirstRunOpen] = useState(false);
 
   // O engine guarda universo/endereço 0-based; a tela usa 1-based (A001).
   const displayFixtures = useMemo(
@@ -36,6 +45,12 @@ export function SetupScreen({
   const cards = useMemo(() => patchCards(displayFixtures), [displayFixtures]);
   const conflicts = useMemo(() => overlaps(cards), [cards]);
 
+  useEffect(() => {
+    if (firstRunShown || state.fixtures.length > 0 || state.projectPath === "") return;
+    firstRunShown = true;
+    setFirstRunOpen(true);
+  }, [state.fixtures.length, state.projectPath]);
+
   const resolve = () => {
     for (const placement of resequence(cards)) {
       client.send({
@@ -48,6 +63,8 @@ export function SetupScreen({
     client.send({ cmd: "query.fixtures" });
   };
 
+  const modalOpen = outputsOpen || addTarget !== null || firstRunOpen;
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-app font-ui text-ink">
       <SetupHeader
@@ -56,18 +73,22 @@ export function SetupScreen({
         mode={mode}
         onMode={setMode}
         onBack={onBack}
+        onOutputs={() => setOutputsOpen(true)}
       />
 
-      {mode === "tecnico" ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center">
-          <p className="rounded-lg border border-dashed border-track px-6 py-4 text-[11px] text-dim uppercase">
-            tabela técnica chega na issue 09
-          </p>
-        </div>
-      ) : (
-        <div className="flex min-h-0 flex-1">
-          <Library fixtures={state.fixtures} defs={state.fixtureDefs} />
-          <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1">
+        <Library fixtures={state.fixtures} defs={state.fixtureDefs} onAdd={setAddTarget} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          {mode === "tecnico" ? (
+            <TechView
+              fixtures={displayFixtures}
+              defs={state.fixtureDefs}
+              conflicts={conflicts}
+              client={client}
+              onResolve={resolve}
+              escEnabled={!modalOpen}
+            />
+          ) : (
             <PatchArea
               cards={cards}
               groups={state.groups}
@@ -75,16 +96,36 @@ export function SetupScreen({
               universes={state.universes}
               onResolve={resolve}
             />
-            <UniverseRuler
-              fixtures={displayFixtures}
-              cards={cards}
-              conflicts={conflicts}
-              groups={state.groups}
-              universes={state.universes}
-            />
-          </div>
+          )}
+          <UniverseRuler
+            fixtures={displayFixtures}
+            cards={cards}
+            conflicts={conflicts}
+            groups={state.groups}
+            universes={state.universes}
+          />
         </div>
+      </div>
+
+      {outputsOpen && (
+        <OutputsModal
+          patch={state.patch}
+          status={state.status}
+          client={client}
+          onClose={() => setOutputsOpen(false)}
+        />
       )}
+      {addTarget && (
+        <AddFixtureModal
+          choice={addTarget}
+          fixtures={displayFixtures}
+          groups={state.groups}
+          universes={state.universes}
+          client={client}
+          onClose={() => setAddTarget(null)}
+        />
+      )}
+      {firstRunOpen && <FirstRunModal onClose={() => setFirstRunOpen(false)} />}
     </div>
   );
 }

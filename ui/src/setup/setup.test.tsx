@@ -142,8 +142,12 @@ describe("SETUP · SIMPLES (S3)", () => {
     expect(importButton.title).toBe("TODO issue 17");
 
     const outputs = buttonContaining(container, "Saídas DMX / Rede");
-    expect(outputs.hasAttribute("disabled")).toBe(true);
-    expect(outputs.title).toBe("TODO issue 09");
+    expect(outputs.hasAttribute("disabled")).toBe(false);
+    act(() => outputs.click());
+    expect(container.textContent).toContain(
+      "Cada universo interno do show é enviado para uma saída física ou de rede.",
+    );
+    act(() => button(container, "Fechar").click());
 
     expect(text).toContain("GENÉRICOS RÁPIDOS");
     for (const label of ["Par LED RGB", "Par LED RGBW", "Dimmer/Fresnel", "Máquina de Fumaça", "Strobo"]) {
@@ -258,10 +262,12 @@ describe("SETUP · SIMPLES (S3)", () => {
     ]);
   });
 
-  it("TÉCNICO mostra o placeholder da issue 09 e volta para SIMPLES", () => {
+  it("TÉCNICO mostra a tabela densa e volta para SIMPLES", () => {
     const { container } = setup();
     act(() => button(container, "Técnico").click());
-    expect(container.textContent).toContain("tabela técnica chega na issue 09");
+    expect(container.textContent).toContain("FIXTURE / MODO");
+    expect(container.textContent).toContain("PATCH (UNIV.CH)");
+    expect(container.textContent).toContain("0 selecionados");
     expect(container.textContent).not.toContain("APARELHOS PATCHADOS");
 
     act(() => button(container, "Simples").click());
