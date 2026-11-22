@@ -137,6 +137,7 @@ fn setup(
         virtual_console: workspace.virtual_console.clone(),
         input_output_map: workspace.engine.input_output_map.clone(),
         fixture_groups: workspace.engine.fixture_groups.clone(),
+        palettes: workspace.engine.palettes.clone(),
         fixture_defs: fixture_def_infos(defs),
         ..Default::default()
     };
@@ -267,6 +268,7 @@ fn run_project_request(
                 context.virtual_console = workspace.virtual_console.clone();
                 context.input_output_map = workspace.engine.input_output_map.clone();
                 context.fixture_groups = workspace.engine.fixture_groups.clone();
+                context.palettes = workspace.engine.palettes.clone();
                 *project = path.clone();
                 eprintln!("projeto carregado: {path}");
                 vec![Event::ProjectState { path, dirty: false }]
@@ -307,6 +309,7 @@ fn run_project_request(
                 context.virtual_console = workspace.virtual_console.clone();
                 context.input_output_map = workspace.engine.input_output_map.clone();
                 context.fixture_groups = workspace.engine.fixture_groups.clone();
+                context.palettes = workspace.engine.palettes.clone();
                 return events;
             }
             events

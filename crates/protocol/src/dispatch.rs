@@ -9,7 +9,7 @@ use openlights_engine::xml::Element;
 use crate::layout;
 use crate::schema::{
     ColorInfo, Command, DialValue, EngineMode, Event, FixtureInfo, FrameValue, FunctionInfo,
-    FunctionStatus, GroupInfo, GroupSize, ProjectInfo, PropertyInfo, SceneValueInfo,
+    FunctionStatus, GroupInfo, GroupSize, PaletteInfo, ProjectInfo, PropertyInfo, SceneValueInfo,
     SpeeddialAction, UniversePatchInfo, WidgetValue,
 };
 
@@ -22,6 +22,8 @@ pub struct DispatchContext {
     pub input_output_map: Option<Element>,
     /// `<FixtureGroup>` crus do projeto (pool de grupos do console).
     pub fixture_groups: Vec<Element>,
+    /// `<Palette>` crus do projeto (pools de cores/posições).
+    pub palettes: Vec<Element>,
     /// Definições de fixture do `--fixtures` (diálogo de adicionar).
     pub fixture_defs: Vec<crate::schema::FixtureDefInfo>,
     /// Pedido ao chamador (o loop do app/serve executa — precisa de filesystem).
@@ -766,6 +768,20 @@ pub fn apply_command_ctx(
                 defs: context.fixture_defs.clone(),
             });
         }
+        Command::QueryPalettes => {
+            let palettes = context
+                .palettes
+                .iter()
+                .filter_map(openlights_engine::palette::Palette::from_element)
+                .map(|palette| PaletteInfo {
+                    id: palette.id,
+                    palette_type: palette.kind.as_type().to_string(),
+                    name: palette.name,
+                    value: palette.value,
+                })
+                .collect();
+            events.push(Event::PalettesList { palettes });
+        }
         Command::QueryScene { id } => match timer.scene_template(*id) {
             Some(scene) => events.push(scene_state(scene)),
             None => error(&mut events, format!("cena {id} não existe")),
@@ -1156,6 +1172,33 @@ mod tests {
         // Observadores só leem: as mutações não são `read_only`.
         assert!(Command::QueryGroups.is_read_only());
         assert!(!Command::GroupCreate { name: "X".into() }.is_read_only());
+    }
+
+    #[test]
+    fn palettes_query_lists_project_palettes() {
+        let mut timer = toggle_scene_timer();
+        let mut palette = Element::new("Palette");
+        palette.attrs.push(("ID".into(), "3".into()));
+        palette.attrs.push(("Type".into(), "Color".into()));
+        palette.attrs.push(("Name".into(), "Branco Quente".into()));
+        palette.attrs.push(("Value".into(), "#FFE9C4".into()));
+        let mut context = DispatchContext {
+            palettes: vec![palette],
+            ..Default::default()
+        };
+        let events = apply_command_ctx(&Command::QueryPalettes, &mut timer, &mut context, 0);
+        let palettes = events
+            .iter()
+            .find_map(|event| match event {
+                Event::PalettesList { palettes } => Some(palettes.clone()),
+                _ => None,
+            })
+            .expect("palettes.list");
+        assert_eq!(palettes.len(), 1);
+        assert_eq!(palettes[0].id, 3);
+        assert_eq!(palettes[0].palette_type, "Color");
+        assert_eq!(palettes[0].value, "#FFE9C4");
+        assert!(Command::QueryPalettes.is_read_only());
     }
 
     #[test]

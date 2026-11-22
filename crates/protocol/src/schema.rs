@@ -182,6 +182,9 @@ pub enum Command {
     GroupSetFixtures { id: u32, fixtures: Vec<u32> },
     #[serde(rename = "group.delete")]
     GroupDelete { id: u32 },
+    /// Paletas do show (pool CORES / POSIÇÕES & EFEITOS do console).
+    #[serde(rename = "query.palettes")]
+    QueryPalettes,
     /// Definições disponíveis (do `--fixtures`; para o diálogo de adicionar).
     #[serde(rename = "query.fixture_defs")]
     QueryFixtureDefs,
@@ -211,6 +214,7 @@ impl Command {
                 | Command::QueryPatch
                 | Command::QueryFixtureDefs
                 | Command::QueryGroups
+                | Command::QueryPalettes
         )
     }
 
@@ -267,6 +271,7 @@ impl Command {
             Command::GroupCreate { .. } => "group.create",
             Command::GroupSetFixtures { .. } => "group.set_fixtures",
             Command::GroupDelete { .. } => "group.delete",
+            Command::QueryPalettes => "query.palettes",
         }
     }
 }
@@ -388,6 +393,9 @@ pub enum Event {
     /// Grupos de fixture (pool GRUPOS do console).
     #[serde(rename = "groups.list")]
     GroupsList { groups: Vec<GroupInfo> },
+    /// Paletas do show (`<Palette>` do `.qxw`; pool CORES/POSIÇÕES).
+    #[serde(rename = "palettes.list")]
+    PalettesList { palettes: Vec<PaletteInfo> },
     /// Patch de saída por universo (F2).
     #[serde(rename = "patch.list")]
     PatchList { universes: Vec<UniversePatchInfo> },
@@ -483,6 +491,16 @@ pub struct GroupInfo {
 pub struct GroupSize {
     pub x: u32,
     pub y: u32,
+}
+
+/// Paleta do `.qxw` (`<Palette ID Type Name Value/>`), valores crus.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PaletteInfo {
+    pub id: u32,
+    #[serde(rename = "type")]
+    pub palette_type: String,
+    pub name: String,
+    pub value: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

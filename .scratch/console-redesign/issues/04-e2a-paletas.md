@@ -1,7 +1,7 @@
 # E2a · Paletas (porte do core `QLCPalette` + protocolo)
 
 Type: implement
-Status: ready-for-agent
+Status: done
 Blocked by: —
 
 ## Escopo
@@ -29,3 +29,11 @@ Portar o núcleo de `QLCPalette` (ADR-0004): modelo, round-trip `.qxw` e resolu�
 - Parse + round-trip de `<Palette>` (todos os tipos, fanning preservado) — testes R1/R3.
 - `values_from_fixtures` em fixture RGB e RGBW dos `.qxf` do corpus: Dimmer e Color corretos; Pan/Tilt com teste de degrees→DMX (ou explicitamente fora, atualizando a issue 21).
 - `query.palettes` serializa o formato acima; `.qxw` sem paletas devolve lista vazia.
+
+## Entrega (22/nov/2026)
+
+- **`crates/engine/src/palette.rs`**: `PaletteKind` (nomes do `Type` do fork), `Palette::from_element` (`ID` obrigatório), `rgb()` (`#rrggbb`/13 chars), `wauv()`, `level()` (Dimmer/Zoom), `pan_tilt()` e `values_from_fixtures` — **Dimmer** (master + dimmers de head) e **Color** (RGB, CMY convertido e W/A/UV via `head_channel_number(Group::Intensity, Colour)`), sem fanning. Pan/Tilt ficam vazios até a issue 21 (degrees→DMX).
+- **Protocolo**: `query.palettes` → `palettes.list {id, type, name, value}` (valores crus); `palettes` no `DispatchContext`, refrescado no setup/load/edit como o patch e os grupos.
+- **UI**: `Pools` consome `palettes.list` — CORES como swatches 36×36 (6 colunas, `#rrggbb` do Value) e POSIÇÕES & EFEITOS como linhas 254×30 (todos os tipos ≠ Color, incl. Dimmer na v1); seleção visual (âmbar) como os grupos, sem aplicar ainda (E2b). `query.palettes` no welcome.
+- **Testes**: 3 engine (parse/valores R1/R3 + `values_from_fixtures` no MiniLED 6ch + round-trip do `<Palette>`), 1 protocolo (`palettes.list`) e 1 UI (`show.test` swatches/linha de posição). Rust 186 verdes; UI 24 verdes.
+- **QA**: projeto de teste com 9 paletas (`/tmp/palettes.qxw`, cópia do Legacy + paletas) — pools renderizam 6 cores e 3 posições a 1920×1080.

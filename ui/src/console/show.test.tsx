@@ -70,6 +70,13 @@ function setup() {
     groups: [{ id: 0, name: "FRONTAL", fixtures: [0, 1], size: { x: 2, y: 1 } }],
   });
   store.apply({
+    event: "palettes.list",
+    palettes: [
+      { id: 0, type: "Color", name: "Branco Quente", value: "#FFE9C4" },
+      { id: 1, type: "PanTilt", name: "DOWN CENTER", value: "128,96" },
+    ],
+  });
+  store.apply({
     event: "widgets.list",
     width: 1920,
     height: 1080,
@@ -143,6 +150,20 @@ describe("SHOW · LIVE (S1)", () => {
       nonzero_only: true,
     });
     vi.unstubAllGlobals();
+  });
+
+  it("pools de paletas: swatch de cor e linha de posição (E2a)", () => {
+    const { container } = setup();
+    const swatch = container.querySelector('[aria-label="Cor Branco Quente"]') as HTMLElement;
+    expect(swatch).toBeTruthy();
+    expect(swatch.style.backgroundColor).toBe("rgb(255, 233, 196)");
+
+    const position = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "DOWN CENTER",
+    )!;
+    expect(position).toBeTruthy();
+    act(() => position.click());
+    expect(position.className).toContain("border-edit");
   });
 
   it("bancada mostra valor e emite widget.set_value; pool alterna seleção", () => {

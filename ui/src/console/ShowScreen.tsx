@@ -15,6 +15,7 @@ export function ShowScreen({ store, client }: { store: AppStore; client: EngineC
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const { blind, storeArmed } = useConsole();
   const [selectedGroups, setSelectedGroups] = useState<Set<number>>(new Set());
+  const [selectedPalettes, setSelectedPalettes] = useState<Set<number>>(new Set());
 
   // `fade_in` das cenas da grade (o `scene.state` fica cacheado no store).
   // Só quando a lista de funções muda: depender de `sceneStates` aqui faria
@@ -40,9 +41,28 @@ export function ShowScreen({ store, client }: { store: AppStore; client: EngineC
     });
   };
 
+  const togglePalette = (id: number) => {
+    setSelectedPalettes((current) => {
+      const next = new Set(current);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
   return (
     <div className="flex h-full min-h-0">
-      <Pools groups={state.groups} selectedGroups={selectedGroups} onToggleGroup={toggleGroup} />
+      <Pools
+        groups={state.groups}
+        selectedGroups={selectedGroups}
+        onToggleGroup={toggleGroup}
+        palettes={state.palettes}
+        selectedPalettes={selectedPalettes}
+        onTogglePalette={togglePalette}
+      />
       <section className="flex min-w-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 overflow-y-auto">
           <PlaybackGrid

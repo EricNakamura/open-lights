@@ -74,6 +74,13 @@ export interface GroupInfo {
   size: { x: number; y: number };
 }
 
+export interface PaletteInfo {
+  id: number;
+  type: string;
+  name: string;
+  value: string;
+}
+
 export type SceneStateEvent = {
   event: "scene.state";
   id: number;
@@ -134,6 +141,7 @@ export type Event =
   | RgbMatrixMapEvent
   | { event: "fixtures.list"; fixtures: FixtureInfo[] }
   | { event: "groups.list"; groups: GroupInfo[] }
+  | { event: "palettes.list"; palettes: PaletteInfo[] }
   | { event: "patch.list"; universes: UniversePatchInfo[] }
   | { event: "fixture_defs.list"; defs: FixtureDefInfo[] }
   | { event: "state"; mode: EngineMode; blackout: boolean; grandmaster: number; global_transition_ms: number; universes: number; running: number[]; buttons: { id: number; value: number }[]; sliders: { id: number; value: number }[]; speed_dials: { id: number; ms: number; factor: number }[]; frames: { id: number; page: number }[]; project: { path: string; dirty: boolean } }
@@ -176,6 +184,7 @@ export type Command =
   | { cmd: "query.patch" }
   | { cmd: "query.fixture_defs" }
   | { cmd: "query.groups" }
+  | { cmd: "query.palettes" }
   | { cmd: "group.create"; name: string }
   | { cmd: "group.set_fixtures"; id: number; fixtures: number[] }
   | { cmd: "group.delete"; id: number }
