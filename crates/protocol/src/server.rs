@@ -265,6 +265,11 @@ fn handle_connection(
     if let Ok(mut subscriptions) = subscriptions.lock() {
         subscriptions.retain(|(id, _, _)| *id != connection_id);
     }
+    if is_control {
+        // Libera o papel de controle: um refresh do app (ou do dev) precisa
+        // voltar como controle, não ficar observador para sempre.
+        control_taken.store(false, Ordering::SeqCst);
+    }
     result
 }
 
@@ -372,6 +377,24 @@ mod tests {
         }]);
         assert!(wait_for(&mut control, "\"tick\":5").is_some());
         assert!(wait_for(&mut observer, "\"tick\":5").is_some());
+    }
+
+    #[test]
+    fn control_role_is_released_on_disconnect() {
+        let server = ProtocolServer::start(0, "tok".into()).unwrap();
+        let port = server.port();
+        let mut first = client(port);
+        hello(&mut first, "tok", 1);
+        assert!(wait_for(&mut first, "\"role\":\"control\"").is_some());
+
+        // Fecha o controle (refresh do app): o próximo autenticado herda o papel.
+        let _ = first.close(None);
+        drop(first);
+        std::thread::sleep(Duration::from_millis(200));
+
+        let mut second = client(port);
+        hello(&mut second, "tok", 1);
+        assert!(wait_for(&mut second, "\"role\":\"control\"").is_some());
     }
 
     #[test]

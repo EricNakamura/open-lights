@@ -1,5 +1,6 @@
-//! Rota do console: SHOW (LIVE/EDIT) ⇄ SETUP. As telas clássicas ficam fora da
-//! navegação ("Clássicas" no TopBar) até a issue 22.
+//! Rota do console: SHOW (LIVE/EDIT) ⇄ SETUP. As telas clássicas saíram da
+//! navegação (issue 22); os editores abrem numa rota interna pelo menu de
+//! contexto da célula.
 
 import { useState } from "react";
 import type { EngineClient } from "../protocol";
@@ -11,24 +12,19 @@ import { ShowScreen } from "./ShowScreen";
 export function ConsoleApp({
   store,
   client,
-  onLegacy,
+  onEditFunction,
 }: {
   store: AppStore;
   client: EngineClient;
-  onLegacy: () => void;
+  onEditFunction: () => void;
 }) {
   const [view, setView] = useState<"show" | "setup">("show");
   if (view === "setup") {
     return <SetupScreen store={store} client={client} onBack={() => setView("show")} />;
   }
   return (
-    <Shell
-      store={store}
-      client={client}
-      onSetup={() => setView("setup")}
-      onLegacy={onLegacy}
-    >
-      <ShowScreen store={store} client={client} />
+    <Shell store={store} client={client} onSetup={() => setView("setup")}>
+      <ShowScreen store={store} client={client} onEditFunction={onEditFunction} />
     </Shell>
   );
 }

@@ -10,12 +10,10 @@ export function TopBar({
   state,
   client,
   onSetup,
-  onLegacy,
 }: {
   state: AppState;
   client: EngineClient;
   onSetup: () => void;
-  onLegacy: () => void;
 }) {
   const { mode, setMode } = useConsole();
   return (
@@ -30,14 +28,6 @@ export function TopBar({
           className="h-[34px] cursor-pointer rounded-md border border-line bg-control px-4 text-[10.5px] font-medium tracking-[0.08em] text-ink-label uppercase hover:border-hover"
         >
           Setup
-        </button>
-        {/* TODO issue 22: atalho temporário para as telas clássicas; some no S5. */}
-        <button
-          onClick={onLegacy}
-          title="Telas clássicas (temporário até o S5)"
-          className="h-[34px] cursor-pointer rounded-md border border-line bg-control px-3 text-[10.5px] tracking-[0.08em] text-dim uppercase hover:text-muted"
-        >
-          Clássicas
         </button>
       </div>
 

@@ -12,31 +12,40 @@ import { Editors } from "../screens/Editors";
 
 type Screen = "vc" | "desk" | "monitor" | "editors";
 
+export type LegacyScreen = Screen;
+
 export function LegacyApp({
   store,
   client,
   state,
   onBack,
+  only,
 }: {
   store: AppStore;
   client: EngineClient;
   state: AppState;
   onBack: () => void;
+  /// Rota interna: abre só a tela pedida (sem as abas antigas).
+  only?: Screen;
 }) {
-  const [screen, setScreen] = useState<Screen>("vc");
+  const [screen, setScreen] = useState<Screen>(only ?? "vc");
   return (
     <div className="app">
       <header className="bar">
-        <button onClick={onBack} title="Voltar ao console (temporário)">
+        <button onClick={onBack} title="Voltar ao console">
           ← Console
         </button>
-        <span className="brand">Open Lights · clássicas</span>
-        <nav className="tabs">
-          <button className={screen === "vc" ? "on" : ""} onClick={() => setScreen("vc")}>VC</button>
-          <button className={screen === "desk" ? "on" : ""} onClick={() => setScreen("desk")}>Simple Desk</button>
-          <button className={screen === "monitor" ? "on" : ""} onClick={() => setScreen("monitor")}>Monitor</button>
-          <button className={screen === "editors" ? "on" : ""} onClick={() => setScreen("editors")}>Editores</button>
-        </nav>
+        <span className="brand">
+          Open Lights · {only ? "editor" : "clássicas"}
+        </span>
+        {!only && (
+          <nav className="tabs">
+            <button className={screen === "vc" ? "on" : ""} onClick={() => setScreen("vc")}>VC</button>
+            <button className={screen === "desk" ? "on" : ""} onClick={() => setScreen("desk")}>Simple Desk</button>
+            <button className={screen === "monitor" ? "on" : ""} onClick={() => setScreen("monitor")}>Monitor</button>
+            <button className={screen === "editors" ? "on" : ""} onClick={() => setScreen("editors")}>Editores</button>
+          </nav>
+        )}
         <span className={`status ${state.status}`}>{state.status}</span>
         <span className="project" title={state.projectPath}>
           {state.projectPath ? state.projectPath.split("/").pop() : "sem projeto"}

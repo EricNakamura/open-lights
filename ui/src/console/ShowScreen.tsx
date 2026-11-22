@@ -12,7 +12,15 @@ import { PlaybackGrid } from "./grid/PlaybackGrid";
 import { Pools } from "./pools/Pools";
 import { StatusBar } from "./StatusBar";
 
-export function ShowScreen({ store, client }: { store: AppStore; client: EngineClient }) {
+export function ShowScreen({
+  store,
+  client,
+  onEditFunction,
+}: {
+  store: AppStore;
+  client: EngineClient;
+  onEditFunction: () => void;
+}) {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const { mode, storeArmed } = useConsole();
   const blind = state.blind;
@@ -56,6 +64,7 @@ export function ShowScreen({ store, client }: { store: AppStore; client: EngineC
             storeArmed={storeArmed}
             hasProgrammer={state.programmer.values.length > 0}
             client={client}
+            onEditFunction={onEditFunction}
           />
         </div>
         <Bank widgets={state.widgets} sliders={state.sliders} client={client} />

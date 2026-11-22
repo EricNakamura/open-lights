@@ -30,9 +30,9 @@ function setup() {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  const onLegacy = vi.fn();
-  act(() => root.render(<ConsoleApp store={store} client={client} onLegacy={onLegacy} />));
-  return { container, sent, root, store, onLegacy };
+  const onEditFunction = vi.fn();
+  act(() => root.render(<ConsoleApp store={store} client={client} onEditFunction={onEditFunction} />));
+  return { container, sent, root, store, onEditFunction };
 }
 
 describe("console (shell S0)", () => {
@@ -103,8 +103,8 @@ describe("console (shell S0)", () => {
     expect(container.textContent).toContain("SAÍDA CONGELADA");
   });
 
-  it("SETUP navega e o Clássicas chama onLegacy", () => {
-    const { container, onLegacy } = setup();
+  it("SETUP navega e volta ao SHOW", () => {
+    const { container } = setup();
     const setupButton = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Setup",
     )!;
@@ -115,11 +115,6 @@ describe("console (shell S0)", () => {
       (button) => button.textContent?.includes("Voltar ao show"),
     )!;
     act(() => back.click());
-
-    const legacy = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Clássicas",
-    )!;
-    act(() => legacy.click());
-    expect(onLegacy).toHaveBeenCalled();
+    expect(container.textContent).toContain("PLAYBACK · PÁGINA 1");
   });
 });

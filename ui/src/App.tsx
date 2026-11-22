@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { EngineClient } from "./protocol";
 import { AppStore } from "./store";
 import { ConsoleApp } from "./console/ConsoleApp";
-import { LegacyApp } from "./legacy/LegacyApp";
+import { LegacyApp, type LegacyScreen } from "./legacy/LegacyApp";
 import ContextMenuRenderer from "./ContextMenus/ContextMenuRenderer";
 
 /// O shell (Tauri) injeta `window.__OPENLIGHTS__` antes da página; no dev o
@@ -30,7 +30,7 @@ function connectionParams() {
 export function App() {
   const { url, token } = useMemo(connectionParams, []);
   const store = useMemo(() => new AppStore(), []);
-  const [legacy, setLegacy] = useState(false);
+  const [legacy, setLegacy] = useState<LegacyScreen | null>(null);
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const client = useMemo(() => new EngineClient(url, token, { onEvent: (event) => {
     store.apply(event);
@@ -53,10 +53,16 @@ export function App() {
 
   return (
     <>
-      {legacy ? (
-        <LegacyApp store={store} client={client} state={state} onBack={() => setLegacy(false)} />
+      {legacy !== null ? (
+        <LegacyApp
+          store={store}
+          client={client}
+          state={state}
+          onBack={() => setLegacy(null)}
+          only={legacy}
+        />
       ) : (
-        <ConsoleApp store={store} client={client} onLegacy={() => setLegacy(true)} />
+        <ConsoleApp store={store} client={client} onEditFunction={() => setLegacy("editors")} />
       )}
       <ContextMenuRenderer client={client} />
     </>

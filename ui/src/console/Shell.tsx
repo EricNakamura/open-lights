@@ -12,13 +12,11 @@ export function Shell({
   store,
   client,
   onSetup,
-  onLegacy,
   children,
 }: {
   store: AppStore;
   client: EngineClient;
   onSetup: () => void;
-  onLegacy: () => void;
   children: React.ReactNode;
 }) {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
@@ -31,7 +29,7 @@ export function Shell({
   return (
     <ConsoleContext.Provider value={ui}>
       <div className="flex h-full flex-col bg-app font-ui text-ink">
-        <TopBar state={state} client={client} onSetup={onSetup} onLegacy={onLegacy} />
+        <TopBar state={state} client={client} onSetup={onSetup} />
         <div className="flex min-h-0 flex-1">
           <main className="min-h-0 min-w-0 flex-1">{children}</main>
           <SideDock client={client} blind={state.blind} />

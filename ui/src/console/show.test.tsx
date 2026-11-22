@@ -102,8 +102,9 @@ function setup() {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  act(() => root.render(<ConsoleApp store={store} client={client} onLegacy={vi.fn()} />));
-  return { container, sent, store, root };
+  const onEditFunction = vi.fn();
+  act(() => root.render(<ConsoleApp store={store} client={client} onEditFunction={onEditFunction} />));
+  return { container, sent, store, root, onEditFunction };
 }
 
 /// Abre a nomeação inline de uma célula vazia e confirma.
@@ -234,6 +235,22 @@ describe("SHOW · LIVE (S1)", () => {
     act(() => storeButton.click());
     nameScene(container, "Célula 03 vazia", "Cena programmer");
     expect(sent).toContainEqual({ cmd: "programmer.store", name: "Cena programmer" });
+  });
+
+  it("menu de contexto da célula abre o editor (rota interna)", () => {
+    const { container, onEditFunction } = setup();
+    const cell = container.querySelector('[aria-label="Cena 01 ABERTURA"]') as HTMLElement;
+    act(() =>
+      cell.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      ),
+    );
+    const item = [...container.querySelectorAll('[role="menuitem"]')].find((button) =>
+      button.textContent?.includes("Editar cena"),
+    )!;
+    expect(item).toBeTruthy();
+    act(() => item.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(onEditFunction).toHaveBeenCalled();
   });
 
   it("bancada mostra valor e emite widget.set_value; pool alterna seleção", () => {

@@ -136,7 +136,7 @@ export function ProgrammerDrawer({
             style={{ backgroundColor: hex }}
             title={hex}
           />
-          <div className="flex flex-1 flex-col gap-0.5">
+          <div className="flex w-0 min-w-0 flex-1 flex-col gap-0.5">
             {(["r", "g", "b", "w"] as const).map((channel) => (
               <label key={channel} className="flex items-center gap-1">
                 <span className="w-2 font-mono text-[9px] text-dim uppercase">{channel}</span>
@@ -149,7 +149,7 @@ export function ProgrammerDrawer({
                   onChange={(event) =>
                     setColor({ ...rgbw, [channel]: Number(event.target.value) })
                   }
-                  className="h-1 flex-1 accent-edit"
+                  className="h-1 min-w-0 flex-1 accent-edit"
                 />
                 <span className="w-6 text-right font-mono text-[9px] text-ink">
                   {rgbw[channel]}

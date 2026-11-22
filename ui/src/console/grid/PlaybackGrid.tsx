@@ -18,6 +18,7 @@ export function PlaybackGrid({
   storeArmed,
   hasProgrammer,
   client,
+  onEditFunction,
 }: {
   functions: FunctionInfo[];
   running: Set<number>;
@@ -25,7 +26,9 @@ export function PlaybackGrid({
   storeArmed: boolean;
   hasProgrammer: boolean;
   client: EngineClient;
+  onEditFunction: () => void;
 }) {
+  const [menu, setMenu] = useState<{ x: number; y: number; fn: FunctionInfo } | null>(null);
   const slots = Math.max(SLOTS, functions.length);
   return (
     <div className="flex min-h-0 flex-col px-4 pt-4">
@@ -41,6 +44,14 @@ export function PlaybackGrid({
               running={running.has(fn.id)}
               fadeIn={fn.kind === "Scene" ? sceneStates[fn.id]?.fade_in : undefined}
               client={client}
+              onContext={(event) => {
+                event.preventDefault();
+                setMenu({
+                  x: Math.min(event.clientX, window.innerWidth - 200),
+                  y: Math.min(event.clientY, window.innerHeight - 80),
+                  fn,
+                });
+              }}
             />
           ) : (
             <EmptyCell
@@ -53,6 +64,34 @@ export function PlaybackGrid({
           );
         })}
       </div>
+      {menu && (
+        <>
+          <div
+            className="fixed inset-0 z-40"
+            onClick={() => setMenu(null)}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              setMenu(null);
+            }}
+          />
+          <div
+            role="menu"
+            className="fixed z-50 min-w-[180px] rounded-lg border border-line bg-surface p-1 shadow-lg"
+            style={{ left: menu.x, top: menu.y }}
+          >
+            <button
+              role="menuitem"
+              onClick={() => {
+                setMenu(null);
+                onEditFunction();
+              }}
+              className="w-full rounded px-2 py-1.5 text-left text-[11px] text-ink-label hover:bg-control"
+            >
+              {menu.fn.kind === "RGBMatrix" ? "Editar matriz (F2)" : "Editar cena (F2)"}
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -63,12 +102,14 @@ function SceneCell({
   running,
   fadeIn,
   client,
+  onContext,
 }: {
   index: number;
   fn: FunctionInfo;
   running: boolean;
   fadeIn?: number;
   client: EngineClient;
+  onContext: (event: React.MouseEvent) => void;
 }) {
   const tone = kindTone(fn.kind);
   const color = toneColor(tone);
@@ -80,6 +121,7 @@ function SceneCell({
       data-running={running}
       aria-label={`Cena ${number} ${fn.name}`}
       title={`${fn.name} · ${fn.kind} · ${running ? "rodando" : "parada"}`}
+      onContextMenu={onContext}
       onClick={() =>
         client.send({
           cmd: "function.set_status",
