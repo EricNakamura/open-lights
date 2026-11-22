@@ -1,0 +1,81 @@
+# Console redesign — a UI segue a `ui_ux/referencia.xml`
+
+## Destination
+
+O app do Open Lights passa a seguir a referência `ui_ux/referencia.xml` (6 quadros 1920×1080 desenhados no FigCraft `openlight_ui.figcraft`): shell de console com **SHOW** (LIVE / EDIT + drawer / BLIND) e **SETUP** (patch simples e técnico + modais), pools, grade de cenas, bancadas, programmer e patch — tudo em Tailwind. O engine entra neste passe com **grupos**, **paletas + programmer** e **blind**. O que não existir vira issue numerada aqui e fica com TODO desabilitado na UI.
+
+Handoff: este mapa + `research/01-referencia.md` (tokens, copy, estrutura do `.figcraft`, pipeline de render) + as issues. A implementação é o somatório das issues abertas, na ordem dos blocos.
+
+## Notes
+
+- **Fontes de verdade**: `ui_ux/referencia.xml` (export mais recente, 22/nov — manda); `openlight_ui.figcraft` na raiz (arquivo vivo do design — é de lá que saem a copy exata e os tokens, ver `research/01-referencia.md`); `ui_ux/01 · LIVE.xml` é export intermediário (ignorar; a grade dele está com o pitch antigo).
+- **Convenções**: `GLOSSARY.md`, ADRs 0001–0004, `SPEC.md`, e o tracker local (`docs/agents/issue-tracker.md`): um diretório por esforço, mapa + uma issue por arquivo, `Type:`/`Status:`/`Blocked by:` no topo.
+- **Semântica com o fork** (`/Users/ericbafa/www/qlcplus-LEGACY`): `QLCPalette` (`engine/src/qlcpalette.{h,cpp}`) é a base das paletas (tipos, XML, `valuesFromFixtures`); `FixtureGroup`/`ChannelsGroup` são os pools de grupos. **O console (pools/programmer/blind) não existe no C++** — o design é a fonte; precedente já registrado no esforço `.scratch/virtual-console` ("M2/M3 adotados no Open Lights antes de existirem no C++"). Sem oráculo ⇒ testes próprios + comparação visual.
+- **Estilo**: Tailwind v4 em tudo (`@theme` para tokens); fontes empacotadas no app offline — Inter + JetBrains Mono (OFL) em `ui/public/fonts` com `@font-face`. Sem CSS por classe novo; o CSS antigo só sobrevive enquanto existir tela antiga montada.
+- **Aceite**: comparação tela a tela com os renders da referência (regeneráveis pelo pipeline do `research/01-referencia.md`); sem pixel-diff.
+- **Trabalho não commitado**: há mudanças pendentes (VC + ContextMenus, `ui_ux/`, `openlight_ui.figcraft`). Antes de qualquer mudança: commit único para não perder nada. A VC-canvas fica **desmontada** do nav (issue 22 decide o destino).
+- **Fora de escopo deste esforço**: entradas externas, i18n, touch, temas opt-in, paridade de escrita `.qxw` do redesenho (só leitura + campos opcionais).
+
+## Decisões fechadas (22/nov/2026)
+
+1. **Grade PLAYBACK = cenas (funções)**: células = funções do projeto — `Scene` verde, `RGBMatrix` vermelho, outras âmbar; vazias tracejadas; meta `N/48 CENAS`; numeração sequencial na v1 (slots estáveis = issue 12). "+" cria cena (`scene.create`); STORE em célula vazia grava (issue 13 cobre célula ocupada/UPDATE).
+2. **Simple Desk, Monitor e Editores saem da navegação**: ficam como rotas internas sem restyle (Editores abre pelo menu de contexto da célula); destino definitivo = issue 22.
+3. **Engine entra neste passe**: E1 grupos, E2 paletas + programmer (aplicar em seleção), E3 blind. Bancadas v1 = faders dos sliders da VC com o visual da referência; master-dimmer por grupo = issue 15.
+4. **Escopo**: os 6 quadros numa passada; todo buraco vira issue com TODO desabilitado na UI.
+5. **Blind = parar de emitir ArtDmx** (o nó segura o último frame = "SAÍDA CONGELADA"), engine continua rodando. Blind "só do programmer" = issue 20.
+6. **Copy pt-BR exatamente como no design**, exceto o typo "APARELHOS PATCHEADOS" → **"PATCHADOS"**.
+7. **Hierarquia de saída do programmer**: fader próprio na prioridade `Override` (1) com flag `OVERRIDE` — funções (Auto 0) perdem; Flash (2) e Simple Desk (3) continuam vencendo, como numa mesa.
+8. **Paletas**: porte do core (`Dimmer` e `Color` aplicáveis; `Pan/Tilt/PanTilt` se os ranges das defs existirem/entrarem; `Shutter/Gobo/Zoom/Position3D` só listar). **Fanning não é aplicado** na v1 (round-trip preservado; issue 11).
+
+## Fatias
+
+Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível entre engine (E) e UI (S) — a UI usa estado vazio/TODO até a fatia de engine chegar.
+
+| # | Fatia | Escopo | Depende |
+|---|---|---|---|
+| 01 | **S0 · Fundação visual** | tokens `@theme`, fontes, shell (TopBar/SideDock/StatusBar), rota `show\|setup` | — |
+| 02 | **E1 · Grupos** | `query.groups`/`groups.list` + `group.create/set_fixtures/delete` | — |
+| 03 | **S1 · SHOW · LIVE** | pools (grupos reais), grade de cenas, bancadas, status, STORE básico | 01, 02 |
+| 04 | **E2a · Paletas** | porte do core `QLCPalette` + `query.palettes` + `values_from_fixtures` | — |
+| 05 | **E2b · Programmer** | seleção + valores staged + `apply_palette` + `clear` + `store` + eventos | 04 |
+| 06 | **E3 · Blind** | flag no engine + host para de emitir ArtDmx + evento | — |
+| 07 | **S2 · SHOW · EDIT + BLIND** | drawer completo, chrome âmbar/vermelho, GRAVAR AQUI, fader alterado | 05, 06 |
+| 08 | **S3 · SETUP · SIMPLES** | Library, cards agrupados, DIP switch, régua, conflito + resolver | 01, 02 |
+| 09 | **S4 · SETUP · TÉCNICO + modais** | tabela densa + lote, SAÍDAS, ADICIONAR FIXTURE, assistente | 02, 08 |
+| 10 | **S5 · Limpeza e aceite** | telas antigas fora do nav, CSS morto, testes, docs, aceite visual | 03, 07, 08, 09 |
+
+## Mapeamento referência → hoje (resumo)
+
+| Referência | Dado/comando | Status |
+|---|---|---|
+| Grade PLAYBACK | `query.functions` + `function.state` + `function.set_status`; fade via `query.scene` | ✅ ligável |
+| STORE em célula vazia | `dmxdump.to_scene` (v1) → `programmer.store` (05) | ✅ |
+| Pools GRUPOS | `FixtureGroup` no `.qxw`/`doc.rs`, sem protocolo | E1 |
+| Pools CORES / POSIÇÕES & EFEITOS | `QLCPalette` do fork; engine do OL mantém opaco | E2a |
+| Bancadas (8 faders + FLASH/GO/TOGGLE) | sliders da VC (`widget.set_value`, `slider_mode`); grupo-master = issue 15 | ✅ parcial |
+| Header MASTER / BLACKOUT / SETUP | `grandmaster.set` / `engine.blackout` / rota | ✅ |
+| Header BPM / TEMPO (tap) | — | issue 19 |
+| Dock STORE/UPDATE/CLEAR/BLIND | CLEAR/STORE = programmer (05); UPDATE = issue 13; BLIND = E3 | ✅ parcial |
+| Drawer DIMMER/PAN/TILT/COLOR/TEMPO | programmer (05); DMX OUT = `query.channels` | ✅ parcial |
+| SETUP aparelhos/DIP/régua/conflito/reendereçar/excluir/adicionar | `query.fixtures/patch/fixture_defs`, `fixture.add/set_patch/set_mode/delete`; DIP/ocupação/conflito = cliente | ✅ |
+| SETUP SAÍDAS DMX/REDE | `patch.set_output` (só Art-Net; status por universo = issue 18) | ✅ parcial |
+| LOCATE/TESTAR, INV PAN/TILT, SWAP, CURVA, lote | — | issue 16 |
+| Import .GDTF/.QXF, assistente de console | — | issues 17, 14 |
+
+## Riscos
+
+- **E2 é a fatia grande**: paletas + programmer definem semântica nova (sem oráculo). Mitigação: porte do core do `QLCPalette` (ADR-0004), testes unitários de `values_from_fixtures` sobre o corpus, prioridade `Override` espelhando o fork.
+- **Pan/Tilt**: depende de degrees→DMX das defs (`positionToValues`); se o parser de ranges não existir, entra na fatia ou POSIÇÕES fica read-only (issue 21).
+- **`PÁGINA 1` / 48** na v1 é apresentação (numeração sequencial, sem paging): issue 12.
+- **Bancadas "de grupos"** só depois da issue 15; v1 mostra os sliders do `.qxw` (Legacy.qxw tem sliders reais, aceitável no harness).
+- **Blind congela tudo** (não é "edição invisível"): documentado e aceito na v1; issue 20.
+- Trabalho não commitado corre risco até o commit de segurança.
+
+## Issues
+
+**Deste passe**: 01–10 (ver `issues/`).
+**Futuro (needs-triage)**: 11 fanning de paletas · 12 persistência da página de console (slots/páginas/vínculo no `.qxw`) · 13 UPDATE e STORE sobre célula ocupada · 14 assistente "gerar console automático" · 15 bancadas = master dimmer por grupo + FLASH real · 16 LOCATE/TESTAR, INV PAN/TILT, SWAP P/T, CURVA, lote de modo · 17 importar .GDTF/.QXF · 18 SAÍDAS: protocolo/status por universo (USB-DMX etc.) · 19 BPM/tap tempo global · 20 blind por-programmer · 21 posições/Shutter/Gobo/Zoom aplicáveis + edição de paletas na UI · 22 destino de Simple Desk/Monitor/VC clássica.
+
+## Comments
+
+- **22/nov/2026** — plano fechado com o Eric em 4 decisões (grade=cenas; telas antigas fora do nav; engine com grupos+paletas+blind; os 6 quadros numa passada). Extração do design (tokens/copy/estrutura) em `research/01-referencia.md`.

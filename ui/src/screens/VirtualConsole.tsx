@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { EngineClient, WidgetInfo } from "../protocol";
 import { AppStore, type AppState } from "../store";
 import { useSyncExternalStore } from "react";
+import openContextMenu from "../ContextMenus/openContextMenu";
 
 export function VirtualConsole({ store, client }: { store: AppStore; client: EngineClient }) {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
@@ -75,6 +76,13 @@ export function VirtualConsole({ store, client }: { store: AppStore; client: Eng
     });
   };
 
+  const openMenu = (event: React.MouseEvent<HTMLDivElement>) => {
+    const target = (event.target as HTMLElement).closest<HTMLElement>("[data-widget-id]");
+    const id = target ? Number(target.dataset.widgetId) : null;
+    const widget = id == null ? null : (state.widgets.find((candidate) => candidate.id === id) ?? null);
+    openContextMenu("VC_MENU", event, { widget });
+  };
+
   return (
     <div className="vc" ref={container} onPointerMove={onMove} onPointerUp={() => setDrag(null)}>
       <div className="vc-bar">
@@ -87,8 +95,10 @@ export function VirtualConsole({ store, client }: { store: AppStore; client: Eng
         style={{
           width: state.canvas.width,
           height: state.canvas.height,
-          transform: `scale(${scale})`,
+          transform: `scale(100%)`,
+          overflow: "scroll"
         }}
+        onContextMenu={editing ? openMenu : undefined}
       >
         {render(null)}
       </div>
@@ -130,7 +140,12 @@ function Widget({
     case "frame":
     case "soloframe":
       return (
-        <div className={`frame ${widget.frame_style.toLowerCase()}${editClass}`} style={style} {...editProps}>
+        <div
+          className={`frame ${widget.frame_style.toLowerCase()}${editClass}`}
+          style={style}
+          data-widget-id={widget.id}
+          {...editProps}
+        >
           {widget.show_header && <div className="frame-caption">{widget.caption}</div>}
           {render(widget.id)}
         </div>
@@ -142,10 +157,10 @@ function Widget({
     case "speeddial":
       return <SpeedDial widget={widget} state={state} client={client} style={style} editProps={editProps} />;
     case "label":
-      return <div className={`label${editClass}`} style={style} {...editProps}>{widget.caption}</div>;
+      return <div className={`label${editClass}`} style={style} data-widget-id={widget.id} {...editProps}>{widget.caption}</div>;
     default:
       return (
-        <div className={`frame none other${editClass}`} style={style} {...editProps}>
+        <div className={`frame none other${editClass}`} style={style} data-widget-id={widget.id} {...editProps}>
           {widget.caption}
         </div>
       );
@@ -184,8 +199,14 @@ function Button({
     <button
       className={classes.join(" ")}
       style={{ ...style, background: background(widget.background) }}
+      data-widget-id={widget.id}
       title={`${widget.caption} (${widget.action ?? "?"}${widget.function ? ` → função ${widget.function}` : ""})`}
-      onPointerDown={editProps?.onPointerDown ?? (() => client.send({ cmd: "widget.press", id: widget.id }))}
+      onPointerDown={
+        editProps?.onPointerDown ??
+        ((event) => {
+          if (event.button === 0) client.send({ cmd: "widget.press", id: widget.id });
+        })
+      }
       onPointerUp={editProps ? undefined : () => client.send({ cmd: "widget.release", id: widget.id })}
       onPointerLeave={editProps ? undefined : () => client.send({ cmd: "widget.release", id: widget.id })}
       onDoubleClick={editProps?.onDoubleClick}
@@ -210,7 +231,7 @@ function Slider({
 }) {
   const value = state.sliders[widget.id] ?? 0;
   return (
-    <div className={`slider${editProps ? " editable" : ""}`} style={style} {...editProps}>
+    <div className={`slider${editProps ? " editable" : ""}`} style={style} data-widget-id={widget.id} {...editProps}>
       <input
         type="range"
         min={0}
@@ -240,7 +261,7 @@ function SpeedDial({
 }) {
   const dial = state.dials[widget.id] ?? { ms: 0, factor: 1 };
   return (
-    <div className={`dial${editProps ? " editable" : ""}`} style={style} {...editProps}>
+    <div className={`dial${editProps ? " editable" : ""}`} style={style} data-widget-id={widget.id} {...editProps}>
       <div className="dial-head">
         <span className="dial-value">{dial.ms} ms</span>
         <span className="dial-factor">×{dial.factor}</span>

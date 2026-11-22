@@ -1,0 +1,371 @@
+<!doctype html>
+<!--
+  PROTÓTIPO (ticket 08) — DESCARTAVEL. Não vai para o app.
+  Pergunta: qual o layout da aba VC? 3 variantes estruturais:
+    A — Paridade estreita: GM dock ESQUERDA (fork) + biblioteca fixa + inspetor overlay direita + toolbar completa
+    B — Show primeiro: biblioteca em rail de ícones (expande) + GM dock DIREITA + inspector overlay + toolbar mínima
+    C — Console de rodapé: GM horizontal no rodapé + biblioteca fixa + inspetor FIXO à direita (colapsável)
+  Comutar: ?variant=A|B|C, setas ←/→, ou a barra flutuante. F11 (ou botão Foco) esconde o chrome.
+  Rodar: open .scratch/virtual-console/prototype/08-layout.html
+-->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>PROTÓTIPO — Layout da VC (ticket 08)</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1d2026; --line: #2b2f37; --text: #d8dbe2; --dim: #8b929e;
+    --accent: #4a9eda; --active: #35b86b; --monitor: #c9962a; --danger: #c94a3a; --ink: #0d0f12;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  button { font: inherit; color: inherit; background: #262a32; border: 1px solid var(--line); border-radius: 5px; padding: 3px 8px; cursor: pointer; font-size: 12px; }
+  button:hover { border-color: #3d434e; }
+  button.on { background: var(--accent); border-color: var(--accent); color: var(--ink); font-weight: 600; }
+  button.ghost { background: transparent; }
+  button:disabled { opacity: .4; cursor: default; }
+
+  .app { display: flex; flex-direction: column; height: 100%; }
+  .bar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 13px; }
+  .brand { font-weight: 700; letter-spacing: .5px; }
+  .tabs { display: flex; gap: 4px; }
+  .proto { font-size: 10px; color: var(--monitor); border: 1px dashed var(--monitor); border-radius: 4px; padding: 1px 6px; letter-spacing: .5px; }
+  .spacer { flex: 1; }
+  .vc { flex: 1; min-height: 0; display: flex; position: relative; }
+  .hidden { display: none !important; }
+
+  /* ---------- peças comuns ---------- */
+  .toolbar { display: flex; align-items: center; gap: 4px; padding: 4px 6px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 12px; flex-wrap: wrap; }
+  .toolbar .sep { width: 1px; height: 18px; background: var(--line); margin: 0 3px; }
+  .toolbar .tb { min-width: 30px; text-align: center; }
+  .zoom { margin-left: auto; color: var(--dim); font-size: 11px; }
+
+  .canvas-area { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .canvas-viewport { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #0f1114; }
+  .canvas { position: absolute; width: 1920px; height: 1080px; transform-origin: top left; background: #101318; outline: 1px solid #23262d; }
+
+  .library { width: 320px; flex: 0 0 320px; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; font-size: 12px; }
+  .library h4 { margin: 0; padding: 8px 10px; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--dim); border-bottom: 1px solid var(--line); }
+  .library .tabs2 { display: flex; gap: 2px; padding: 6px; }
+  .library .tabs2 button { flex: 1; }
+  .library .items { padding: 6px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; overflow: auto; }
+  .library .item { display: flex; align-items: center; gap: 6px; padding: 8px 6px; border: 1px solid var(--line); border-radius: 5px; background: #191c21; cursor: grab; }
+  .library .item span { font-size: 18px; color: var(--accent); width: 22px; text-align: center; }
+  .library .foot { margin-top: auto; padding: 6px; border-top: 1px solid var(--line); color: var(--dim); display: flex; gap: 6px; align-items: center; }
+  .library .foot kbd { background: #111418; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
+
+  .inspector { width: 340px; background: #191c21; border-left: 1px solid var(--line); font-size: 12px; display: flex; flex-direction: column; }
+  .inspector h4 { margin: 0; padding: 8px 10px; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--dim); border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+  .inspector .sec { padding: 8px 10px; border-bottom: 1px solid #22252b; }
+  .inspector .sec b { display: block; font-size: 11px; color: var(--dim); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .4px; }
+  .inspector .row { display: grid; grid-template-columns: 90px 1fr; gap: 6px; align-items: center; margin-bottom: 4px; }
+  .inspector .row input[type="text"], .inspector .row input[type="number"], .inspector .row select { width: 100%; background: #111418; border: 1px solid var(--line); border-radius: 4px; color: var(--text); padding: 3px 6px; font-size: 12px; }
+  .inspector .chips { display: flex; gap: 4px; flex-wrap: wrap; }
+
+  .gm-rail { width: 46px; flex: 0 0 46px; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 0; font-size: 9px; color: var(--dim); }
+  .gm-rail.right { border-right: none; border-left: 1px solid var(--line); }
+  .gm-rail .track { flex: 1; width: 18px; background: #111418; border: 1px solid var(--line); border-radius: 9px; position: relative; }
+  .gm-rail .fill { position: absolute; left: 0; right: 0; bottom: 0; height: 72%; background: linear-gradient(#4a9eda, #2b6ea0); border-radius: 9px; }
+  .gm-rail .knob { position: absolute; left: -4px; right: -4px; bottom: 72%; height: 10px; background: #cfd5df; border-radius: 3px; }
+
+  .gm-foot { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--panel); border-top: 1px solid var(--line); font-size: 11px; color: var(--dim); }
+  .gm-foot input { flex: 1; }
+
+  .overlay { position: absolute; top: 0; right: 0; bottom: 0; box-shadow: -8px 0 24px #0008; z-index: 20; }
+
+  /* ---------- widgets do canvas ---------- */
+  .w { position: absolute; }
+  .frame { border: 1px solid #3a3f49; background: #1a1d22; }
+  .frame.sunken { border-color: var(--line); background: #16181d; }
+  .frame .head { font-size: 11px; color: var(--dim); padding: 3px 6px; display: flex; align-items: center; gap: 6px; border-bottom: 1px solid #23262d; }
+  .frame .head .pages { margin-left: auto; display: flex; gap: 3px; align-items: center; }
+  .frame .head .pages button { padding: 0 5px; font-size: 10px; }
+  .vfader { position: absolute; width: 56px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10px; color: var(--dim); }
+  .vfader .track { width: 16px; flex: 1; background: #111418; border: 1px solid var(--line); border-radius: 8px; position: relative; }
+  .vfader .fill { position: absolute; left: 0; right: 0; bottom: 0; height: 40%; background: #3a5a78; border-radius: 8px; }
+  .vbtn { position: absolute; display: grid; place-items: center; text-align: center; padding: 4px; font-size: 11px; border: 1px solid #3a3f49; border-radius: 4px; background: #24272e; overflow-wrap: anywhere; }
+  .vbtn.active { background: color-mix(in srgb, var(--active) 45%, #12161c); border-color: var(--active); font-weight: 600; }
+  .vbtn.monitor { background: #4a3a1a; border-color: var(--monitor); }
+  .dial { position: absolute; border: 1px solid #3a3f49; border-radius: 6px; background: #1c2026; padding: 8px; font-size: 11px; display: flex; flex-direction: column; gap: 6px; }
+  .dial .val { font-size: 16px; font-weight: 600; }
+  .dial .presets { display: flex; gap: 4px; flex-wrap: wrap; }
+  .label { position: absolute; display: grid; place-items: center; color: var(--text); font-size: 14px; letter-spacing: 1px; }
+
+  .ctx { position: fixed; z-index: 60; min-width: 190px; background: #22252b; border: 1px solid #383d46; border-radius: 6px; box-shadow: 8px 12px 28px #000a; padding: 4px; font-size: 12px; }
+  .ctx div { padding: 4px 8px; border-radius: 4px; cursor: default; }
+  .ctx div:hover:not(.off) { background: var(--accent); color: var(--ink); }
+  .ctx div.off { color: #5c6270; }
+  .ctx hr { border: none; border-top: 1px solid #383d46; margin: 4px 2px; }
+
+  .switcher { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; background: #f2c94c; color: #16181d; border-radius: 999px; padding: 6px 10px; font-size: 13px; font-weight: 600; box-shadow: 0 8px 24px #0009; z-index: 100; }
+  .switcher button { background: #16181d; color: #f2c94c; border: none; border-radius: 999px; width: 26px; height: 26px; font-size: 16px; line-height: 1; }
+  .switcher .note { font-weight: 400; font-size: 11px; opacity: .8; }
+  body.focus .bar, body.focus .toolbar, body.focus .library, body.focus .inspector, body.focus .gm-rail, body.focus .gm-foot { display: none !important; }
+  body.focus .canvas-viewport { background: #000; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="bar">
+    <span class="brand">Open Lights</span>
+    <nav class="tabs">
+      <button class="on">VC</button><button>Simple Desk</button><button>Monitor</button><button>Editores</button>
+    </nav>
+    <span class="proto">PROTÓTIPO · ticket 08 · descartável</span>
+    <span class="spacer"></span>
+    <button id="btn-focus" title="F11">Foco</button>
+    <button class="on">Design</button><button>Operate</button>
+    <button>Blackout</button><button>Panic</button>
+  </header>
+  <main class="vc" id="vc"></main>
+</div>
+
+<div class="switcher">
+  <button id="prev">‹</button>
+  <span id="vlabel">A</span>
+  <button id="next">›</button>
+  <span class="note">← → · ?variant=</span>
+</div>
+
+<div class="ctx hidden" id="ctx"></div>
+
+<script>
+// PROTÓTIPO: estado em memória, sem persistência.
+const params = new URLSearchParams(location.search);
+const state = {
+  variant: (params.get("variant") || "A").toUpperCase(),
+  inspector: true,
+  libraryWide: false,
+  focus: false,
+};
+const VARIANTS = {
+  A: "Paridade estreita (GM esquerda, biblioteca fixa, inspector overlay)",
+  B: "Show primeiro (biblioteca rail, GM direita, toolbar mínima)",
+  C: "Console de rodapé (GM no rodapé, inspector fixo)",
+};
+const NAMES = Object.keys(VARIANTS);
+
+// ---- peças ----
+const toolbarHTML = (minimal) => `
+  <div class="toolbar">
+    ${minimal
+      ? `<button class="tb" title="Desfazer">↶</button><button class="tb" title="Refazer">↷</button>
+         <span class="sep"></span><button class="tb" title="Layout">Layout ▾</button><button class="tb" title="Exibir">Exibir ▾</button>
+         <button class="tb" title="Mais ações">⋯</button>`
+      : `<button class="tb" title="Novo botão">＋ Botão</button><button class="tb" title="Novo slider">＋ Slider</button><button class="tb" title="Novo dial">＋ Dial</button><button class="tb" title="Nova moldura">＋ Frame</button>
+         <span class="sep"></span><button class="tb" title="Desfazer">↶</button><button class="tb" title="Refazer">↷</button>
+         <span class="sep"></span><button class="tb">✂</button><button class="tb">⧉</button><button class="tb">📋</button><button class="tb">🗑</button>
+         <span class="sep"></span><button class="tb">Propriedades</button><button class="tb">Renomear</button>
+         <span class="sep"></span><button class="tb">Layout ▾</button><button class="tb">Exibir ▾</button>
+         <span class="sep"></span><button class="tb">Foco</button><button class="tb">⚙ VC</button>`}
+    <span class="zoom" id="zoom">1080p · fit</span>
+  </div>`;
+
+const libraryHTML = (rail) => rail
+  ? `<aside class="library" style="width:48px;flex-basis:48px" title="Rail: expande ao passar o mouse">
+       <div class="items" style="grid-template-columns:1fr;padding:4px">
+         <div class="item" title="Botão"><span>▭</span></div><div class="item" title="Slider"><span>▯</span></div>
+         <div class="item" title="Dial"><span>◔</span></div><div class="item" title="Frame"><span>▤</span></div>
+         <div class="item" title="Label"><span>A</span></div><div class="item" title="Cue list"><span>≡</span></div>
+       </div>
+       <div class="foot" style="justify-content:center"><span>›</span></div>
+     </aside>`
+  : `<aside class="library" style="width:${state.libraryWide ? 480 : 320}px;flex-basis:${state.libraryWide ? 480 : 320}px">
+       <h4>Biblioteca</h4>
+       <div class="tabs2"><button class="on">Widgets</button><button>Presets</button><button>Templates</button></div>
+       <div class="items">
+         <div class="item"><span>▭</span>Botão</div><div class="item"><span>▯</span>Slider</div>
+         <div class="item"><span>◔</span>Dial</div><div class="item"><span>▤</span>Frame</div>
+         <div class="item"><span>▥</span>Solo frame</div><div class="item"><span>A</span>Label</div>
+         <div class="item"><span>≡</span>Cue list</div><div class="item"><span>✛</span>XY pad</div>
+         <div class="item"><span>▦</span>Animation</div><div class="item"><span>◷</span>Clock</div>
+         <div class="item"><span>◉</span>Botões ×</div><div class="item"><span>◍</span>Sliders ×</div>
+       </div>
+       <div class="foot"><kbd>Ctrl</kbd><kbd>K</kbd> busca · arraste para o canvas
+         <button id="lib-size" class="ghost" style="margin-left:auto">${state.libraryWide ? "320" : "480"}</button></div>
+     </aside>`;
+
+const inspectorHTML = () => `
+  <aside class="inspector">
+    <h4>Inspetor <button class="ghost" id="insp-close">×</button></h4>
+    <div class="sec"><b>Widget</b>
+      <div class="row">Legenda <input type="text" value="MiniLED ON" /></div>
+      <div class="row">Tipo <select><option>Botão</option><option>Slider</option><option>Dial</option></select></div>
+      <div class="row">Ação <select><option>Toggle</option><option>Flash</option><option>Blackout</option><option>StopAll</option></select></div>
+      <div class="row">Função <select><option>Cena 1</option><option>RGB Sine</option></select></div>
+    </div>
+    <div class="sec"><b>Geometria</b>
+      <div class="row">X <input type="number" value="60" /></div>
+      <div class="row">Y <input type="number" value="80" /></div>
+      <div class="row">L × A <input type="text" value="120 × 80" /></div>
+    </div>
+    <div class="sec"><b>Aparência</b>
+      <div class="row">Fundo <input type="text" value="Default" /></div>
+      <div class="row">Fonte <input type="text" value="Default" /></div>
+      <div class="row">Moldura <select><option>Nenhuma</option><option>Afundada</option><option>Elevada</option></select></div>
+    </div>
+    <div class="sec"><b>Entrada (teclado)</b>
+      <div class="row">Tecla <input type="text" value="Space" /></div>
+    </div>
+  </aside>`;
+
+const gmRailHTML = (side) => `
+  <aside class="gm-rail ${side === "right" ? "right" : ""}" title="Grand Master">
+    <span>GM</span>
+    <div class="track"><div class="fill"></div><div class="knob"></div></div>
+    <span>72%</span>
+    <button class="ghost" style="padding:1px 4px">⚙</button>
+  </aside>`;
+
+const gmFootHTML = () => `
+  <div class="gm-foot">
+    <span>GM</span><input type="range" min="0" max="255" value="184" />
+    <b style="color:var(--text)">184</b><span class="sep">·</span>
+    <span>Channel: Intensity ▾</span><span>Value: Reduce ▾</span>
+    <button class="ghost">Invertido</button>
+  </div>`;
+
+const canvasHTML = () => `
+  <div class="canvas" id="canvas">
+    <div class="frame w sunken" style="left:40px;top:40px;width:900px;height:600px">
+      <div class="head">Palco
+        <span class="pages"><button>‹</button><span>1/3</span><button>›</button></span>
+      </div>
+      <div class="vbtn" style="left:20px;top:40px;width:160px;height:90px">MiniLED</div>
+      <div class="vbtn active" style="left:200px;top:40px;width:160px;height:90px">White pulse</div>
+      <div class="vbtn" style="left:380px;top:40px;width:160px;height:90px">Cena 1</div>
+      <div class="vbtn" style="left:560px;top:40px;width:160px;height:90px">Cena 2</div>
+      <div class="vbtn monitor" style="left:20px;top:160px;width:160px;height:90px">Cena 3</div>
+      <div class="vbtn" style="left:200px;top:160px;width:160px;height:90px">Lua</div>
+      <div class="vfader" style="left:420px;top:160px;width:56px;height:300px">
+        <div class="track"><div class="fill"></div></div><span>Dimmer</span>
+      </div>
+      <div class="vfader" style="left:500px;top:160px;width:56px;height:300px">
+        <div class="track"><div class="fill" style="height:70%"></div></div><span>Palco</span>
+      </div>
+      <div class="label" style="left:600px;top:200px;width:260px;height:40px">LB-1</div>
+    </div>
+    <div class="dial w" style="left:1000px;top:40px;width:220px;height:200px">
+      <div class="val">818 ms</div><div>×2</div>
+      <div class="presets"><button>1/2×</button><button class="on">×2</button><button>×4</button><button>Reset</button></div>
+    </div>
+    <div class="vbtn" style="left:1280px;top:40px;width:200px;height:90px">Cena global</div>
+    <div class="vbtn" style="left:1280px;top:150px;width:200px;height:90px">Cena 4</div>
+    <div class="label w" style="left:1000px;top:300px;width:480px;height:40px;color:var(--dim)">Clique direito = menu de contexto</div>
+  </div>`;
+
+function variantHTML() {
+  const inspector = state.inspector ? inspectorHTML() : "";
+  if (state.variant === "B") {
+    return `
+      ${libraryHTML(true)}
+      <div class="canvas-area">${toolbarHTML(true)}<div class="canvas-viewport" id="vp">${canvasHTML()}</div></div>
+      ${inspector ? `<div class="overlay">${inspector}</div>` : ""}
+      ${gmRailHTML("right")}`;
+  }
+  if (state.variant === "C") {
+    return `
+      <div class="canvas-area">
+        ${toolbarHTML(false)}
+        <div style="flex:1;min-height:0;display:flex">
+          ${libraryHTML(false)}
+          <div class="canvas-viewport" id="vp">${canvasHTML()}</div>
+          ${inspector ? `<div style="width:300px;flex:0 0 300px">${inspector}</div>` : ""}
+        </div>
+        ${gmFootHTML()}
+      </div>`;
+  }
+  return `
+    ${gmRailHTML("left")}
+    ${libraryHTML(false)}
+    <div class="canvas-area">${toolbarHTML(false)}<div class="canvas-viewport" id="vp">${canvasHTML()}</div></div>
+    ${inspector ? `<div class="overlay">${inspector}</div>` : ""}`;
+}
+
+// ---- render ----
+const vc = document.getElementById("vc");
+function render() {
+  vc.innerHTML = variantHTML();
+  document.getElementById("vlabel").textContent = `${state.variant} — ${VARIANTS[state.variant]}`;
+  document.body.classList.toggle("focus", state.focus);
+  document.getElementById("btn-focus").classList.toggle("on", state.focus);
+  const insp = vc.querySelector(".inspector");
+  if (!insp && state.variant !== "C") {
+    const b = document.createElement("button");
+    b.textContent = "Inspetor";
+    b.style.position = "absolute";
+    b.style.right = "10px";
+    b.style.bottom = "10px";
+    b.style.zIndex = 30;
+    b.onclick = () => { state.inspector = true; render(); };
+    vc.append(b);
+  }
+  const close = vc.querySelector("#insp-close");
+  if (close) close.onclick = () => { state.inspector = false; render(); };
+  const w = vc.querySelector("#lib-size");
+  if (w) w.onclick = () => { state.libraryWide = !state.libraryWide; render(); };
+  vc.querySelectorAll(".library.rail").forEach(() => {});
+  vc.querySelectorAll(".item").forEach((item) => {
+    item.onclick = () => { state.inspector = true; render(); };
+  });
+  fit();
+}
+
+function fit() {
+  const vp = document.getElementById("vp");
+  const canvas = document.getElementById("canvas");
+  if (!vp || !canvas) return;
+  const s = Math.min(vp.clientWidth / 1920, vp.clientHeight / 1080);
+  canvas.style.transform = `scale(${s})`;
+  canvas.style.left = `${(vp.clientWidth - 1920 * s) / 2}px`;
+  canvas.style.top = `${(vp.clientHeight - 1080 * s) / 2}px`;
+  const z = document.getElementById("zoom");
+  if (z) z.textContent = `1080p · ${Math.round(s * 100)}%`;
+  // marca o modo do rodapé do inspector
+}
+addEventListener("resize", fit);
+
+// ---- variantes ----
+function setVariant(name) {
+  if (!VARIANTS[name]) return;
+  state.variant = name;
+  const url = new URL(location.href);
+  url.searchParams.set("variant", name);
+  history.replaceState(null, "", url);
+  render();
+}
+document.getElementById("prev").onclick = () => setVariant(NAMES[(NAMES.indexOf(state.variant) + NAMES.length - 1) % NAMES.length]);
+document.getElementById("next").onclick = () => setVariant(NAMES[(NAMES.indexOf(state.variant) + 1) % NAMES.length]);
+addEventListener("keydown", (e) => {
+  const tag = (e.target && e.target.tagName) || "";
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
+  if (e.key === "ArrowLeft") document.getElementById("prev").click();
+  if (e.key === "ArrowRight") document.getElementById("next").click();
+  if (e.key === "F11") { e.preventDefault(); state.focus = !state.focus; render(); }
+});
+
+// ---- menu de contexto fake (posicionamento) ----
+const ctx = document.getElementById("ctx");
+ctx.innerHTML = `
+  <div>Desfazer</div><div class="off">Refazer</div><hr/>
+  <div>Recortar</div><div>Copiar</div><div>Colar</div><div>Apagar</div><hr/>
+  <div>Propriedades do widget</div><div>Renomear widget</div><hr/>
+  <div>Fundo ▸</div><div>Moldura ▸</div><div>Alinhar ▸</div><hr/>
+  <div>Adicionar ▸</div><div>Ícone ▸</div>`;
+document.addEventListener("contextmenu", (e) => {
+  if (!e.target.closest(".canvas")) return;
+  e.preventDefault();
+  ctx.classList.remove("hidden");
+  ctx.style.left = `${Math.min(e.clientX, innerWidth - 210)}px`;
+  ctx.style.top = `${Math.min(e.clientY, innerHeight - 340)}px`;
+});
+document.addEventListener("click", (e) => {
+  if (!ctx.contains(e.target)) ctx.classList.add("hidden");
+});
+document.getElementById("btn-focus").onclick = () => { state.focus = !state.focus; render(); };
+
+render();
+</script>
+</body>
+</html>

@@ -1,3 +1,5 @@
+@import "tailwindcss";
+
 :root {
   color-scheme: dark;
   --bg: #14161a;
@@ -173,3 +175,13 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .cell.mid .cell-value { color: #d8dbe2; }
 .cell.high { background: #223328; border-color: var(--active); }
 .cell.high .cell-value { color: #8fe0b0; font-weight: 600; }
+
+/* Menu de contexto compacto (react-contexify) */
+.contexify.contexify {
+  font-size: 10px;
+  --contexify-menu-minWidth: 180px;
+  --contexify-menu-padding: 4px;
+  --contexify-itemContent-padding: 3px 8px;
+  --contexify-separator-margin: 3px;
+  --contexify-activeItem-radius: 3px;
+}

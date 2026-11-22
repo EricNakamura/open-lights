@@ -39,3 +39,11 @@ _Avoid_: backend, servidor, núcleo
 **Virtual Console** (VC):
 A tela de operação ao vivo — widgets (sliders, botões, cue lists, XY pad) que leem e injetam valores no engine a cada tick.
 _Avoid_: console, mesa, painel
+
+**Modo Design**:
+A VC em autoria: clique seleciona e arrasta, toolbar/biblioteca/inspetor ativos; as funções seguem rodando. No Open Lights não existe live edit separado.
+_Avoid_: modo de edição, live edit
+
+**Modo Operate**:
+A VC em show: os widgets operam e as teclas deles valem; o chrome de edição fica escondido.
+_Avoid_: modo play, modo de execução

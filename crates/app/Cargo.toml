@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# `./openlights` compila sem o Tauri CLI: sem esta feature o Tauri considera o
+# build como "dev" e carrega o `devUrl` em vez dos assets embutidos.
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

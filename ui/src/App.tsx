@@ -8,6 +8,7 @@ import { VirtualConsole } from "./screens/VirtualConsole";
 import { SimpleDesk } from "./screens/SimpleDesk";
 import { Monitor } from "./screens/Monitor";
 import { Editors } from "./screens/Editors";
+import ContextMenuRenderer from "./ContextMenus/ContextMenuRenderer";
 
 type Screen = "vc" | "desk" | "monitor" | "editors";
 
@@ -108,6 +109,7 @@ export function App() {
         {screen === "monitor" && <Monitor client={client} state={state} />}
         {screen === "editors" && <Editors client={client} state={state} />}
       </main>
+      <ContextMenuRenderer client={client} />
     </div>
   );
 }

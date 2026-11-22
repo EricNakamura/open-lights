@@ -18,6 +18,20 @@ do `.qxw` (destino = broadcast da interface ou o `outputIP` do arquivo; o log
 mostra o plano). Os **gates de conformidade** com o fork (harness) ficam em
 `.scratch/construcao/notes/gate-*/` — `./run-gate.sh` cada um.
 
+### Dev com hot reload
+
+Rode da **raiz do repo** (não de `ui/`): o CLI do Tauri acha o
+`crates/app/tauri.conf.json` nos subdiretórios e o `beforeDevCommand` sobe o
+Vite em `:5174`.
+
+```bash
+npx --prefix ui tauri dev            # último projeto do ./openlights (ou o demo)
+npx --prefix ui tauri dev -- -- --project ~/Documents/Show.qxw
+```
+
+UI e Rust recompilam ao salvar. O Vite usa `strictPort`: se `:5174` estiver
+ocupada, o dev falha em vez de abrir a página de outro projeto.
+
 ## Visualizador Art-Net (ferramenta separada)
 
 Escuta o fio em `:6454` como uma interface faria — **não fala com o app** (nada de

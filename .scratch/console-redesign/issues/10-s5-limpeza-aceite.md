@@ -1,0 +1,26 @@
+# S5 · Limpeza, testes e aceite (telas antigas fora do nav)
+
+Type: implement
+Status: ready-for-agent
+Blocked by: 03, 07, 08, 09
+
+## Escopo
+
+Fechamento do passe: tirar as telas antigas da navegação, limpar CSS/classes mortas, consolidar testes e rodar o aceite visual contra a referência.
+
+## Notes
+
+- **Navegação**: `App.tsx` sem as abas antigas (VC / Simple Desk / Monitor / Editores). Rotas internas preservadas:
+  - **Editores (F2)** acessível pelo menu de contexto da célula no SHOW (`Editar cena (F2)` quando a célula é uma Scene; `Editar matriz` para RGBMatrix) — rota interna, sem restyle.
+  - **Simple Desk** e **Monitor**: sem rota por agora (código preservado; destino na issue 22). `ContextMenus/` fica (usado pela VC desmontada + célula).
+  - **VirtualConsole**: desmontada do nav; código preservado (o trabalho de contexto/edição não commitado fica no histórico após o commit de segurança).
+- **CSS**: remover do `styles.css` só as classes que perderam todos os usuários (VC/desk/monitor/editors do F2 continuam em uso pelas rotas internas — manter as delas). O CSS novo é Tailwind/tokens.
+- **Testes**: `screens.test.tsx` (Monitor/Simple Desk) e `VirtualConsole.test.tsx` continuam válidos (componentes preservados); `editors.test.tsx` idem. Consolidar os novos (lib/dip, lib/patch, lib/kinds, smoke do Shell/SHOW/SETUP, interações da 07/09). `npm --prefix ui test` + `cargo test` verdes.
+- **Docs**: `GLOSSARY.md` ganha os termos do console (Console/SHOW, SETUP, Pools, Programmer, Bancada, Blind, Célula/Cena, DIP switch?) — só os que nascerem aqui; `README.md`/`SPEC.md` atualizados no parágrafo de status; `map.md` deste esforço com as decisões finais e o que ficou nas issues.
+- **Aceite**: regenerar os renders (pipeline em `research/01-referencia.md`) e comparar tela a tela: 01 LIVE, 02 EDIT, 03 BLIND, 04/05 SETUP, 06 modais. Registrar divergências aceitas no `map.md`.
+- **Commit de segurança** do trabalho pendente acontece **antes** da fatia 01 (nota do mapa) — conferir que ele foi feito.
+
+## Critérios
+
+- Nenhuma aba antiga no shell; rotas internas funcionando (Editores pela célula).
+- Suítes de teste verdes; aceite visual registrado no mapa.

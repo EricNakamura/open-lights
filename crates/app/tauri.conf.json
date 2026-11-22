@@ -5,7 +5,9 @@
   "identifier": "org.openlights.app",
   "build": {
     "frontendDist": "../../ui/dist",
-    "beforeBuildCommand": "npm --prefix ../../ui run build"
+    "beforeBuildCommand": { "script": "npm run build", "cwd": "../../ui" },
+    "beforeDevCommand": { "script": "npm run dev", "cwd": "../../ui" },
+    "devUrl": "http://localhost:5174/"
   },
   "app": {
     "windows": [],

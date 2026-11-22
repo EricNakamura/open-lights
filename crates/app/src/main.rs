@@ -15,6 +15,67 @@ fn flag(args: &[String], name: &str) -> Option<String> {
         .cloned()
 }
 
+/// `tauri dev` não passa argumentos: abre o último projeto do `./openlights`
+/// (mesmo arquivo de estado) ou o demo. Caminhos relativos do estado valem do repo.
+#[cfg(debug_assertions)]
+fn dev_project() -> String {
+    use std::path::{Path, PathBuf};
+
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let state = std::env::var_os("HOME").map(|home| {
+        let home = PathBuf::from(home);
+        if cfg!(target_os = "macos") {
+            home.join("Library/Application Support/OpenLights/state")
+        } else {
+            std::env::var_os("XDG_CONFIG_HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".config"))
+                .join("openlights/state")
+        }
+    });
+    let remembered = state
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| {
+            text.lines()
+                .find_map(|line| line.strip_prefix("project=").map(str::to_owned))
+        })
+        .map(|project| {
+            let path = Path::new(&project);
+            if path.is_absolute() {
+                path.to_owned()
+            } else {
+                repo.join(path)
+            }
+        })
+        .filter(|project| project.is_file());
+
+    let project = remembered
+        .unwrap_or_else(|| repo.join("crates/engine/testdata/Legacy.qxw"))
+        .display()
+        .to_string();
+    eprintln!("openlights-app: tauri dev · projeto {project}");
+    project
+}
+
+/// Fixtures/scripts do `tauri dev`: biblioteca do QLC+ quando existir, senão o demo.
+#[cfg(debug_assertions)]
+fn dev_dirs() -> (Option<String>, Option<String>) {
+    use std::path::PathBuf;
+
+    let qlc = std::env::var_os("HOME")
+        .map(|home| PathBuf::from(home).join("Library/Application Support/QLC+"));
+    let demo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../engine/testdata");
+    let dir = |name: &str| {
+        qlc.as_ref()
+            .map(|qlc| qlc.join(name))
+            .filter(|path| path.is_dir())
+            .unwrap_or_else(|| demo.clone())
+            .display()
+            .to_string()
+    };
+    (Some(dir("Fixtures")), Some(dir("RGBScripts")))
+}
+
 /// Token de sessão local: 128 bits do relógio + pid (loopback, 1 operador).
 fn session_token() -> String {
     let nanos = std::time::SystemTime::now()
@@ -64,15 +125,31 @@ fn main() {
     hold_app_nap_activity();
     install_signal_exit();
 
-    let Some(project) = flag(&args, "--project") else {
-        eprintln!("openlights-app: falta --project arquivo.qxw");
-        std::process::exit(2);
+    let project = match flag(&args, "--project") {
+        Some(project) => project,
+        #[cfg(debug_assertions)]
+        None => dev_project(),
+        #[cfg(not(debug_assertions))]
+        None => {
+            eprintln!("openlights-app: falta --project arquivo.qxw");
+            std::process::exit(2);
+        }
     };
+    #[cfg(debug_assertions)]
+    let (fixtures, scripts) = {
+        let (default_fixtures, default_scripts) = dev_dirs();
+        (
+            flag(&args, "--fixtures").or(default_fixtures),
+            flag(&args, "--scripts").or(default_scripts),
+        )
+    };
+    #[cfg(not(debug_assertions))]
+    let (fixtures, scripts) = (flag(&args, "--fixtures"), flag(&args, "--scripts"));
     let token = session_token();
     let host = match spawn_host(HostConfig {
         project: project.clone(),
-        fixtures_dir: flag(&args, "--fixtures"),
-        scripts_dir: flag(&args, "--scripts"),
+        fixtures_dir: fixtures,
+        scripts_dir: scripts,
         port: 0, // porta efêmera: a UI recebe a porta real pelo init script
         token: token.clone(),
         operate: args.iter().any(|arg| arg == "--operate"),

@@ -135,7 +135,7 @@ if [ "$needs_ui" = "1" ]; then
 fi
 if [ ! -x "$BIN" ] || [ "$needs_ui" = "1" ] || [ -n "$(find crates Cargo.toml Cargo.lock -newer "$BIN" -print -quit 2>/dev/null)" ]; then
   echo "== build do app (release, incremental)"
-  cargo build --release -p openlights-app
+  cargo build --release -p openlights-app --features custom-protocol
 fi
 
 args=(--project "$project" --fixtures "$fixtures" --scripts "$scripts")
