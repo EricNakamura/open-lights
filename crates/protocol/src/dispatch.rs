@@ -895,6 +895,10 @@ pub fn apply_command_ctx(
             timer.programmer_set_color(*red, *green, *blue, *white);
             events.push(programmer_state(timer));
         }
+        Command::ProgrammerSetPanTilt { pan, tilt } => {
+            timer.programmer_set_pan_tilt(*pan, *tilt);
+            events.push(programmer_state(timer));
+        }
         Command::ProgrammerStore { name } => {
             let values = timer.programmer_values();
             if values.is_empty() {
@@ -1324,9 +1328,11 @@ mod tests {
             5,
         );
         assert_eq!(timer.group_master(0), 128);
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, Event::GroupMaster { id: 0, value: 128 })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::GroupMaster { id: 0, value: 128 }))
+        );
     }
 
     #[test]
@@ -1508,15 +1514,19 @@ mod tests {
             &mut context,
             0,
         );
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, Event::LocateState { fixtures } if fixtures == &vec![0])));
+        assert!(
+            events.iter().any(
+                |event| matches!(event, Event::LocateState { fixtures } if fixtures == &vec![0])
+            )
+        );
         assert_eq!(timer.locate_fixtures(), vec![0]);
 
         let events = apply_command_ctx(&Command::QueryLocate, &mut timer, &mut context, 1);
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, Event::LocateState { fixtures } if fixtures == &vec![0])));
+        assert!(
+            events.iter().any(
+                |event| matches!(event, Event::LocateState { fixtures } if fixtures == &vec![0])
+            )
+        );
         assert!(Command::QueryLocate.is_read_only());
 
         let events = apply_command_ctx(
@@ -1528,7 +1538,11 @@ mod tests {
             &mut context,
             2,
         );
-        assert!(events.iter().any(|event| matches!(event, Event::Error { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
 
         apply_command_ctx(
             &Command::FixtureLocate {

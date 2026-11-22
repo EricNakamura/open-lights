@@ -203,6 +203,7 @@ export type Command =
   | { cmd: "programmer.apply_palette"; id: number }
   | { cmd: "programmer.set_dimmer"; value: number }
   | { cmd: "programmer.set_color"; red: number; green: number; blue: number; white: number }
+  | { cmd: "programmer.set_pan_tilt"; pan?: number; tilt?: number }
   | { cmd: "programmer.clear" }
   | { cmd: "programmer.store"; name: string }
   | { cmd: "group.create"; name: string }

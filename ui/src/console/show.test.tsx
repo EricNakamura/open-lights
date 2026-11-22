@@ -209,6 +209,13 @@ describe("SHOW · LIVE (S1)", () => {
       white: 0,
     });
 
+    const pan = container.querySelector('input[aria-label="Pan"]') as HTMLInputElement;
+    act(() => {
+      setter.call(pan, "90");
+      pan.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(sent).toContainEqual({ cmd: "programmer.set_pan_tilt", pan: 90, tilt: 135 });
+
     act(() =>
       store.apply({
         event: "channels.values",

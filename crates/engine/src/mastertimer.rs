@@ -17,8 +17,8 @@ use crate::fadechannel::{self, INVALID};
 use crate::genericfader::FaderPriority;
 use crate::programmer::Programmer;
 use crate::rgbmatrix::{RgbMatrix, ScriptCache, TICK_MS};
-use crate::universe::BlendMode;
 use crate::scene::Scene;
+use crate::universe::BlendMode;
 use crate::vc::{ButtonAction, ButtonState, SliderMode, VirtualConsole, write_level};
 use crate::workspace::{FunctionKind, Workspace};
 
@@ -512,6 +512,29 @@ impl MasterTimer {
         }
     }
 
+    /// PAN/TILT do drawer: graus → DMX da fixture (canais Pan/Tilt do head);
+    /// `None` mantém o eixo.
+    pub fn programmer_set_pan_tilt(&mut self, pan: Option<f32>, tilt: Option<f32>) {
+        let selection: Vec<u32> = self.programmer.selection().to_vec();
+        for fixture_id in selection {
+            let Some(fixture) = self.doc.fixture(fixture_id) else {
+                continue;
+            };
+            let mut values = Vec::new();
+            if let Some(pan) = pan {
+                values.extend(fixture.position_to_values(Group::Pan, pan));
+            }
+            if let Some(tilt) = tilt {
+                values.extend(fixture.position_to_values(Group::Tilt, tilt));
+            }
+            for value in values {
+                self.programmer
+                    .set_value(value.fixture, value.channel, value.value);
+                self.programmer_changed = true;
+            }
+        }
+    }
+
     /// Valores ordenados `(fixture, canal, valor)` — evento e STORE.
     pub fn programmer_values(&self) -> Vec<(u32, u32, u8)> {
         self.programmer.values()
@@ -644,8 +667,8 @@ impl MasterTimer {
                     .extend(channels);
             }
             for (universe_index, addresses) in by_universe {
-                let fader_id = self.doc.universes_mut()[universe_index]
-                    .request_fader(FaderPriority::Flashing);
+                let fader_id =
+                    self.doc.universes_mut()[universe_index].request_fader(FaderPriority::Flashing);
                 self.group_master_faders.push((universe_index, fader_id));
                 for address in addresses {
                     let pre_gm =
@@ -738,13 +761,14 @@ impl MasterTimer {
                 .extend(channels);
         }
         for (universe_index, addresses) in by_universe {
-            let fader_id = self.doc.universes_mut()[universe_index]
-                .request_fader(FaderPriority::Locate);
+            let fader_id =
+                self.doc.universes_mut()[universe_index].request_fader(FaderPriority::Locate);
             self.locate_faders.push((universe_index, fader_id));
             for address in addresses {
                 let pre_gm =
                     self.doc.universes_mut()[universe_index].pre_gm_value(address as usize);
-                let Some(fader) = self.doc.universes_mut()[universe_index].fader_mut(fader_id) else {
+                let Some(fader) = self.doc.universes_mut()[universe_index].fader_mut(fader_id)
+                else {
                     continue;
                 };
                 let fade = fader.channel_or_create(
@@ -1904,6 +1928,43 @@ mod tests {
         assert_eq!(timer.output_for(0)[1], 200); // LTP → último valor
         timer.set_blackout(false);
         assert_eq!(timer.output_for(0)[0], 200);
+    }
+
+    #[test]
+    fn programmer_pan_tilt_maps_degrees_to_dmx() {
+        const MOVING: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE FixtureDefinition>\n\
+<FixtureDefinition xmlns=\"http://www.qlcplus.org/FixtureDefinition\">\
+<Manufacturer>Test</Manufacturer><Model>Moving</Model><Type>Moving Head</Type>\
+<Channel Name=\"Pan\" Preset=\"PositionPan\"/>\
+<Channel Name=\"Pan Fine\" Preset=\"PositionPanFine\"/>\
+<Channel Name=\"Tilt\" Preset=\"PositionTilt\"/>\
+<Mode Name=\"3ch\"><Channel Number=\"0\">Pan</Channel><Channel Number=\"1\">Pan Fine</Channel><Channel Number=\"2\">Tilt</Channel>\
+<Head><Channel>0</Channel><Channel>1</Channel><Channel>2</Channel></Head>\
+<Physical><Focus Type=\"Fixed\" PanMax=\"540\" TiltMax=\"270\"/></Physical></Mode>\
+</FixtureDefinition>";
+        let xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine>\
+<InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>\
+<Fixture><Manufacturer>Test</Manufacturer><Model>Moving</Model><Mode>3ch</Mode><ID>0</ID><Name>M</Name><Universe>0</Universe><Address>0</Address><Channels>3</Channels></Fixture>\
+</Engine></Workspace>";
+        let workspace = Workspace::load(xml).unwrap();
+        let mut defs = FixtureDefCache::new();
+        defs.insert(
+            ("Test".to_string(), "Moving".to_string()),
+            FixtureDef::load(MOVING).unwrap(),
+        );
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts());
+        timer.set_mode(Mode::Operate);
+        timer.programmer_select(&[0], &[], false).unwrap();
+        timer.programmer_set_pan_tilt(Some(270.0), Some(135.0));
+        for expected in [(0, 0, 127), (0, 1, 255), (0, 2, 127)] {
+            assert!(
+                timer.programmer_values().contains(&expected),
+                "{expected:?}"
+            );
+        }
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 127);
+        assert_eq!(timer.output_for(0)[2], 127);
     }
 
     /// Snapshot de `function_info` acompanha criar/renomear/apagar (bug pré-existente

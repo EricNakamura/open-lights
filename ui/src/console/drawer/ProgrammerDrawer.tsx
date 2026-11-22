@@ -22,6 +22,7 @@ export function ProgrammerDrawer({
   const selection = state.programmer.selection;
   const [dimmer, setDimmer] = useState(0);
   const [rgbw, setRgbw] = useState({ r: 255, g: 255, b: 255, w: 0 });
+  const [panTilt, setPanTilt] = useState({ pan: 180, tilt: 135 });
 
   // Stream dos primeiros canais do universo 0 para o DMX OUT (12 Hz).
   useEffect(() => {
@@ -41,6 +42,10 @@ export function ProgrammerDrawer({
   const applyDimmer = (value: number) => {
     setDimmer(value);
     client.send({ cmd: "programmer.set_dimmer", value });
+  };
+  const applyPanTilt = (next: typeof panTilt) => {
+    setPanTilt(next);
+    client.send({ cmd: "programmer.set_pan_tilt", pan: next.pan, tilt: next.tilt });
   };
 
   const names = selection.map(
@@ -96,15 +101,55 @@ export function ProgrammerDrawer({
         <p className="font-mono text-[9px] text-dim">{Math.round((dimmer / 255) * 100)}% · 0-255</p>
       </section>
 
-      <section
-        className="flex w-[150px] shrink-0 flex-col gap-1 opacity-60"
-        title="PAN/TILT chega na issue 21 (posições aplicáveis)"
-      >
+      <section className="flex w-[150px] shrink-0 flex-col gap-1">
         <SectionLabel>PAN / TILT</SectionLabel>
-        <div className="relative h-[72px] w-full rounded border border-line bg-field">
-          <span className="absolute top-1/2 left-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-edit" />
+        <button
+          type="button"
+          aria-label="Pad pan/tilt"
+          title="Clique para posicionar (graus)"
+          onClick={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            const x = (event.clientX - rect.left) / rect.width;
+            const y = (event.clientY - rect.top) / rect.height;
+            applyPanTilt({
+              pan: Math.round(Math.max(0, Math.min(1, x)) * 360),
+              tilt: Math.round((1 - Math.max(0, Math.min(1, y))) * 270),
+            });
+          }}
+          className="relative h-[72px] w-full rounded border border-line bg-field"
+        >
+          <span
+            className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-edit"
+            style={{
+              left: `${(panTilt.pan / 360) * 100}%`,
+              top: `${(1 - panTilt.tilt / 270) * 100}%`,
+            }}
+          />
+        </button>
+        <div className="flex items-center gap-1">
+          <input
+            aria-label="Pan"
+            type="number"
+            min={0}
+            max={360}
+            value={panTilt.pan}
+            onChange={(event) =>
+              applyPanTilt({ ...panTilt, pan: Number(event.target.value) || 0 })
+            }
+            className="h-6 min-w-0 flex-1 rounded border border-line bg-field px-1 text-center font-mono text-[10px] text-ink"
+          />
+          <input
+            aria-label="Tilt"
+            type="number"
+            min={0}
+            max={270}
+            value={panTilt.tilt}
+            onChange={(event) =>
+              applyPanTilt({ ...panTilt, tilt: Number(event.target.value) || 0 })
+            }
+            className="h-6 min-w-0 flex-1 rounded border border-line bg-field px-1 text-center font-mono text-[10px] text-ink"
+          />
         </div>
-        <p className="text-center font-mono text-[9px] text-dim">— / —</p>
       </section>
 
       <section className="flex w-[200px] shrink-0 flex-col gap-1">

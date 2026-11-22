@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use crate::channel_preset::{self, Colour, Group};
 use crate::fadechannel::{CAN_FADE, HTP, INTENSITY, LTP};
 use crate::fixture_def::{Channel as DefChannel, FixtureDef};
+use crate::scene::SceneValue;
 use crate::universe::{Forced, UNIVERSE_SIZE, Universe};
 use crate::workspace::Workspace;
 use crate::xml::{Element, Node};
@@ -40,6 +41,10 @@ pub struct RuntimeFixture {
     pub channel_info: Vec<ChannelInfo>,
     /// Canais (relativos) por head, do modo da def (ex.: MiniLED `[0,2,3,4,5,1]`).
     pub heads: Vec<Vec<u32>>,
+    /// Curso de Pan/Tilt em graus (`<Physical><Focus PanMax/TiltMax>`); `0` =
+    /// default do fork (360/270) na conversão.
+    pub pan_max: f32,
+    pub tilt_max: f32,
     pub exclude_fade: Vec<usize>,
     pub forced_htp: Vec<usize>,
     pub forced_ltp: Vec<usize>,
@@ -104,6 +109,58 @@ impl RuntimeFixture {
                     })
                     .unwrap_or(false)
         })
+    }
+
+    /// Canal LSB (`*Fine`) do head para o grupo (Pan/Tilt).
+    pub fn head_channel_lsb(&self, head: usize, group: Group) -> Option<u32> {
+        self.heads.get(head)?.iter().copied().find(|channel| {
+            self.channel_info
+                .get(*channel as usize)
+                .map(|info| info.group == group && info.lsb)
+                .unwrap_or(false)
+        })
+    }
+
+    /// `Fixture::positionToValues` (absoluto): graus → DMX (MSB + LSB quando
+    /// existe). O curso vem do `<Physical><Focus PanMax/TiltMax>` do modo/def;
+    /// `0` cai no default do fork (360° pan / 270° tilt).
+    pub fn position_to_values(&self, group: Group, degrees: f32) -> Vec<SceneValue> {
+        let max = match group {
+            Group::Pan => self.pan_max,
+            Group::Tilt => self.tilt_max,
+            _ => return Vec::new(),
+        };
+        let max = if max > 0.0 {
+            max
+        } else if group == Group::Pan {
+            360.0
+        } else {
+            270.0
+        };
+        let degrees = degrees.clamp(0.0, max);
+        let dmx = (degrees * 65535.0 / max) as u16;
+        let mut values: Vec<SceneValue> = Vec::new();
+        for head in 0..self.heads.len() {
+            let Some(msb) = self.head_channel_number(head, group, None) else {
+                continue;
+            };
+            if values.iter().any(|value| value.channel == msb) {
+                continue; // heads compartilhando o mesmo canal (chDone do fork)
+            }
+            values.push(SceneValue {
+                fixture: self.id,
+                channel: msb,
+                value: (dmx >> 8) as u8,
+            });
+            if let Some(lsb) = self.head_channel_lsb(head, group) {
+                values.push(SceneValue {
+                    fixture: self.id,
+                    channel: lsb,
+                    value: (dmx & 0x00ff) as u8,
+                });
+            }
+        }
+        values
     }
 }
 
@@ -263,6 +320,8 @@ impl Doc {
             model: spec.model.to_string(),
             channel_info,
             heads,
+            pan_max: focus_limits(spec.def, spec.mode).0,
+            tilt_max: focus_limits(spec.def, spec.mode).1,
             exclude_fade: spec.exclude_fade,
             forced_htp: spec.forced_htp,
             forced_ltp: spec.forced_ltp,
@@ -313,6 +372,35 @@ impl Doc {
     pub fn set_global_transition_time(&mut self, ms: u32) {
         self.global_transition_time = ms;
     }
+}
+
+/// `<Physical><Focus PanMax/TiltMax>` do modo (quando ele tem físico próprio)
+/// ou da definição — `0` = default do fork (360/270) na conversão.
+fn focus_limits(def: Option<&FixtureDef>, mode_name: &str) -> (f32, f32) {
+    let Some(def) = def else {
+        return (0.0, 0.0);
+    };
+    let mode_physical = def
+        .modes
+        .iter()
+        .find(|mode| mode.name == mode_name)
+        .and_then(|mode| mode.physical.as_ref());
+    let Some(focus) = mode_physical
+        .or(def.physical.as_ref())
+        .and_then(|physical| physical.child("Focus"))
+    else {
+        return (0.0, 0.0);
+    };
+    (
+        focus
+            .attr("PanMax")
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0.0),
+        focus
+            .attr("TiltMax")
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0.0),
+    )
 }
 
 fn channel_info_for(def: &FixtureDef, mode_name: &str, channels: usize) -> Vec<ChannelInfo> {

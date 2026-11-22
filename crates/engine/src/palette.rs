@@ -199,6 +199,25 @@ impl Palette {
                         }
                     }
                 }
+                PaletteKind::Pan => {
+                    let Ok(degrees) = self.value.trim().parse::<f32>() else {
+                        continue;
+                    };
+                    values.extend(fixture.position_to_values(Group::Pan, degrees));
+                }
+                PaletteKind::Tilt => {
+                    let Ok(degrees) = self.value.trim().parse::<f32>() else {
+                        continue;
+                    };
+                    values.extend(fixture.position_to_values(Group::Tilt, degrees));
+                }
+                PaletteKind::PanTilt => {
+                    let Some((pan, tilt)) = self.pan_tilt() else {
+                        continue;
+                    };
+                    values.extend(fixture.position_to_values(Group::Pan, pan as f32));
+                    values.extend(fixture.position_to_values(Group::Tilt, tilt as f32));
+                }
                 _ => {}
             }
         }
@@ -218,6 +237,17 @@ mod tests {
     use crate::workspace::Workspace;
 
     const MINILED: &str = include_str!("../testdata/Generic-MiniLED.qxf");
+
+    const MOVING: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE FixtureDefinition>\n\
+<FixtureDefinition xmlns=\"http://www.qlcplus.org/FixtureDefinition\">\
+<Manufacturer>Test</Manufacturer><Model>Moving</Model><Type>Moving Head</Type>\
+<Channel Name=\"Pan\" Preset=\"PositionPan\"/>\
+<Channel Name=\"Pan Fine\" Preset=\"PositionPanFine\"/>\
+<Channel Name=\"Tilt\" Preset=\"PositionTilt\"/>\
+<Mode Name=\"3ch\"><Channel Number=\"0\">Pan</Channel><Channel Number=\"1\">Pan Fine</Channel><Channel Number=\"2\">Tilt</Channel>\
+<Head><Channel>0</Channel><Channel>1</Channel><Channel>2</Channel></Head>\
+<Physical><Focus Type=\"Fixed\" PanMax=\"540\" TiltMax=\"270\"/></Physical></Mode>\
+</FixtureDefinition>";
 
     fn palette(attributes: &[(&str, &str)]) -> Palette {
         let mut element = Element::new("Palette");
@@ -319,6 +349,68 @@ mod tests {
         assert!(warm.values_from_fixtures(&doc, &[99]).is_empty());
         let pan = palette(&[("ID", "3"), ("Type", "Pan"), ("Value", "128")]);
         assert!(pan.values_from_fixtures(&doc, &[0]).is_empty());
+    }
+
+    #[test]
+    fn position_palettes_map_degrees_to_dmx() {
+        let xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine>\
+<Fixture><Manufacturer>Test</Manufacturer><Model>Moving</Model><Mode>3ch</Mode><ID>0</ID><Name>M</Name><Universe>0</Universe><Address>0</Address><Channels>3</Channels></Fixture>\
+</Engine></Workspace>";
+        let workspace = Workspace::load(xml).unwrap();
+        let mut defs = FixtureDefCache::new();
+        defs.insert(
+            ("Test".to_string(), "Moving".to_string()),
+            FixtureDef::load(MOVING).unwrap(),
+        );
+        let doc = Doc::from_workspace(&workspace, &defs);
+
+        // Pan 270° de 540° → 32767 (MSB 127 + LSB 255); Tilt 135° de 270° → 127.
+        let pan = palette(&[("ID", "0"), ("Type", "Pan"), ("Value", "270")]);
+        assert_eq!(
+            pan.values_from_fixtures(&doc, &[0]),
+            vec![
+                SceneValue {
+                    fixture: 0,
+                    channel: 0,
+                    value: 127
+                },
+                SceneValue {
+                    fixture: 0,
+                    channel: 1,
+                    value: 255
+                },
+            ]
+        );
+        let tilt = palette(&[("ID", "1"), ("Type", "Tilt"), ("Value", "135")]);
+        assert_eq!(
+            tilt.values_from_fixtures(&doc, &[0]),
+            vec![SceneValue {
+                fixture: 0,
+                channel: 2,
+                value: 127
+            }]
+        );
+        let both = palette(&[("ID", "2"), ("Type", "PanTilt"), ("Value", "540,270")]);
+        assert_eq!(
+            both.values_from_fixtures(&doc, &[0]),
+            vec![
+                SceneValue {
+                    fixture: 0,
+                    channel: 0,
+                    value: 255
+                },
+                SceneValue {
+                    fixture: 0,
+                    channel: 1,
+                    value: 255
+                },
+                SceneValue {
+                    fixture: 0,
+                    channel: 2,
+                    value: 255
+                },
+            ]
+        );
     }
 
     #[test]

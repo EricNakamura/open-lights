@@ -227,6 +227,8 @@ pub enum Command {
         blue: u8,
         white: u8,
     },
+    #[serde(rename = "programmer.set_pan_tilt")]
+    ProgrammerSetPanTilt { pan: Option<f32>, tilt: Option<f32> },
     #[serde(rename = "programmer.clear")]
     ProgrammerClear,
     /// STORE: cria uma cena nova com os valores staged (o host aplica).
@@ -331,6 +333,7 @@ impl Command {
             Command::ProgrammerApplyPalette { .. } => "programmer.apply_palette",
             Command::ProgrammerSetDimmer { .. } => "programmer.set_dimmer",
             Command::ProgrammerSetColor { .. } => "programmer.set_color",
+            Command::ProgrammerSetPanTilt { .. } => "programmer.set_pan_tilt",
             Command::ProgrammerClear => "programmer.clear",
             Command::ProgrammerStore { .. } => "programmer.store",
         }
