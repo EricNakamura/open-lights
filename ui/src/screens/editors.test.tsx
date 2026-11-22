@@ -22,7 +22,7 @@ function setup() {
   const store = new AppStore();
   store.apply({
     event: "state",
-    mode: "design", blackout: false, grandmaster: 255, global_transition_ms: 0, universes: 4,
+    mode: "design", blackout: false, grandmaster: 255, global_transition_ms: 0, blind: false, universes: 4,
     running: [], buttons: [], sliders: [], speed_dials: [], frames: [],
     project: { path: "/tmp/x.qxw", dirty: false },
   });

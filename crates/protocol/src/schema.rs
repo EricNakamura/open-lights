@@ -42,6 +42,9 @@ pub enum Command {
     GrandmasterSet { value: u8 },
     #[serde(rename = "engine.blackout")]
     EngineBlackout { on: bool },
+    /// Blind do console (E3): congela a saída Art-Net; o engine segue rodando.
+    #[serde(rename = "engine.blind")]
+    EngineBlind { on: bool },
     #[serde(rename = "engine.stop_all")]
     EngineStopAll,
     #[serde(rename = "engine.fade_and_stop_all")]
@@ -231,6 +234,7 @@ impl Command {
             Command::FramePrevPage { .. } => "frame.prev_page",
             Command::GrandmasterSet { .. } => "grandmaster.set",
             Command::EngineBlackout { .. } => "engine.blackout",
+            Command::EngineBlind { .. } => "engine.blind",
             Command::EngineStopAll => "engine.stop_all",
             Command::EngineFadeAndStopAll { .. } => "engine.fade_and_stop_all",
             Command::EngineSet { .. } => "engine.set",
@@ -314,6 +318,7 @@ pub enum Event {
         blackout: bool,
         grandmaster: u8,
         global_transition_ms: u32,
+        blind: bool,
     },
     /// Snapshot completo (resposta de `query.state`): a UI monta a tela daqui.
     #[serde(rename = "state")]
@@ -322,6 +327,7 @@ pub enum Event {
         blackout: bool,
         grandmaster: u8,
         global_transition_ms: u32,
+        blind: bool,
         /// Universos do projeto (Simple Desk/Monitor sabem o alcance).
         universes: u32,
         running: Vec<u32>,

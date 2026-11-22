@@ -218,13 +218,8 @@ fn run_loop(
         let tick = clock.next_tick();
         let changed = timer.tick(tick.frame_dt_ms.round() as u32);
         tick_index += 1;
-        // DMX no fio (o patch do .qxw manda no universo).
-        for &universe in &patched {
-            let changed = changed.get(universe as usize).copied().unwrap_or(false);
-            let output = timer.output_for(universe as usize);
-            controller.write_universe(universe, output, changed);
-        }
-        controller.tick();
+        // DMX no fio (o patch do .qxw manda no universo); blind congela.
+        transmit(&timer, &patched, &changed, &mut controller);
 
         // Monitor: stream dos universos assinados (spec 06 §3; default 25 Hz).
         let subscribed = server.subscription();
@@ -243,6 +238,25 @@ fn run_loop(
             }
         }
     }
+}
+
+/// DMX no fio por tick. Com o blind ligado nada é transmitido — o nó Art-Net
+/// segura o último frame ("SAÍDA CONGELADA") e o engine segue calculando.
+fn transmit<S: UdpSink>(
+    timer: &MasterTimer,
+    patched: &[u32],
+    changed: &[bool],
+    controller: &mut LineController<S>,
+) {
+    if timer.blind {
+        return;
+    }
+    for &universe in patched {
+        let changed = changed.get(universe as usize).copied().unwrap_or(false);
+        let output = timer.output_for(universe as usize);
+        controller.write_universe(universe, output, changed);
+    }
+    controller.tick();
 }
 
 /// Pedidos de projeto precisam de filesystem (o despachante não tem I/O).
@@ -1244,5 +1258,32 @@ mod tests {
         .err()
         .expect("erro esperado");
         assert!(error.contains("não consegui ler"), "{error}");
+    }
+
+    /// E3: com o blind ligado nenhum ArtDmx vai para o fio; desligado volta.
+    #[test]
+    fn blind_freezes_artdmx() {
+        let workspace = workspace_with_patch(r#"<Output Plugin="ArtNet" UID="" Line="0"/>"#);
+        let mut timer = MasterTimer::new(
+            &workspace,
+            &FixtureDefCache::new(),
+            &ScriptCache::default(),
+        );
+        let (mut controller, patched, _selected) = configure_artnet(
+            &workspace,
+            RecordingSink::default(),
+            TransmitMode::Full,
+            &venue_interfaces(),
+            &ArtNetOptions::default(),
+        );
+        let changed = vec![true; 4];
+
+        timer.set_blind(true);
+        transmit(&timer, &patched, &changed, &mut controller);
+        assert!(destinations(controller.sink()).is_empty(), "blind deveria congelar");
+
+        timer.set_blind(false);
+        transmit(&timer, &patched, &changed, &mut controller);
+        assert!(!destinations(controller.sink()).is_empty(), "sem blind transmite");
     }
 }

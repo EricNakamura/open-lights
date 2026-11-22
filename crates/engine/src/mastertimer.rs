@@ -125,6 +125,9 @@ pub struct MasterTimer {
     flashing: Vec<(u32, Scene)>,
     /// `setBlackout`: flag do patch — troca o buffer enviado (spec f11 §6).
     pub blackout: bool,
+    /// Blind do console: congela a saída Art-Net (o host para de transmitir; o
+    /// nó segura o último frame). O engine continua rodando normalmente.
+    pub blind: bool,
     /// `Doc::mode()` (Design default; autostart ao virar Operate).
     mode: Mode,
     /// `<Engine Autostart>` do `.qxw`.
@@ -210,6 +213,7 @@ impl MasterTimer {
             start_queue: Vec::new(),
             flashing: Vec::new(),
             blackout: false,
+            blind: false,
             mode: Mode::Design,
             autostart: workspace.engine.autostart,
             simple_desk: HashMap::new(),
@@ -1051,6 +1055,11 @@ impl MasterTimer {
     /// buffer enviado (HTP → 0, LTP → último valor).
     pub fn set_blackout(&mut self, on: bool) {
         self.blackout = on;
+    }
+
+    /// Blind do console: a saída Art-Net é congelada (quem decide é o host).
+    pub fn set_blind(&mut self, on: bool) {
+        self.blind = on;
     }
 
     pub fn output_for(&self, universe: usize) -> &[u8] {

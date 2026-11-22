@@ -318,6 +318,10 @@ pub fn apply_command_ctx(
             timer.set_blackout(*on);
             events.push(engine_state(timer));
         }
+        Command::EngineBlind { on } => {
+            timer.set_blind(*on);
+            events.push(engine_state(timer));
+        }
         Command::EngineStopAll => {
             let running = timer.running_ids();
             timer.stop_all();
@@ -405,6 +409,7 @@ pub fn apply_command_ctx(
                 blackout: timer.blackout,
                 grandmaster: timer.doc.universes()[0].grandmaster().value,
                 global_transition_ms: timer.doc.global_transition_time(),
+                blind: timer.blind,
                 universes: timer.universe_count() as u32,
                 running: timer.running_ids(),
                 buttons,
@@ -1007,6 +1012,7 @@ fn engine_state(timer: &MasterTimer) -> Event {
         blackout: timer.blackout,
         grandmaster: timer.doc.universes()[0].grandmaster().value,
         global_transition_ms: timer.doc.global_transition_time(),
+        blind: timer.blind,
     }
 }
 
@@ -1269,7 +1275,8 @@ mod tests {
             mode: EngineMode::Operate,
             blackout: false,
             grandmaster: 128,
-            global_transition_ms: 0
+            global_transition_ms: 0,
+            blind: false,
         }));
 
         let events = apply_command(&Command::EngineBlackout { on: true }, &mut timer, 0);
@@ -1277,7 +1284,8 @@ mod tests {
             mode: EngineMode::Operate,
             blackout: true,
             grandmaster: 128,
-            global_transition_ms: 0
+            global_transition_ms: 0,
+            blind: false,
         }));
 
         apply_command(&Command::WidgetPress { id: 20 }, &mut timer, 0);

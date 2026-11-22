@@ -18,6 +18,7 @@ function setup() {
     blackout: false,
     grandmaster: 128,
     global_transition_ms: 0,
+    blind: false,
     universes: 1,
     running: [],
     buttons: [],

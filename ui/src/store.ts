@@ -20,6 +20,8 @@ export interface AppState {
   status: "connecting" | "open" | "closed";
   mode: EngineMode;
   blackout: boolean;
+  /// Blind do console (E3): a saída Art-Net está congelada.
+  blind: boolean;
   grandmaster: number;
   globalTransitionMs: number;
   projectPath: string;
@@ -48,6 +50,7 @@ export const initialState: AppState = {
   status: "connecting",
   mode: "design",
   blackout: false,
+  blind: false,
   grandmaster: 255,
   globalTransitionMs: 0,
   projectPath: "",
@@ -121,6 +124,7 @@ export function reduce(state: AppState, event: Event): AppState {
         ...state,
         mode: event.mode,
         blackout: event.blackout,
+        blind: event.blind,
         grandmaster: event.grandmaster,
         globalTransitionMs: event.global_transition_ms,
         running: new Set(event.running),
@@ -138,6 +142,7 @@ export function reduce(state: AppState, event: Event): AppState {
         ...state,
         mode: event.mode,
         blackout: event.blackout,
+        blind: event.blind,
         grandmaster: event.grandmaster,
         globalTransitionMs: event.global_transition_ms,
       };

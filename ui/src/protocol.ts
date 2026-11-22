@@ -144,8 +144,8 @@ export type Event =
   | { event: "palettes.list"; palettes: PaletteInfo[] }
   | { event: "patch.list"; universes: UniversePatchInfo[] }
   | { event: "fixture_defs.list"; defs: FixtureDefInfo[] }
-  | { event: "state"; mode: EngineMode; blackout: boolean; grandmaster: number; global_transition_ms: number; universes: number; running: number[]; buttons: { id: number; value: number }[]; sliders: { id: number; value: number }[]; speed_dials: { id: number; ms: number; factor: number }[]; frames: { id: number; page: number }[]; project: { path: string; dirty: boolean } }
-  | { event: "engine.state"; mode: EngineMode; blackout: boolean; grandmaster: number; global_transition_ms: number }
+  | { event: "state"; mode: EngineMode; blackout: boolean; grandmaster: number; global_transition_ms: number; blind: boolean; universes: number; running: number[]; buttons: { id: number; value: number }[]; sliders: { id: number; value: number }[]; speed_dials: { id: number; ms: number; factor: number }[]; frames: { id: number; page: number }[]; project: { path: string; dirty: boolean } }
+  | { event: "engine.state"; mode: EngineMode; blackout: boolean; grandmaster: number; global_transition_ms: number; blind: boolean }
   | { event: "widgets.list"; width: number; height: number; widgets: WidgetInfo[] }
   | { event: "functions.list"; functions: FunctionInfo[] }
   | { event: "function.state"; id: number; running: boolean }
@@ -168,6 +168,7 @@ export type Command =
   | { cmd: "frame.set_page"; id: number; page: number }
   | { cmd: "grandmaster.set"; value: number }
   | { cmd: "engine.blackout"; on: boolean }
+  | { cmd: "engine.blind"; on: boolean }
   | { cmd: "engine.stop_all" }
   | { cmd: "engine.set"; mode: EngineMode }
   | { cmd: "engine.load_project"; path: string }
