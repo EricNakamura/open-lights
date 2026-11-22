@@ -37,7 +37,7 @@ O núcleo de tempo real do QLC+ LEGACY (MasterTimer a 50 Hz, funções, universo
 _Avoid_: backend, servidor, núcleo
 
 **Virtual Console** (VC):
-A tela de operação ao vivo — widgets (sliders, botões, cue lists, XY pad) que leem e injetam valores no engine a cada tick.
+A tela de operação ao vivo — widgets (sliders, botões, cue lists, XY pad) que leem e injetam valores no engine a cada tick. No redesenho do console a operação principal é o **Console**; a VC-canvas fica como tela clássica até a issue 22.
 _Avoid_: console, mesa, painel
 
 **Modo Design**:
@@ -47,3 +47,31 @@ _Avoid_: modo de edição, live edit
 **Modo Operate**:
 A VC em show: os widgets operam e as teclas deles valem; o chrome de edição fica escondido.
 _Avoid_: modo play, modo de execução
+
+**Console** (SHOW):
+A tela de operação do redesenho (`.scratch/console-redesign/`): pools à esquerda, grade de cenas, bancadas de faders, dock (STORE/UPDATE/CLEAR/BLIND) e drawer do programmer (EDIT). Substitui a VC-canvas como tela principal no fluxo do redesign.
+_Avoid_: mesa, painel
+
+**SETUP**:
+A tela de patch do console: aparelhos patchados (cards, guia de endereçamento e DIP switch), régua do universo e saídas DMX/rede.
+_Avoid_: configuração, ajustes
+
+**Pool**:
+As listas do console — GRUPOS, CORES e POSIÇÕES & EFEITOS — que alimentam a grade e o programmer.
+_Avoid_: biblioteca (reservado ao painel da VC clássica)
+
+**Célula** (cena):
+Um slot da grade PLAYBACK; aponta para uma Scene/RGBMatrix. `GRAVAR AQUI` é o STORE armado gravando o programmer numa célula vazia.
+_Avoid_: botão (o widget da VC clássica)
+
+**Bancada**:
+Uma coluna de fader do console (nome, valor, trilho e botão FLASH/GO/TOGGLE). Na v1 é um Slider da VC; o master por grupo é a issue 15.
+_Avoid_: banco, rack
+
+**Programmer**:
+A seleção de aparelhos + valores staged do console (dimmer, cor) que vencem as funções enquanto ativos. CLEAR limpa os valores; STORE grava uma cena.
+_Avoid_: buffer, rascunho
+
+**Blind**:
+O blind do console: a saída Art-Net é congelada (o nó segura o último frame) e o engine segue rodando. Não confundir com Blackout (que envia zeros).
+_Avoid_: freeze (usar só como descrição)

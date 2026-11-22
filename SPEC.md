@@ -1,6 +1,7 @@
 # Open Lights — Spec de implementação
 
 > Status: **planejamento completo** (2026-11-16) — arquitetura e spec fechadas; a construção começa pelo [plano de construção](docs/plano-de-construcao.md).
+> **UI**: segue o redesenho do console (SHOW/SETUP + programmer) em [`.scratch/console-redesign/map.md`](.scratch/console-redesign/map.md) — a VC-canvas fica como tela clássica (issue 22).
 > Mapa do esforço (7/7): [`.scratch/web-version/map.md`](.scratch/web-version/map.md) · Decisões: [`docs/adr/`](docs/adr/) · Vocabulário: [`GLOSSARY.md`](GLOSSARY.md).
 
 ## O que é

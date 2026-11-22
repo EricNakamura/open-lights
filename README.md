@@ -2,7 +2,7 @@
 
 Versão web do [fork LEGACY do QLC+](https://github.com/EricNakamura/qlcplus-LEGACY): controle de iluminação ao vivo em Rust + UI web, rodando local, na rede dos equipamentos (Art-Net).
 
-**Status**: em construção — F0–F2 fechadas (engine, Art-Net, `.qxw`, VC, UI, app, editores), F3 em andamento. Spec em [`SPEC.md`](SPEC.md), plano em [`docs/plano-de-construcao.md`](docs/plano-de-construcao.md). O mapa do esforço vive em `.scratch/web-version/`, os gates/tickets em `.scratch/construcao/`, as decisões em `docs/adr/` e o vocabulário em `GLOSSARY.md`.
+**Status**: em construção — F0–F2 fechadas (engine, Art-Net, `.qxw`, VC, UI, app, editores), F3 em andamento. A UI segue o **redesenho do console** (SHOW/SETUP + programmer) em [`.scratch/console-redesign/map.md`](.scratch/console-redesign/map.md); a VC-canvas fica como tela clássica até a issue 22. Spec em [`SPEC.md`](SPEC.md), plano em [`docs/plano-de-construcao.md`](docs/plano-de-construcao.md). O mapa do esforço vive em `.scratch/web-version/`, os gates/tickets em `.scratch/construcao/`, as decisões em `docs/adr/` e o vocabulário em `GLOSSARY.md`.
 
 ## Rodar
 
