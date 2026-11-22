@@ -106,6 +106,19 @@ function setup() {
   return { container, sent, store, root };
 }
 
+/// Abre a nomeação inline de uma célula vazia e confirma.
+function nameScene(container: HTMLElement, label: string, name: string) {
+  act(() => (container.querySelector(`[aria-label="${label}"]`) as HTMLElement).click());
+  const input = container.querySelector('input[aria-label="Nome da cena"]') as HTMLInputElement;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  act(() => {
+    setter.call(input, name);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const form = container.querySelector('form[aria-label^="Nome da célula"]')!;
+  act(() => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+}
+
 describe("SHOW · LIVE (S1)", () => {
   it("grade por kind/estado com fade da cena e metas", () => {
     const { container } = setup();
@@ -135,22 +148,19 @@ describe("SHOW · LIVE (S1)", () => {
 
   it("célula vazia cria cena; STORE armado grava o dump atual", () => {
     const { container, sent } = setup();
-    vi.stubGlobal("prompt", vi.fn(() => "Cena teste"));
-
-    act(() => (container.querySelector('[aria-label="Célula 03 vazia"]') as HTMLElement).click());
+    nameScene(container, "Célula 03 vazia", "Cena teste");
     expect(sent).toContainEqual({ cmd: "scene.create", name: "Cena teste" });
 
     const storeButton = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Store",
     )!;
     act(() => storeButton.click());
-    act(() => (container.querySelector('[aria-label="Célula 04 vazia"]') as HTMLElement).click());
+    nameScene(container, "Célula 04 vazia", "Cena teste");
     expect(sent).toContainEqual({
       cmd: "dmxdump.to_scene",
       name: "Cena teste",
       nonzero_only: true,
     });
-    vi.unstubAllGlobals();
   });
 
   it("pools de paletas: swatch de cor e aplicar paleta nos selecionados", () => {
@@ -211,7 +221,6 @@ describe("SHOW · LIVE (S1)", () => {
 
   it("STORE com programmer grava a cena via programmer.store", () => {
     const { container, sent, store } = setup();
-    vi.stubGlobal("prompt", vi.fn(() => "Cena programmer"));
     act(() =>
       store.apply({
         event: "programmer.state",
@@ -223,9 +232,8 @@ describe("SHOW · LIVE (S1)", () => {
       (button) => button.textContent === "Store",
     )!;
     act(() => storeButton.click());
-    act(() => (container.querySelector('[aria-label="Célula 03 vazia"]') as HTMLElement).click());
+    nameScene(container, "Célula 03 vazia", "Cena programmer");
     expect(sent).toContainEqual({ cmd: "programmer.store", name: "Cena programmer" });
-    vi.unstubAllGlobals();
   });
 
   it("bancada mostra valor e emite widget.set_value; pool alterna seleção", () => {

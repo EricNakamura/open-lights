@@ -4,6 +4,7 @@
 //! (`dmxdump.to_scene`); sem STORE, `+` cria cena vazia (`scene.create`).
 
 import type { EngineClient, FunctionInfo, SceneStateEvent } from "../../protocol";
+import { useState } from "react";
 import { kindTone, toneColor } from "../../lib/kinds";
 import { SectionHead } from "../SectionHead";
 
@@ -119,25 +120,67 @@ function EmptyCell({
   client: EngineClient;
 }) {
   const number = String(index + 1).padStart(2, "0");
-  const create = () => {
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState(`Cena ${number}`);
+
+  const submit = () => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
     if (storeArmed && hasProgrammer) {
-      const name = window.prompt("Nome da cena", `Cena ${number}`);
-      if (name) client.send({ cmd: "programmer.store", name });
-      return;
-    }
-    const name = window.prompt("Nome da cena", `Cena ${number}`);
-    if (!name) return;
-    if (storeArmed) {
-      client.send({ cmd: "dmxdump.to_scene", name, nonzero_only: true });
+      client.send({ cmd: "programmer.store", name: trimmed });
+    } else if (storeArmed) {
+      client.send({ cmd: "dmxdump.to_scene", name: trimmed, nonzero_only: true });
     } else {
-      client.send({ cmd: "scene.create", name });
+      client.send({ cmd: "scene.create", name: trimmed });
     }
+    setNaming(false);
   };
+
+  if (naming) {
+    return (
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit();
+        }}
+        aria-label={`Nome da célula ${number}`}
+        className="flex h-20 w-full flex-col justify-between rounded-lg border border-edit bg-field p-1.5"
+      >
+        <input
+          autoFocus
+          value={name}
+          aria-label="Nome da cena"
+          onChange={(event) => setName(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setNaming(false);
+          }}
+          className="w-full rounded border border-line bg-control px-1 py-0.5 text-[10px] text-ink"
+        />
+        <div className="flex gap-1">
+          <button
+            type="submit"
+            className="h-5 flex-1 rounded bg-edit text-[9px] font-medium text-app uppercase"
+          >
+            {storeArmed ? "Gravar" : "Criar"}
+          </button>
+          <button
+            type="button"
+            aria-label="Cancelar"
+            onClick={() => setNaming(false)}
+            className="h-5 w-6 rounded border border-line bg-control text-[9px] text-dim"
+          >
+            ✕
+          </button>
+        </div>
+      </form>
+    );
+  }
+
   return (
     <button
       aria-label={`Célula ${number} vazia`}
       title={storeArmed ? "Gravar cena aqui" : "Criar cena"}
-      onClick={create}
+      onClick={() => setNaming(true)}
       className={`group flex h-20 w-full items-center justify-center rounded-lg border border-dashed ${
         storeArmed ? "border-edit/60" : "border-track hover:border-hover"
       }`}

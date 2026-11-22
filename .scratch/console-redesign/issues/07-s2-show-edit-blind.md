@@ -37,3 +37,4 @@ O modo EDIT completo (quadro 02) e o chrome do BLIND (quadro 03): drawer de prog
 - **Grade**: com STORE armado e programmer preenchido a célula vazia vira `GRAVAR AQUI` (âmbar) e grava `programmer.store`; sem programmer cai no `dmxdump.to_scene`; sem STORE segue `scene.create`.
 - **Dock**: CLEAR limpa valores + seleção; UPDATE segue desabilitado (issue 13).
 - **Testes**: console (BLIND emite `engine.blind`, mensagem vermelha) + SHOW (drawer dimmer/cor/subscribe, paleta aplicada, grupo via `programmer.state`, STORE do programmer). UI 42 verdes. QA visual a 1920×1080 com o engine real no `/tmp/palettes.qxw`.
+- **Nota (22/nov)**: a nomeação de cena na célula vazia deixou de usar `window.prompt` e virou input inline (Enter/Gravar/Esc) — `prompt` não existe no WebView2 (Windows, o piso). O teste cobre o fluxo inline.
