@@ -465,7 +465,8 @@ fn channels_group_from_element(element: &Element) -> ChannelsGroup {
     }
 }
 
-fn fixture_group_from_element(element: &Element) -> FixtureGroup {
+/// Tipa um `<FixtureGroup>` do `.qxw` (usado pelo runtime e pelo protocolo).
+pub fn fixture_group_from_element(element: &Element) -> FixtureGroup {
     let size = element.child("Size");
     let mut heads: Vec<GroupHead> = element
         .children_named("Head")

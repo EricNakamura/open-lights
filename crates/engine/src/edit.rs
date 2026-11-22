@@ -476,6 +476,115 @@ pub fn fixture_set_patch(
     Ok(())
 }
 
+// ── Grupos de fixture ──────────────────────────────────────────────────────
+
+/// ID do grupo no XML.
+fn group_id(element: &Element) -> Option<u32> {
+    element.attr("ID").and_then(|value| value.parse().ok())
+}
+
+/// Cria um grupo vazio na ordem de gravação do fork (`FixtureGroup::saveXML`:
+/// `<FixtureGroup ID=""><Name/><Size X Y/></FixtureGroup>`).
+pub fn group_create(workspace: &mut Workspace, name: &str) -> u32 {
+    let id = workspace
+        .engine
+        .fixture_groups
+        .iter()
+        .filter_map(group_id)
+        .max()
+        .map(|max| max + 1)
+        .unwrap_or(0);
+    let name = if name.trim().is_empty() {
+        format!("Grupo {}", id + 1)
+    } else {
+        name.trim().to_string()
+    };
+    let mut element = Element::new("FixtureGroup");
+    element.attrs.push(("ID".into(), id.to_string()));
+    let mut name_child = Element::new("Name");
+    name_child.children.push(Node::Text(name));
+    element.children.push(Node::Element(name_child));
+    let mut size = Element::new("Size");
+    size.attrs.push(("X".into(), "0".into()));
+    size.attrs.push(("Y".into(), "0".into()));
+    element.children.push(Node::Element(size));
+    workspace.engine.fixture_groups.push(element);
+    id
+}
+
+/// Define as fixtures do grupo: um `<Head>` por fixture (grade `n × 1`, como o
+/// grid do fork), na ordem dada; duplicatas são ignoradas. Fixtures inexistentes
+/// são erro.
+pub fn group_set_fixtures(
+    workspace: &mut Workspace,
+    id: u32,
+    fixtures: &[u32],
+) -> Result<(), EditError> {
+    for fixture in fixtures {
+        if !workspace.engine.fixtures.iter().any(|f| f.id() == *fixture) {
+            return Err(EditError::Invalid(format!("fixture {fixture} não existe")));
+        }
+    }
+    let group = workspace
+        .engine
+        .fixture_groups
+        .iter_mut()
+        .find(|group| group_id(group) == Some(id))
+        .ok_or_else(|| EditError::Invalid(format!("grupo {id} não existe")))?;
+    group
+        .children
+        .retain(|node| !matches!(node, Node::Element(child) if child.name == "Head"));
+    let mut unique: Vec<u32> = Vec::new();
+    for fixture in fixtures {
+        if !unique.contains(fixture) {
+            unique.push(*fixture);
+        }
+    }
+    let position = group
+        .children
+        .iter()
+        .position(|node| matches!(node, Node::Element(child) if child.name == "Size"));
+    match position {
+        Some(index) => {
+            if let Node::Element(size) = &mut group.children[index] {
+                set_attr(size, "X", &unique.len().to_string());
+                set_attr(size, "Y", if unique.is_empty() { "0" } else { "1" });
+            }
+        }
+        None => {
+            let mut size = Element::new("Size");
+            size.attrs.push(("X".into(), unique.len().to_string()));
+            size.attrs.push((
+                "Y".into(),
+                (if unique.is_empty() { "0" } else { "1" }).into(),
+            ));
+            group.children.push(Node::Element(size));
+        }
+    }
+    for (index, fixture) in unique.iter().enumerate() {
+        let mut head = Element::new("Head");
+        head.attrs.push(("X".into(), index.to_string()));
+        head.attrs.push(("Y".into(), "0".into()));
+        head.attrs.push(("Fixture".into(), fixture.to_string()));
+        head.children.push(Node::Text("0".into()));
+        group.children.push(Node::Element(head));
+    }
+    Ok(())
+}
+
+/// Apaga o grupo (os heads vão junto).
+pub fn group_delete(workspace: &mut Workspace, id: u32) -> Result<(), EditError> {
+    let before = workspace.engine.fixture_groups.len();
+    workspace
+        .engine
+        .fixture_groups
+        .retain(|group| group_id(group) != Some(id));
+    if workspace.engine.fixture_groups.len() == before {
+        return Err(EditError::Invalid(format!("grupo {id} não existe")));
+    }
+    Ok(())
+}
+
 fn set_child_text(element: &mut Element, tag: &str, text: &str, position: Option<usize>) {
     match position {
         Some(index) => {
@@ -1202,6 +1311,81 @@ mod tests {
         );
         assert!(fixture_delete(&mut workspace, 999).is_err());
         assert!(fixture_add(&mut workspace, "X", "Y", "m", 0, 600, "", 1).is_err());
+    }
+
+    fn group_of(workspace: &Workspace, id: u32) -> Element {
+        workspace
+            .engine
+            .fixture_groups
+            .iter()
+            .find(|group| group_id(group) == Some(id))
+            .expect("grupo")
+            .clone()
+    }
+
+    #[test]
+    fn group_create_set_fixtures_and_delete() {
+        let mut workspace = legacy();
+        // O corpus tem os grupos 0 e 1 → o próximo id é 2.
+        let id = group_create(&mut workspace, "");
+        assert_eq!(id, 2);
+        let element = group_of(&workspace, id);
+        assert_eq!(element.child("Name").unwrap().text(), "Grupo 3");
+        assert_eq!(element.child("Size").unwrap().attr("X"), Some("0"));
+        assert_eq!(element.child("Size").unwrap().attr("Y"), Some("0"));
+        assert_eq!(element.children_named("Head").count(), 0);
+
+        // Duplicata ignorada, ordem preservada; grade n×1 com texto do head 0.
+        group_set_fixtures(&mut workspace, id, &[2, 1, 2]).unwrap();
+        let element = group_of(&workspace, id);
+        assert_eq!(element.child("Size").unwrap().attr("X"), Some("2"));
+        assert_eq!(element.child("Size").unwrap().attr("Y"), Some("1"));
+        let heads: Vec<(Option<&str>, Option<&str>, Option<&str>, String)> = element
+            .children_named("Head")
+            .map(|head| {
+                (
+                    head.attr("X"),
+                    head.attr("Y"),
+                    head.attr("Fixture"),
+                    head.text(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            heads,
+            vec![
+                (Some("0"), Some("0"), Some("2"), "0".into()),
+                (Some("1"), Some("0"), Some("1"), "0".into()),
+            ]
+        );
+
+        // Round-trip: o grupo salvo recarrega tipado (doc).
+        let saved = workspace.save();
+        let reloaded = Workspace::load(&saved).unwrap();
+        let typed = crate::doc::fixture_group_from_element(&group_of(&reloaded, id));
+        assert_eq!(typed.id, id);
+        assert_eq!(typed.name, "Grupo 3");
+        assert_eq!(typed.size, (2, 1));
+        assert_eq!(
+            typed
+                .heads
+                .iter()
+                .map(|head| head.fixture)
+                .collect::<Vec<_>>(),
+            vec![2, 1]
+        );
+
+        // Fixture inexistente é erro; apagar limpa e a segunda vez falha.
+        assert!(group_set_fixtures(&mut workspace, id, &[999]).is_err());
+        group_delete(&mut workspace, id).unwrap();
+        assert!(
+            workspace
+                .engine
+                .fixture_groups
+                .iter()
+                .all(|group| group_id(group) != Some(id))
+        );
+        assert!(group_delete(&mut workspace, id).is_err());
     }
 
     fn find_widget(element: &Element, id: u32) -> Option<Element> {

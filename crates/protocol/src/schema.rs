@@ -173,6 +173,15 @@ pub enum Command {
     FixtureDelete { id: u32 },
     #[serde(rename = "fixture.set_mode")]
     FixtureSetMode { id: u32, mode: String },
+    /// Grupos de fixture (pool GRUPOS do console).
+    #[serde(rename = "query.groups")]
+    QueryGroups,
+    #[serde(rename = "group.create")]
+    GroupCreate { name: String },
+    #[serde(rename = "group.set_fixtures")]
+    GroupSetFixtures { id: u32, fixtures: Vec<u32> },
+    #[serde(rename = "group.delete")]
+    GroupDelete { id: u32 },
     /// Definições disponíveis (do `--fixtures`; para o diálogo de adicionar).
     #[serde(rename = "query.fixture_defs")]
     QueryFixtureDefs,
@@ -201,6 +210,7 @@ impl Command {
                 | Command::QueryFixtures
                 | Command::QueryPatch
                 | Command::QueryFixtureDefs
+                | Command::QueryGroups
         )
     }
 
@@ -253,6 +263,10 @@ impl Command {
             Command::QueryRgbMatrix { .. } => "query.rgbmatrix",
             Command::QueryFixtures => "query.fixtures",
             Command::QueryPatch => "query.patch",
+            Command::QueryGroups => "query.groups",
+            Command::GroupCreate { .. } => "group.create",
+            Command::GroupSetFixtures { .. } => "group.set_fixtures",
+            Command::GroupDelete { .. } => "group.delete",
         }
     }
 }
@@ -371,6 +385,9 @@ pub enum Event {
     /// Inventário de fixtures (editores/patch).
     #[serde(rename = "fixtures.list")]
     FixturesList { fixtures: Vec<FixtureInfo> },
+    /// Grupos de fixture (pool GRUPOS do console).
+    #[serde(rename = "groups.list")]
+    GroupsList { groups: Vec<GroupInfo> },
     /// Patch de saída por universo (F2).
     #[serde(rename = "patch.list")]
     PatchList { universes: Vec<UniversePatchInfo> },
@@ -451,6 +468,21 @@ pub struct FixtureInfo {
     pub mode: String,
     pub manufacturer: String,
     pub model: String,
+}
+
+/// Grupo de fixture (`<FixtureGroup>`): fixtures únicas na ordem dos heads.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GroupInfo {
+    pub id: u32,
+    pub name: String,
+    pub fixtures: Vec<u32>,
+    pub size: GroupSize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct GroupSize {
+    pub x: u32,
+    pub y: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

@@ -9,8 +9,8 @@ use openlights_engine::xml::Element;
 use crate::layout;
 use crate::schema::{
     ColorInfo, Command, DialValue, EngineMode, Event, FixtureInfo, FrameValue, FunctionInfo,
-    FunctionStatus, ProjectInfo, PropertyInfo, SceneValueInfo, SpeeddialAction, UniversePatchInfo,
-    WidgetValue,
+    FunctionStatus, GroupInfo, GroupSize, ProjectInfo, PropertyInfo, SceneValueInfo,
+    SpeeddialAction, UniversePatchInfo, WidgetValue,
 };
 
 /// Contexto de projeto do despachante: os elementos crus (só a UI lê) e o caminho.
@@ -20,6 +20,8 @@ pub struct DispatchContext {
     pub virtual_console: Option<Element>,
     /// `<InputOutputMap>` cru do projeto (patch de saída).
     pub input_output_map: Option<Element>,
+    /// `<FixtureGroup>` crus do projeto (pool de grupos do console).
+    pub fixture_groups: Vec<Element>,
     /// Definições de fixture do `--fixtures` (diálogo de adicionar).
     pub fixture_defs: Vec<crate::schema::FixtureDefInfo>,
     /// Pedido ao chamador (o loop do app/serve executa — precisa de filesystem).
@@ -105,6 +107,16 @@ pub enum EditRequest {
     FixtureSetMode {
         id: u32,
         mode: String,
+    },
+    GroupCreate {
+        name: String,
+    },
+    GroupSetFixtures {
+        id: u32,
+        fixtures: Vec<u32>,
+    },
+    GroupDelete {
+        id: u32,
     },
     PatchSetOutput {
         universe: u32,
@@ -715,6 +727,40 @@ pub fn apply_command_ctx(
                 }));
             }
         }
+        Command::QueryGroups => {
+            let groups = context.fixture_groups.iter().map(group_info).collect();
+            events.push(Event::GroupsList { groups });
+        }
+        Command::GroupCreate { name } => {
+            context.request = Some(ProjectRequest::Edit(EditRequest::GroupCreate {
+                name: name.clone(),
+            }));
+        }
+        Command::GroupSetFixtures { id, fixtures } => {
+            if !context
+                .fixture_groups
+                .iter()
+                .any(|group| group_has_id(group, *id))
+            {
+                error(&mut events, format!("grupo {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::GroupSetFixtures {
+                    id: *id,
+                    fixtures: fixtures.clone(),
+                }));
+            }
+        }
+        Command::GroupDelete { id } => {
+            if !context
+                .fixture_groups
+                .iter()
+                .any(|group| group_has_id(group, *id))
+            {
+                error(&mut events, format!("grupo {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::GroupDelete { id: *id }));
+            }
+        }
         Command::QueryFixtureDefs => {
             events.push(Event::FixtureDefsList {
                 defs: context.fixture_defs.clone(),
@@ -784,6 +830,34 @@ pub fn apply_command_ctx(
         }
     }
     events
+}
+
+/// `(grupo do XML)` → evento/informação do protocolo: fixtures únicas na ordem
+/// dos heads (o pool usa o conjunto; heads repetidos viram uma fixture só).
+pub fn group_info(element: &Element) -> GroupInfo {
+    let group = openlights_engine::doc::fixture_group_from_element(element);
+    let mut fixtures: Vec<u32> = Vec::new();
+    for head in &group.heads {
+        if !fixtures.contains(&head.fixture) {
+            fixtures.push(head.fixture);
+        }
+    }
+    GroupInfo {
+        id: group.id,
+        name: group.name,
+        fixtures,
+        size: GroupSize {
+            x: group.size.0,
+            y: group.size.1,
+        },
+    }
+}
+
+fn group_has_id(element: &Element, id: u32) -> bool {
+    element
+        .attr("ID")
+        .and_then(|value| value.parse::<u32>().ok())
+        == Some(id)
 }
 
 fn scene_state(scene: &openlights_engine::scene::Scene) -> Event {
@@ -989,6 +1063,99 @@ mod tests {
             "<Function ID=\"0\" Type=\"Scene\" Name=\"S\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">5,200</FixtureVal></Function>",
             "<Frame><Button ID=\"20\"><Function ID=\"0\"/><Action>Toggle</Action></Button></Frame>",
         )
+    }
+
+    #[test]
+    fn groups_query_create_set_and_delete() {
+        let xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>0</ID><Name>F0</Name><Universe>0</Universe><Address>0</Address><Channels>6</Channels></Fixture>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>1</ID><Name>F1</Name><Universe>0</Universe><Address>6</Address><Channels>6</Channels></Fixture>\
+<FixtureGroup ID=\"0\"><Name>Frente</Name><Size X=\"3\" Y=\"1\"/><Head X=\"0\" Y=\"0\" Fixture=\"0\">0</Head><Head X=\"1\" Y=\"0\" Fixture=\"1\">0</Head><Head X=\"2\" Y=\"0\" Fixture=\"0\">0</Head></FixtureGroup>\
+</Engine></Workspace>";
+        let workspace = Workspace::load(xml).unwrap();
+        let mut timer =
+            MasterTimer::new(&workspace, &FixtureDefCache::new(), &ScriptCache::default());
+        let mut context = DispatchContext {
+            fixture_groups: workspace.engine.fixture_groups.clone(),
+            ..Default::default()
+        };
+
+        // Query: fixtures únicas na ordem dos heads.
+        let events = apply_command_ctx(&Command::QueryGroups, &mut timer, &mut context, 0);
+        let groups = events
+            .iter()
+            .find_map(|event| match event {
+                Event::GroupsList { groups } => Some(groups.clone()),
+                _ => None,
+            })
+            .expect("groups.list");
+        assert_eq!(
+            groups,
+            vec![GroupInfo {
+                id: 0,
+                name: "Frente".into(),
+                fixtures: vec![0, 1],
+                size: GroupSize { x: 3, y: 1 },
+            }]
+        );
+
+        // Create: pedido tipado para o host.
+        apply_command_ctx(
+            &Command::GroupCreate {
+                name: "Palco".into(),
+            },
+            &mut timer,
+            &mut context,
+            1,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::GroupCreate {
+                name: "Palco".into()
+            }))
+        );
+
+        // Grupo inexistente: erro e nenhum pedido.
+        context.request = None;
+        let events = apply_command_ctx(
+            &Command::GroupSetFixtures {
+                id: 9,
+                fixtures: vec![0],
+            },
+            &mut timer,
+            &mut context,
+            2,
+        );
+        assert!(events.iter().any(|e| matches!(e, Event::Error { .. })));
+        assert_eq!(context.request, None);
+
+        apply_command_ctx(
+            &Command::GroupSetFixtures {
+                id: 0,
+                fixtures: vec![0, 1],
+            },
+            &mut timer,
+            &mut context,
+            3,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::GroupSetFixtures {
+                id: 0,
+                fixtures: vec![0, 1]
+            }))
+        );
+
+        context.request = None;
+        apply_command_ctx(&Command::GroupDelete { id: 0 }, &mut timer, &mut context, 4);
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::GroupDelete { id: 0 }))
+        );
+
+        // Observadores só leem: as mutações não são `read_only`.
+        assert!(Command::QueryGroups.is_read_only());
+        assert!(!Command::GroupCreate { name: "X".into() }.is_read_only());
     }
 
     #[test]
