@@ -2,6 +2,7 @@
 //! guia de endereçamento físico e painel DIP da unidade selecionada.
 
 import { useState } from "react";
+import type { EngineClient } from "../../protocol";
 import { dipOn, dipSummary, formatAddress } from "../../lib/dip";
 import { channelRange, type PatchCard } from "../../lib/patch";
 
@@ -12,6 +13,8 @@ export function FixtureCard({
   conflicted,
   onToggle,
   onDip,
+  locate,
+  client,
 }: {
   card: PatchCard;
   group: string | null;
@@ -19,10 +22,16 @@ export function FixtureCard({
   conflicted: boolean;
   onToggle: () => void;
   onDip: () => void;
+  locate: number[];
+  client: EngineClient;
 }) {
   const [selected, setSelected] = useState(0);
   const unit = card.fixtures[Math.min(selected, card.fixtures.length - 1)];
   const bits = dipOn(unit.address);
+  const cardIds = card.fixtures.map((fixture) => fixture.id);
+  const located = cardIds.every((id) => locate.includes(id));
+  const locateOn = () =>
+    client.send({ cmd: "fixture.locate", fixtures: cardIds, on: !located });
 
   return (
     <article
@@ -47,9 +56,13 @@ export function FixtureCard({
         <div className="ml-auto flex shrink-0 items-center gap-2">
           <button
             type="button"
-            disabled
-            title="TODO issue 16"
-            className="h-8 cursor-not-allowed rounded-md border border-accent/30 px-3 text-[9px] font-medium tracking-[0.08em] text-accent/60 uppercase"
+            onClick={locateOn}
+            title={located ? "Desligar o locate do card" : "Locate a 100% no card"}
+            className={`h-8 rounded-md border px-3 text-[9px] font-medium tracking-[0.08em] uppercase ${
+              located
+                ? "border-accent bg-accent/15 text-accent"
+                : "border-accent/40 text-accent/70 hover:bg-accent/10"
+            }`}
           >
             ● Locate ativo
           </button>
@@ -103,9 +116,17 @@ export function FixtureCard({
                 </button>
                 <button
                   type="button"
-                  disabled
-                  title="TODO issue 16"
-                  className="h-7 w-fit cursor-not-allowed rounded border border-line px-2 text-[9px] tracking-[0.06em] text-dim uppercase"
+                  onPointerDown={() =>
+                    client.send({ cmd: "fixture.locate", fixtures: [fixture.id], on: true })
+                  }
+                  onPointerUp={() =>
+                    client.send({ cmd: "fixture.locate", fixtures: [fixture.id], on: false })
+                  }
+                  onPointerLeave={() =>
+                    client.send({ cmd: "fixture.locate", fixtures: [fixture.id], on: false })
+                  }
+                  aria-label={`Testar unidade ${index + 1}`}
+                  className="h-7 w-fit rounded border border-accent/40 px-2 text-[9px] tracking-[0.06em] text-accent uppercase hover:bg-accent/10"
                 >
                   Testar
                 </button>

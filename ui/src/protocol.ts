@@ -149,6 +149,7 @@ export type Event =
   | { event: "fixtures.list"; fixtures: FixtureInfo[] }
   | { event: "groups.list"; groups: GroupInfo[] }
   | { event: "group.master"; id: number; value: number }
+  | { event: "locate.state"; fixtures: number[] }
   | { event: "palettes.list"; palettes: PaletteInfo[] }
   | { event: "programmer.state"; selection: number[]; values: ProgrammerValue[] }
   | { event: "patch.list"; universes: UniversePatchInfo[] }
@@ -208,6 +209,8 @@ export type Command =
   | { cmd: "group.set_fixtures"; id: number; fixtures: number[] }
   | { cmd: "group.delete"; id: number }
   | { cmd: "group.set_master"; id: number; value: number }
+  | { cmd: "fixture.locate"; fixtures: number[]; on: boolean }
+  | { cmd: "query.locate" }
   | { cmd: "fixture.set_patch"; id: number; universe?: number; address?: number; name?: string }
   | { cmd: "fixture.add"; manufacturer: string; model: string; mode: string; universe: number; address: number; name: string }
   | { cmd: "fixture.delete"; id: number }

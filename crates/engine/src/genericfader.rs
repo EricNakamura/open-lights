@@ -20,6 +20,9 @@ pub enum FaderPriority {
     Override = 1,
     Flashing = 2,
     SimpleDesk = 3,
+    /// Extensão do console (sem equivalente no C++): LOCATE/TESTAR do patch —
+    /// vence tudo enquanto ativo (é um teste de bancada, não um estado de show).
+    Locate = 4,
 }
 
 #[derive(Debug, Clone)]

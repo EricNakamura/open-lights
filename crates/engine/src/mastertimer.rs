@@ -151,6 +151,11 @@ pub struct MasterTimer {
     group_masters: HashMap<u32, u8>,
     group_master_changed: bool,
     group_master_faders: Vec<(usize, u64)>,
+    /// LOCATE/TESTAR do patch: fixtures com o teste de bancada ligado (intensidade
+    /// a 100% numa camada acima de tudo; some no release).
+    locate: std::collections::HashSet<u32>,
+    locate_changed: bool,
+    locate_faders: Vec<(usize, u64)>,
 }
 
 impl MasterTimer {
@@ -238,6 +243,9 @@ impl MasterTimer {
             group_masters: HashMap::new(),
             group_master_changed: false,
             group_master_faders: Vec::new(),
+            locate: std::collections::HashSet::new(),
+            locate_changed: false,
+            locate_faders: Vec::new(),
         }
     }
 
@@ -662,6 +670,98 @@ impl MasterTimer {
         }
     }
 
+    // ── LOCATE/TESTAR do patch (issue 16) ────────────────────────────────────
+
+    /// Fixtures com o teste de bancada ligado (ordenadas).
+    pub fn locate_fixtures(&self) -> Vec<u32> {
+        let mut fixtures: Vec<u32> = self.locate.iter().copied().collect();
+        fixtures.sort_unstable();
+        fixtures
+    }
+
+    /// Liga/desliga o LOCATE de fixtures (master de intensidade a 100% numa
+    /// camada acima de tudo). TESTAR usa on/off no press/release.
+    pub fn set_locate(&mut self, fixtures: &[u32], on: bool) -> Result<(), String> {
+        for fixture in fixtures {
+            if self.doc.fixture(*fixture).is_none() {
+                return Err(format!("fixture {fixture} não existe"));
+            }
+        }
+        for fixture in fixtures {
+            if on {
+                self.locate.insert(*fixture);
+            } else {
+                self.locate.remove(fixture);
+            }
+        }
+        self.locate_changed = true;
+        Ok(())
+    }
+
+    /// Fader próprio na prioridade `Locate` (extensão; vence tudo): os dimmers
+    /// das fixtures testadas vão a 255; nada persiste no projeto.
+    fn locate_tick(&mut self) {
+        if !self.locate_changed {
+            return;
+        }
+        self.locate_changed = false;
+        for (universe_index, fader_id) in std::mem::take(&mut self.locate_faders) {
+            if universe_index < self.doc.universes().len() {
+                self.doc.universes_mut()[universe_index].dismiss_fader(fader_id);
+            }
+        }
+        if self.locate.is_empty() {
+            return;
+        }
+        let mut by_universe: HashMap<usize, Vec<u32>> = HashMap::new();
+        for fixture_id in &self.locate {
+            let Some(fixture) = self.doc.fixture(*fixture_id) else {
+                continue;
+            };
+            let universe_index = fixture.universe as usize;
+            if universe_index >= self.doc.universes().len() {
+                continue;
+            }
+            let base = universe_index * 512 + fixture.address as usize;
+            let mut channels: Vec<u32> = Vec::new();
+            if let Some(channel) = fixture.master_intensity_channel() {
+                channels.push((base + channel as usize) as u32);
+            }
+            for head in 0..fixture.heads.len() {
+                if let Some(channel) = fixture.head_channel_number(head, Group::Intensity, None) {
+                    channels.push((base + channel as usize) as u32);
+                }
+            }
+            by_universe
+                .entry(universe_index)
+                .or_default()
+                .extend(channels);
+        }
+        for (universe_index, addresses) in by_universe {
+            let fader_id = self.doc.universes_mut()[universe_index]
+                .request_fader(FaderPriority::Locate);
+            self.locate_faders.push((universe_index, fader_id));
+            for address in addresses {
+                let pre_gm =
+                    self.doc.universes_mut()[universe_index].pre_gm_value(address as usize);
+                let Some(fader) = self.doc.universes_mut()[universe_index].fader_mut(fader_id) else {
+                    continue;
+                };
+                let fade = fader.channel_or_create(
+                    INVALID,
+                    address,
+                    INVALID,
+                    address / 512,
+                    0,
+                    pre_gm as u32,
+                );
+                fade.set_current(255, 0);
+                fade.set_target(255, 0);
+                fade.add_flag(fadechannel::OVERRIDE);
+            }
+        }
+    }
+
     /// Valores para o Monitor (`query.channels`/stream): a saída pós-GM.
     pub fn output_values(&self, universe: usize, from: usize, count: usize) -> Vec<u8> {
         if universe >= self.doc.universes().len() {
@@ -991,6 +1091,8 @@ impl MasterTimer {
         self.programmer_tick();
         // Masters de grupo (bancadas): máscara depois de funções/programmer.
         self.group_master_tick();
+        // LOCATE/TESTAR: camada de teste por cima de tudo.
+        self.locate_tick();
     }
 
     fn set_function_intensity(&mut self, id: u32, intensity: f64) {
@@ -1909,6 +2011,42 @@ mod tests {
         assert_eq!(timer.output_for(0)[0], 180);
         assert_eq!(timer.output_for(0)[2], 10);
         assert_eq!(timer.output_for(0)[5], 40);
+    }
+
+    /// LOCATE/TESTAR vence cena, programmer e Simple Desk (extensão `Locate`).
+    #[test]
+    fn locate_overrides_show_programmer_and_desk() {
+        let mut timer = make_timer(
+            "<Function ID=\"0\" Type=\"Scene\" Name=\"A\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,200</FixtureVal></Function>",
+            "<Frame><Button ID=\"20\"><Function ID=\"0\"/><Action>Toggle</Action></Button></Frame>",
+        );
+        timer.vc_press(20);
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 200);
+
+        timer.set_locate(&[0], true).unwrap();
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 255);
+        assert_eq!(timer.locate_fixtures(), vec![0]);
+
+        timer.programmer_set_value(0, 0, 10).unwrap();
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 255);
+        timer.simple_desk_set_channel(0, 0, 33);
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 255);
+
+        timer.set_locate(&[0], false).unwrap();
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 33); // desk volta a mandar
+        timer.simple_desk_reset(0, None);
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 10); // programmer
+        timer.programmer_clear_values();
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 200); // cena
+
+        assert!(timer.set_locate(&[99], true).is_err());
     }
 
     /// Master por grupo (bancada): máscara depois de funções/programmer; o desk vence.

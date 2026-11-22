@@ -43,6 +43,7 @@ export function App() {
       client.send({ cmd: "query.fixture_defs" });
       client.send({ cmd: "query.groups" });
       client.send({ cmd: "query.palettes" });
+      client.send({ cmd: "query.locate" });
     }
   }, onStatus: (status) => store.update((s) => ({ ...s, status })) }), [url, token, store]);
 

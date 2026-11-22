@@ -767,6 +767,15 @@ pub fn apply_command_ctx(
                 });
             }
         }
+        Command::FixtureLocate { fixtures, on } => match timer.set_locate(fixtures, *on) {
+            Ok(()) => events.push(Event::LocateState {
+                fixtures: timer.locate_fixtures(),
+            }),
+            Err(reason) => error(&mut events, reason),
+        },
+        Command::QueryLocate => events.push(Event::LocateState {
+            fixtures: timer.locate_fixtures(),
+        }),
         Command::GroupCreate { name } => {
             context.request = Some(ProjectRequest::Edit(EditRequest::GroupCreate {
                 name: name.clone(),
@@ -1484,6 +1493,53 @@ mod tests {
                 .iter()
                 .any(|event| matches!(event, Event::Error { .. }))
         );
+    }
+
+    #[test]
+    fn locate_commands_emit_state_and_validate() {
+        let mut timer = toggle_scene_timer();
+        let mut context = DispatchContext::default();
+        let events = apply_command_ctx(
+            &Command::FixtureLocate {
+                fixtures: vec![0],
+                on: true,
+            },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::LocateState { fixtures } if fixtures == &vec![0])));
+        assert_eq!(timer.locate_fixtures(), vec![0]);
+
+        let events = apply_command_ctx(&Command::QueryLocate, &mut timer, &mut context, 1);
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::LocateState { fixtures } if fixtures == &vec![0])));
+        assert!(Command::QueryLocate.is_read_only());
+
+        let events = apply_command_ctx(
+            &Command::FixtureLocate {
+                fixtures: vec![99],
+                on: true,
+            },
+            &mut timer,
+            &mut context,
+            2,
+        );
+        assert!(events.iter().any(|event| matches!(event, Event::Error { .. })));
+
+        apply_command_ctx(
+            &Command::FixtureLocate {
+                fixtures: vec![0],
+                on: false,
+            },
+            &mut timer,
+            &mut context,
+            3,
+        );
+        assert!(timer.locate_fixtures().is_empty());
     }
 
     #[test]

@@ -14,6 +14,7 @@ export function TechTable({
   onToggle,
   onDelete,
   client,
+  locate,
 }: {
   /// 1-based, como a tela.
   fixtures: FixtureInfo[];
@@ -23,6 +24,7 @@ export function TechTable({
   onToggle: (id: number) => void;
   onDelete: (id: number) => void;
   client: EngineClient;
+  locate: number[];
 }) {
   const rows = [...fixtures].sort((a, b) => a.id - b.id);
   const conflictIds = new Set(
@@ -61,6 +63,7 @@ export function TechTable({
                 onToggle={() => onToggle(fixture.id)}
                 onDelete={() => onDelete(fixture.id)}
                 client={client}
+                located={locate.includes(fixture.id)}
               />
             ))}
           </tbody>
@@ -78,6 +81,7 @@ function TechRow({
   onToggle,
   onDelete,
   client,
+  located,
 }: {
   fixture: FixtureInfo;
   defs: FixtureDefInfo[];
@@ -86,6 +90,7 @@ function TechRow({
   onToggle: () => void;
   onDelete: () => void;
   client: EngineClient;
+  located: boolean;
 }) {
   const [name, setName] = useState(fixture.name);
   const [patch, setPatch] = useState(formatPatch(fixture.universe, fixture.address));
@@ -217,10 +222,16 @@ function TechRow({
         <div className="flex items-center gap-1">
           <button
             type="button"
-            disabled
-            title="TODO issue 16"
+            onClick={() =>
+              client.send({ cmd: "fixture.locate", fixtures: [fixture.id], on: !located })
+            }
             aria-label={`Locate ${label}`}
-            className="h-6 cursor-not-allowed rounded border border-line px-1.5 text-[9px] text-edit/50 uppercase"
+            title={located ? "Desligar o locate" : "Locate a 100%"}
+            className={`h-6 rounded border px-1.5 text-[9px] uppercase ${
+              located
+                ? "border-accent bg-accent/15 text-accent"
+                : "border-line text-edit hover:bg-edit/10"
+            }`}
           >
             Locate
           </button>

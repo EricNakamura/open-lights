@@ -14,6 +14,7 @@ export function TechView({
   client,
   onResolve,
   escEnabled,
+  locate,
 }: {
   /// 1-based, como a tela.
   fixtures: FixtureInfo[];
@@ -22,6 +23,7 @@ export function TechView({
   client: EngineClient;
   onResolve: () => void;
   escEnabled: boolean;
+  locate: number[];
 }) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const rows = [...fixtures].sort((a, b) => a.id - b.id);
@@ -101,6 +103,7 @@ export function TechView({
         onToggle={toggle}
         onDelete={deleteOne}
         client={client}
+        locate={locate}
       />
       {conflicts.length > 0 && <ConflictAlert conflicts={conflicts} onResolve={onResolve} />}
     </div>

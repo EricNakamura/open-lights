@@ -188,6 +188,11 @@ pub enum Command {
     /// Master dimmer do grupo (bancada; 255 = sem master).
     #[serde(rename = "group.set_master")]
     GroupSetMaster { id: u32, value: u8 },
+    /// LOCATE/TESTAR do patch (camada de teste acima de tudo).
+    #[serde(rename = "fixture.locate")]
+    FixtureLocate { fixtures: Vec<u32>, on: bool },
+    #[serde(rename = "query.locate")]
+    QueryLocate,
     /// Paletas do show (pool CORES / POSIÇÕES & EFEITOS do console).
     #[serde(rename = "query.palettes")]
     QueryPalettes,
@@ -257,6 +262,7 @@ impl Command {
                 | Command::QueryFixtureDefs
                 | Command::QueryGroups
                 | Command::QueryPalettes
+                | Command::QueryLocate
         )
     }
 
@@ -315,6 +321,8 @@ impl Command {
             Command::GroupSetFixtures { .. } => "group.set_fixtures",
             Command::GroupDelete { .. } => "group.delete",
             Command::GroupSetMaster { .. } => "group.set_master",
+            Command::FixtureLocate { .. } => "fixture.locate",
+            Command::QueryLocate => "query.locate",
             Command::QueryPalettes => "query.palettes",
             Command::ProgrammerSelect { .. } => "programmer.select",
             Command::ProgrammerClearSelection => "programmer.clear_selection",
@@ -451,6 +459,9 @@ pub enum Event {
     /// Master do grupo mudou (bancada).
     #[serde(rename = "group.master")]
     GroupMaster { id: u32, value: u8 },
+    /// Fixtures com LOCATE/TESTAR ligado.
+    #[serde(rename = "locate.state")]
+    LocateState { fixtures: Vec<u32> },
     /// Paletas do show (`<Palette>` do `.qxw`; pool CORES/POSIÇÕES).
     #[serde(rename = "palettes.list")]
     PalettesList { palettes: Vec<PaletteInfo> },

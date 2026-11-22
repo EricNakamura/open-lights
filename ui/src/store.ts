@@ -48,6 +48,8 @@ export interface AppState {
   palettes: PaletteInfo[];
   /// Seleção e valores staged do programmer (E2b).
   programmer: { selection: number[]; values: ProgrammerValue[] };
+  /// Fixtures com LOCATE/TESTAR ligado (issue 16).
+  locate: number[];
 }
 export const initialState: AppState = {
   status: "connecting",
@@ -77,6 +79,7 @@ export const initialState: AppState = {
   groups: [],
   palettes: [],
   programmer: { selection: [], values: [] },
+  locate: [],
 };
 
 export class AppStore {
@@ -209,6 +212,8 @@ export function reduce(state: AppState, event: Event): AppState {
         ...state,
         programmer: { selection: event.selection, values: event.values },
       };
+    case "locate.state":
+      return { ...state, locate: event.fixtures };
     case "patch.list":
       return { ...state, patch: event.universes };
     case "fixture_defs.list":

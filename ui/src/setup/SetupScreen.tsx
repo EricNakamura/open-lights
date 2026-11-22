@@ -87,6 +87,7 @@ export function SetupScreen({
               client={client}
               onResolve={resolve}
               escEnabled={!modalOpen}
+              locate={state.locate}
             />
           ) : (
             <PatchArea
@@ -95,6 +96,8 @@ export function SetupScreen({
               conflicts={conflicts}
               universes={state.universes}
               onResolve={resolve}
+              locate={state.locate}
+              client={client}
             />
           )}
           <UniverseRuler

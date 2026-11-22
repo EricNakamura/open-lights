@@ -168,7 +168,7 @@ describe("SETUP · SIMPLES (S3)", () => {
   });
 
   it("cards agrupados, guia de endereçamento e painel DIP da unidade", () => {
-    const { container } = setup();
+    const { container, sent } = setup();
     const text = container.textContent ?? "";
     expect(text).toContain("APARELHOS PATCHADOS");
     expect(text).toContain("15 APARELHOS · 83 CANAIS · UNIV 1");
@@ -186,9 +186,17 @@ describe("SETUP · SIMPLES (S3)", () => {
     expect(container.querySelector('[data-dip="1"][data-on="true"]')).toBeTruthy();
 
     const locate = buttonContaining(container, "Locate ativo");
-    expect(locate.hasAttribute("disabled")).toBe(true);
-    expect(locate.title).toBe("TODO issue 16");
-    expect(buttonContaining(container, "Testar").hasAttribute("disabled")).toBe(true);
+    act(() => locate.click());
+    expect(sent).toContainEqual({
+      cmd: "fixture.locate",
+      fixtures: [0, 1, 2, 3],
+      on: true,
+    });
+    const testar = container.querySelector('[aria-label="Testar unidade 1"]') as HTMLElement;
+    act(() => testar.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
+    expect(sent).toContainEqual({ cmd: "fixture.locate", fixtures: [0], on: true });
+    act(() => testar.dispatchEvent(new PointerEvent("pointerup", { bubbles: true })));
+    expect(sent).toContainEqual({ cmd: "fixture.locate", fixtures: [0], on: false });
 
     act(() => (container.querySelector('[aria-label="Unidade 2"]') as HTMLElement).click());
     expect(container.textContent).toContain("Dip switch · Unidade #2");

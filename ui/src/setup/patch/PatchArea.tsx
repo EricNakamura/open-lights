@@ -2,7 +2,7 @@
 //! expandido com o guia/DIP. O primeiro card abre por padrão (quadro 04).
 
 import { useEffect, useRef, useState } from "react";
-import type { GroupInfo } from "../../protocol";
+import type { EngineClient, GroupInfo } from "../../protocol";
 import { cardGroup, type PatchCard, type PatchConflict } from "../../lib/patch";
 import { SectionHead } from "../../console/SectionHead";
 import { ConflictAlert } from "./ConflictAlert";
@@ -14,12 +14,16 @@ export function PatchArea({
   conflicts,
   universes,
   onResolve,
+  locate,
+  client,
 }: {
   cards: PatchCard[];
   groups: GroupInfo[];
   conflicts: PatchConflict[];
   universes: number;
   onResolve: () => void;
+  locate: number[];
+  client: EngineClient;
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const initialized = useRef(false);
@@ -62,6 +66,8 @@ export function PatchArea({
               conflicted={conflicted.has(card.key)}
               onToggle={() => setExpanded((current) => (current === card.key ? null : card.key))}
               onDip={() => setExpanded(card.key)}
+              locate={locate}
+              client={client}
             />
           ))}
         </div>
