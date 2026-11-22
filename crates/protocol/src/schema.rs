@@ -45,6 +45,9 @@ pub enum Command {
     /// Blind do console (E3): congela a saída Art-Net; o engine segue rodando.
     #[serde(rename = "engine.blind")]
     EngineBlind { on: bool },
+    /// BPM do gerador de batidas interno (0 = desliga).
+    #[serde(rename = "engine.set_bpm")]
+    EngineSetBpm { bpm: u32 },
     #[serde(rename = "engine.stop_all")]
     EngineStopAll,
     #[serde(rename = "engine.fade_and_stop_all")]
@@ -282,6 +285,7 @@ impl Command {
             Command::GrandmasterSet { .. } => "grandmaster.set",
             Command::EngineBlackout { .. } => "engine.blackout",
             Command::EngineBlind { .. } => "engine.blind",
+            Command::EngineSetBpm { .. } => "engine.set_bpm",
             Command::EngineStopAll => "engine.stop_all",
             Command::EngineFadeAndStopAll { .. } => "engine.fade_and_stop_all",
             Command::EngineSet { .. } => "engine.set",
@@ -379,6 +383,7 @@ pub enum Event {
         grandmaster: u8,
         global_transition_ms: u32,
         blind: bool,
+        bpm: u32,
     },
     /// Snapshot completo (resposta de `query.state`): a UI monta a tela daqui.
     #[serde(rename = "state")]
@@ -388,6 +393,7 @@ pub enum Event {
         grandmaster: u8,
         global_transition_ms: u32,
         blind: bool,
+        bpm: u32,
         /// Universos do projeto (Simple Desk/Monitor sabem o alcance).
         universes: u32,
         running: Vec<u32>,

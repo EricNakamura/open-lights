@@ -1510,6 +1510,21 @@ impl MasterTimer {
 
     /// `setBlackout` (spec f11 §6): o engine segue calculando; o que muda é o
     /// buffer enviado (HTP → 0, LTP → último valor).
+    /// Aplica `setBlackout`; `bpm` é o gerador de batidas interno (issue 19).
+    pub fn set_bpm(&mut self, bpm: u32) {
+        self.beat_clock.enabled = bpm > 0;
+        self.beat_clock.bpm = bpm;
+    }
+
+    /// BPM corrente (0 = sem gerador).
+    pub fn bpm(&self) -> u32 {
+        if self.beat_clock.enabled {
+            self.beat_clock.bpm
+        } else {
+            0
+        }
+    }
+
     pub fn set_blackout(&mut self, on: bool) {
         self.blackout = on;
     }

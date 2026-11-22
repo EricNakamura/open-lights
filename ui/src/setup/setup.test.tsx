@@ -87,7 +87,7 @@ function setup({
     blackout: false,
     grandmaster: 255,
     global_transition_ms: 0,
-    blind: false,
+    blind: false, bpm: 0,
     universes,
     running: [],
     buttons: [],

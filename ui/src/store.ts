@@ -23,6 +23,8 @@ export interface AppState {
   blackout: boolean;
   /// Blind do console (E3): a saída Art-Net está congelada.
   blind: boolean;
+  /// BPM do gerador de batidas (0 = desligado).
+  bpm: number;
   grandmaster: number;
   globalTransitionMs: number;
   projectPath: string;
@@ -56,6 +58,7 @@ export const initialState: AppState = {
   mode: "design",
   blackout: false,
   blind: false,
+  bpm: 0,
   grandmaster: 255,
   globalTransitionMs: 0,
   projectPath: "",
@@ -132,6 +135,7 @@ export function reduce(state: AppState, event: Event): AppState {
         mode: event.mode,
         blackout: event.blackout,
         blind: event.blind,
+        bpm: event.bpm,
         grandmaster: event.grandmaster,
         globalTransitionMs: event.global_transition_ms,
         running: new Set(event.running),
@@ -150,6 +154,7 @@ export function reduce(state: AppState, event: Event): AppState {
         mode: event.mode,
         blackout: event.blackout,
         blind: event.blind,
+        bpm: event.bpm,
         grandmaster: event.grandmaster,
         globalTransitionMs: event.global_transition_ms,
       };

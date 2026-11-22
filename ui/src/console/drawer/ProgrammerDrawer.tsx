@@ -5,9 +5,10 @@
 //! DIMMER/COLOR usam os setters semânticos do engine (`programmer.set_dimmer` /
 //! `programmer.set_color`) — o front não conhece o índice dos canais.
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { EngineClient } from "../../protocol";
 import { AppStore } from "../../store";
+import { tapBpm } from "../../lib/tap";
 import { useConsole } from "../ConsoleContext";
 
 export function ProgrammerDrawer({
@@ -23,6 +24,7 @@ export function ProgrammerDrawer({
   const [dimmer, setDimmer] = useState(0);
   const [rgbw, setRgbw] = useState({ r: 255, g: 255, b: 255, w: 0 });
   const [panTilt, setPanTilt] = useState({ pan: 180, tilt: 135 });
+  const taps = useRef<number[]>([]);
 
   // Stream dos primeiros canais do universo 0 para o DMX OUT (12 Hz).
   useEffect(() => {
@@ -46,6 +48,17 @@ export function ProgrammerDrawer({
   const applyPanTilt = (next: typeof panTilt) => {
     setPanTilt(next);
     client.send({ cmd: "programmer.set_pan_tilt", pan: next.pan, tilt: next.tilt });
+  };
+  const tap = () => {
+    const result = tapBpm(taps.current, performance.now());
+    taps.current = result.taps;
+    if (result.bpm > 0) {
+      client.send({ cmd: "engine.set_bpm", bpm: result.bpm });
+    }
+  };
+  const clearBpm = () => {
+    taps.current = [];
+    client.send({ cmd: "engine.set_bpm", bpm: 0 });
   };
 
   const names = selection.map(
@@ -205,14 +218,14 @@ export function ProgrammerDrawer({
         </div>
       </section>
 
-      <section className="flex w-[130px] shrink-0 flex-col gap-1 opacity-60" title="TEMPO/BPM na issue 19">
+      <section className="flex w-[130px] shrink-0 flex-col gap-1">
         <SectionLabel>TEMPO</SectionLabel>
         <label className="flex items-center gap-1 text-[9px] text-dim">
           FADE
           <input
             disabled
             value="2.0s"
-            className="h-6 w-[64px] rounded border border-line bg-field px-1 font-mono text-[10px] text-danger"
+            className="h-6 w-[64px] rounded border border-line bg-field px-1 font-mono text-[10px] text-dim"
           />
         </label>
         <label className="flex items-center gap-1 text-[9px] text-dim">
@@ -220,14 +233,26 @@ export function ProgrammerDrawer({
           <input
             disabled
             value="0.0s"
-            className="h-6 w-[64px] rounded border border-line bg-field px-1 font-mono text-[10px] text-ink"
+            className="h-6 w-[64px] rounded border border-line bg-field px-1 font-mono text-[10px] text-dim"
           />
         </label>
         <div className="flex gap-1">
-          <button disabled className="h-6 flex-1 rounded border border-line bg-control text-[9px] text-dim">
-            128
+          <button
+            type="button"
+            onClick={tap}
+            aria-label="Tap tempo"
+            title="Tap tempo (BPM global)"
+            className="h-6 flex-1 rounded border border-line bg-control text-[9px] tracking-[0.08em] text-ink-label uppercase hover:border-hover"
+          >
+            Tap
           </button>
-          <button disabled className="h-6 w-7 rounded border border-line bg-control text-[9px] text-dim">
+          <button
+            type="button"
+            onClick={clearBpm}
+            aria-label="Limpar BPM"
+            title="Limpar o BPM"
+            className="h-6 w-7 rounded border border-line bg-control text-[9px] text-dim hover:text-ink"
+          >
             C
           </button>
         </div>

@@ -42,11 +42,22 @@ export function TopBar({
 
       <div className="flex flex-1 items-center justify-end gap-3">
         <div
-          title="BPM (TODO issue 19)"
+          title="BPM do gerador de batidas (tap no EDIT)"
           className="flex h-[34px] items-center gap-1.5 rounded-md border border-line bg-control px-3"
         >
           <span className="text-[9px] tracking-[0.1em] text-dim">BPM</span>
-          <span className="font-mono text-sm text-dim">—</span>
+          <input
+            aria-label="BPM"
+            type="number"
+            min={0}
+            max={300}
+            value={state.bpm || ""}
+            placeholder="—"
+            onChange={(event) =>
+              client.send({ cmd: "engine.set_bpm", bpm: Number(event.target.value) || 0 })
+            }
+            className="w-[44px] bg-transparent font-mono text-sm text-ink outline-none placeholder:text-dim"
+          />
         </div>
         <Master
           value={state.grandmaster}

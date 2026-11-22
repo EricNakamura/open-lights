@@ -328,6 +328,10 @@ pub fn apply_command_ctx(
             timer.set_blind(*on);
             events.push(engine_state(timer));
         }
+        Command::EngineSetBpm { bpm } => {
+            timer.set_bpm(*bpm);
+            events.push(engine_state(timer));
+        }
         Command::EngineStopAll => {
             let running = timer.running_ids();
             timer.stop_all();
@@ -416,6 +420,7 @@ pub fn apply_command_ctx(
                 grandmaster: timer.doc.universes()[0].grandmaster().value,
                 global_transition_ms: timer.doc.global_transition_time(),
                 blind: timer.blind,
+                bpm: timer.bpm(),
                 universes: timer.universe_count() as u32,
                 running: timer.running_ids(),
                 buttons,
@@ -1152,6 +1157,7 @@ fn engine_state(timer: &MasterTimer) -> Event {
         grandmaster: timer.doc.universes()[0].grandmaster().value,
         global_transition_ms: timer.doc.global_transition_time(),
         blind: timer.blind,
+        bpm: timer.bpm(),
     }
 }
 
@@ -1626,6 +1632,7 @@ mod tests {
             grandmaster: 128,
             global_transition_ms: 0,
             blind: false,
+            bpm: 0,
         }));
 
         let events = apply_command(&Command::EngineBlackout { on: true }, &mut timer, 0);
@@ -1635,7 +1642,17 @@ mod tests {
             grandmaster: 128,
             global_transition_ms: 0,
             blind: false,
+            bpm: 0,
         }));
+
+        // BPM global (issue 19): liga o gerador de batidas e aparece no estado.
+        let events = apply_command(&Command::EngineSetBpm { bpm: 120 }, &mut timer, 0);
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::EngineState { bpm: 120, .. }))
+        );
+        assert_eq!(timer.bpm(), 120);
 
         apply_command(&Command::WidgetPress { id: 20 }, &mut timer, 0);
         timer.tick(20);

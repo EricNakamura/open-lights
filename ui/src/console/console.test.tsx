@@ -18,7 +18,7 @@ function setup() {
     blackout: false,
     grandmaster: 128,
     global_transition_ms: 0,
-    blind: false,
+    blind: false, bpm: 0,
     universes: 1,
     running: [],
     buttons: [],
@@ -75,6 +75,17 @@ describe("console (shell S0)", () => {
     expect(sent).toContainEqual({ cmd: "engine.blackout", on: true });
   });
 
+  it("BPM do header emite engine.set_bpm", () => {
+    const { container, sent } = setup();
+    const bpm = container.querySelector('input[aria-label="BPM"]') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(bpm, "120");
+      bpm.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(sent).toContainEqual({ cmd: "engine.set_bpm", bpm: 120 });
+  });
+
   it("STORE arma/desarma e o BLIND manda engine.blind", () => {
     const { container, sent, store } = setup();
     const storeButton = [...container.querySelectorAll("button")].find(
@@ -97,6 +108,7 @@ describe("console (shell S0)", () => {
         grandmaster: 128,
         global_transition_ms: 0,
         blind: true,
+        bpm: 0,
       }),
     );
     expect(container.textContent).toContain("BLIND ATIVO · NADA VAI PARA A SAÍDA DMX");

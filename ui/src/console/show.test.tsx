@@ -50,7 +50,7 @@ function setup() {
     blackout: false,
     grandmaster: 255,
     global_transition_ms: 0,
-    blind: false,
+    blind: false, bpm: 0,
     universes: 1,
     running: [4],
     buttons: [],
@@ -215,6 +215,10 @@ describe("SHOW · LIVE (S1)", () => {
       pan.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(sent).toContainEqual({ cmd: "programmer.set_pan_tilt", pan: 90, tilt: 135 });
+
+    const clearBpm = container.querySelector('button[aria-label="Limpar BPM"]') as HTMLElement;
+    act(() => clearBpm.click());
+    expect(sent).toContainEqual({ cmd: "engine.set_bpm", bpm: 0 });
 
     act(() =>
       store.apply({
