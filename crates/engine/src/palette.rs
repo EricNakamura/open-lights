@@ -142,10 +142,9 @@ impl Palette {
                     };
                     let wauv = self.wauv();
                     for head in 0..fixture.heads.len() {
-                        let rgb = [Colour::Red, Colour::Green, Colour::Blue]
-                            .map(|colour| {
-                                fixture.head_channel_number(head, Group::Intensity, Some(colour))
-                            });
+                        let rgb = [Colour::Red, Colour::Green, Colour::Blue].map(|colour| {
+                            fixture.head_channel_number(head, Group::Intensity, Some(colour))
+                        });
                         if let [Some(red_ch), Some(green_ch), Some(blue_ch)] = rgb {
                             values.push(SceneValue {
                                 fixture: id,
@@ -329,7 +328,9 @@ mod tests {
 </Engine></Workspace>";
         let workspace = Workspace::load(xml).unwrap();
         let saved = workspace.save();
-        assert!(saved.contains("<Palette ID=\"3\" Type=\"Color\" Name=\"Branco Quente\" Value=\"#FFE9C4\"/>"));
+        assert!(saved.contains(
+            "<Palette ID=\"3\" Type=\"Color\" Name=\"Branco Quente\" Value=\"#FFE9C4\"/>"
+        ));
         let palette = Palette::from_element(&workspace.engine.palettes[0]).unwrap();
         assert_eq!(palette.kind, PaletteKind::Color);
     }

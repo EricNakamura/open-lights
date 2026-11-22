@@ -9,8 +9,8 @@
 
 use std::collections::HashMap;
 
-use crate::chaser::{Chaser, ChaserRun};
 use crate::channel_preset::{Colour, Group};
+use crate::chaser::{Chaser, ChaserRun};
 use crate::collection::Collection;
 use crate::doc::{Doc, FixtureDefCache};
 use crate::fadechannel::{self, INVALID};
@@ -518,7 +518,8 @@ impl MasterTimer {
             let Some(fixture) = self.doc.fixture(fixture_id) else {
                 continue;
             };
-            let address = fixture.universe as usize * 512 + fixture.address as usize + channel as usize;
+            let address =
+                fixture.universe as usize * 512 + fixture.address as usize + channel as usize;
             by_universe
                 .entry(fixture.universe as usize)
                 .or_default()
@@ -528,8 +529,8 @@ impl MasterTimer {
             if universe_index >= self.doc.universes().len() {
                 continue;
             }
-            let fader_id = self.doc.universes_mut()[universe_index]
-                .request_fader(FaderPriority::Override);
+            let fader_id =
+                self.doc.universes_mut()[universe_index].request_fader(FaderPriority::Override);
             self.programmer_faders.push((universe_index, fader_id));
             for (address, value) in values {
                 let pre_gm =
@@ -1694,7 +1695,7 @@ mod tests {
     }
 
     /// Snapshot de `function_info` acompanha criar/renomear/apagar (bug pré-existente
-/// que escondia a cena criada/gravada do `functions.list`).
+    /// que escondia a cena criada/gravada do `functions.list`).
     #[test]
     fn reload_scene_updates_function_info() {
         let mut timer = make_timer("", "");
@@ -1712,10 +1713,12 @@ mod tests {
             .element
             .clone();
         timer.reload_scene(&element);
-        assert!(timer
-            .function_info()
-            .iter()
-            .any(|(info_id, name, kind)| *info_id == id && name == "Nova" && kind == "Scene"));
+        assert!(
+            timer
+                .function_info()
+                .iter()
+                .any(|(info_id, name, kind)| *info_id == id && name == "Nova" && kind == "Scene")
+        );
 
         crate::edit::function_rename(&mut workspace, id, "Renomeada").unwrap();
         let element = workspace
@@ -1727,16 +1730,20 @@ mod tests {
             .element
             .clone();
         timer.reload_scene(&element);
-        assert!(timer
-            .function_info()
-            .iter()
-            .any(|(info_id, name, _)| *info_id == id && name == "Renomeada"));
+        assert!(
+            timer
+                .function_info()
+                .iter()
+                .any(|(info_id, name, _)| *info_id == id && name == "Renomeada")
+        );
 
         timer.forget_function(id);
-        assert!(!timer
-            .function_info()
-            .iter()
-            .any(|(info_id, _, _)| *info_id == id));
+        assert!(
+            !timer
+                .function_info()
+                .iter()
+                .any(|(info_id, _, _)| *info_id == id)
+        );
     }
 
     /// E2b: programmer vence a função e perde para o Simple Desk; clear devolve.
@@ -1783,7 +1790,10 @@ mod tests {
         assert!(timer.programmer_values().contains(&(0, 0, 180))); // dimmer = canal 0
         timer.programmer_set_color(10, 20, 30, 40);
         for expected in [(0, 2, 10), (0, 3, 20), (0, 4, 30), (0, 5, 40)] {
-            assert!(timer.programmer_values().contains(&expected), "{expected:?}");
+            assert!(
+                timer.programmer_values().contains(&expected),
+                "{expected:?}"
+            );
         }
         timer.tick(20);
         assert_eq!(timer.output_for(0)[0], 180);

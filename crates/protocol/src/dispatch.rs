@@ -835,8 +835,11 @@ pub fn apply_command_ctx(
                         );
                     } else {
                         for value in values {
-                            let _ =
-                                timer.programmer_set_value(value.fixture, value.channel, value.value);
+                            let _ = timer.programmer_set_value(
+                                value.fixture,
+                                value.channel,
+                                value.value,
+                            );
                         }
                         events.push(programmer_state(timer));
                     }
@@ -1420,7 +1423,11 @@ mod tests {
             &mut context,
             5,
         );
-        assert!(events.iter().any(|event| matches!(event, Event::Error { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
         assert_eq!(context.request, None);
 
         // Fixture/canal inválidos → error.
@@ -1434,7 +1441,11 @@ mod tests {
             &mut context,
             6,
         );
-        assert!(events.iter().any(|event| matches!(event, Event::Error { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
     }
 
     #[test]

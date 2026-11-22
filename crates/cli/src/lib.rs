@@ -1281,11 +1281,8 @@ mod tests {
     #[test]
     fn blind_freezes_artdmx() {
         let workspace = workspace_with_patch(r#"<Output Plugin="ArtNet" UID="" Line="0"/>"#);
-        let mut timer = MasterTimer::new(
-            &workspace,
-            &FixtureDefCache::new(),
-            &ScriptCache::default(),
-        );
+        let mut timer =
+            MasterTimer::new(&workspace, &FixtureDefCache::new(), &ScriptCache::default());
         let (mut controller, patched, _selected) = configure_artnet(
             &workspace,
             RecordingSink::default(),
@@ -1297,10 +1294,16 @@ mod tests {
 
         timer.set_blind(true);
         transmit(&timer, &patched, &changed, &mut controller);
-        assert!(destinations(controller.sink()).is_empty(), "blind deveria congelar");
+        assert!(
+            destinations(controller.sink()).is_empty(),
+            "blind deveria congelar"
+        );
 
         timer.set_blind(false);
         transmit(&timer, &patched, &changed, &mut controller);
-        assert!(!destinations(controller.sink()).is_empty(), "sem blind transmite");
+        assert!(
+            !destinations(controller.sink()).is_empty(),
+            "sem blind transmite"
+        );
     }
 }
