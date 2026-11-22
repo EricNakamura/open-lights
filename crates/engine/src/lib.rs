@@ -12,6 +12,7 @@ pub mod genericfader;
 pub mod lua_script;
 pub mod mastertimer;
 pub mod palette;
+pub mod programmer;
 pub mod rgbmatrix;
 pub mod scene;
 pub mod universe;

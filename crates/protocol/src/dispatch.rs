@@ -3,14 +3,15 @@
 use std::io::Write;
 
 use openlights_engine::mastertimer::{MasterTimer, Mode};
+use openlights_engine::palette::Palette;
 use openlights_engine::vc::{ButtonState, SliderMode, VcSlider};
 use openlights_engine::xml::Element;
 
 use crate::layout;
 use crate::schema::{
     ColorInfo, Command, DialValue, EngineMode, Event, FixtureInfo, FrameValue, FunctionInfo,
-    FunctionStatus, GroupInfo, GroupSize, PaletteInfo, ProjectInfo, PropertyInfo, SceneValueInfo,
-    SpeeddialAction, UniversePatchInfo, WidgetValue,
+    FunctionStatus, GroupInfo, GroupSize, PaletteInfo, ProgrammerValue, ProjectInfo, PropertyInfo,
+    SceneValueInfo, SpeeddialAction, UniversePatchInfo, WidgetValue,
 };
 
 /// Contexto de projeto do despachante: os elementos crus (só a UI lê) e o caminho.
@@ -119,6 +120,11 @@ pub enum EditRequest {
     },
     GroupDelete {
         id: u32,
+    },
+    /// STORE do console: cria a cena com os valores staged do programmer.
+    ProgrammerStore {
+        name: String,
+        values: Vec<(u32, u32, u8)>,
     },
     PatchSetOutput {
         universe: u32,
@@ -787,6 +793,84 @@ pub fn apply_command_ctx(
                 .collect();
             events.push(Event::PalettesList { palettes });
         }
+        Command::ProgrammerSelect {
+            fixtures,
+            groups,
+            toggle,
+        } => match timer.programmer_select(fixtures, groups, *toggle) {
+            Ok(()) => events.push(programmer_state(timer)),
+            Err(reason) => error(&mut events, reason),
+        },
+        Command::ProgrammerClearSelection => {
+            timer.programmer_clear_selection();
+            events.push(programmer_state(timer));
+        }
+        Command::ProgrammerSetValue {
+            fixture,
+            channel,
+            value,
+        } => match timer.programmer_set_value(*fixture, *channel, *value) {
+            Ok(()) => events.push(programmer_state(timer)),
+            Err(reason) => error(&mut events, reason),
+        },
+        Command::ProgrammerResetValue { fixture, channel } => {
+            timer.programmer_reset_value(*fixture, *channel);
+            events.push(programmer_state(timer));
+        }
+        Command::ProgrammerApplyPalette { id } => {
+            let palette = context
+                .palettes
+                .iter()
+                .filter_map(Palette::from_element)
+                .find(|palette| palette.id == *id);
+            match palette {
+                None => error(&mut events, format!("paleta {id} não existe")),
+                Some(palette) => {
+                    let values =
+                        palette.values_from_fixtures(&timer.doc, timer.programmer().selection());
+                    if values.is_empty() {
+                        error(
+                            &mut events,
+                            format!("paleta {id} não aplica em nenhuma fixture selecionada"),
+                        );
+                    } else {
+                        for value in values {
+                            let _ =
+                                timer.programmer_set_value(value.fixture, value.channel, value.value);
+                        }
+                        events.push(programmer_state(timer));
+                    }
+                }
+            }
+        }
+        Command::ProgrammerClear => {
+            timer.programmer_clear_values();
+            events.push(programmer_state(timer));
+        }
+        Command::ProgrammerSetDimmer { value } => {
+            timer.programmer_set_dimmer(*value);
+            events.push(programmer_state(timer));
+        }
+        Command::ProgrammerSetColor {
+            red,
+            green,
+            blue,
+            white,
+        } => {
+            timer.programmer_set_color(*red, *green, *blue, *white);
+            events.push(programmer_state(timer));
+        }
+        Command::ProgrammerStore { name } => {
+            let values = timer.programmer_values();
+            if values.is_empty() {
+                error(&mut events, "programmer vazio: nada para gravar".into());
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::ProgrammerStore {
+                    name: name.clone(),
+                    values,
+                }));
+            }
+        }
         Command::QueryScene { id } => match timer.scene_template(*id) {
             Some(scene) => events.push(scene_state(scene)),
             None => error(&mut events, format!("cena {id} não existe")),
@@ -879,6 +963,21 @@ fn group_has_id(element: &Element, id: u32) -> bool {
         .attr("ID")
         .and_then(|value| value.parse::<u32>().ok())
         == Some(id)
+}
+
+fn programmer_state(timer: &MasterTimer) -> Event {
+    Event::ProgrammerState {
+        selection: timer.programmer().selection().to_vec(),
+        values: timer
+            .programmer_values()
+            .into_iter()
+            .map(|(fixture, channel, value)| ProgrammerValue {
+                fixture,
+                channel,
+                value,
+            })
+            .collect(),
+    }
 }
 
 fn scene_state(scene: &openlights_engine::scene::Scene) -> Event {
@@ -1205,6 +1304,137 @@ mod tests {
         assert_eq!(palettes[0].palette_type, "Color");
         assert_eq!(palettes[0].value, "#FFE9C4");
         assert!(Command::QueryPalettes.is_read_only());
+    }
+
+    #[test]
+    fn programmer_commands_emit_state_store_and_apply_palette() {
+        let mut timer = toggle_scene_timer();
+        let mut context = DispatchContext::default();
+        let mut last_state = |events: &[Event]| {
+            events
+                .iter()
+                .find_map(|event| match event {
+                    Event::ProgrammerState { selection, values } => {
+                        Some((selection.clone(), values.clone()))
+                    }
+                    _ => None,
+                })
+                .expect("programmer.state")
+        };
+
+        let events = apply_command_ctx(
+            &Command::ProgrammerSelect {
+                fixtures: vec![0],
+                groups: vec![],
+                toggle: false,
+            },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        let (selection, values) = last_state(&events);
+        assert_eq!(selection, vec![0]);
+        assert!(values.is_empty());
+
+        let events = apply_command_ctx(
+            &Command::ProgrammerSetValue {
+                fixture: 0,
+                channel: 2,
+                value: 255,
+            },
+            &mut timer,
+            &mut context,
+            1,
+        );
+        let (_, values) = last_state(&events);
+        assert_eq!(
+            values,
+            vec![ProgrammerValue {
+                fixture: 0,
+                channel: 2,
+                value: 255
+            }]
+        );
+
+        // Aplica uma paleta Color nos selecionados (MiniLED: 2=R, 3=G, 4=B).
+        let mut palette = Element::new("Palette");
+        palette.attrs.push(("ID".into(), "0".into()));
+        palette.attrs.push(("Type".into(), "Color".into()));
+        palette.attrs.push(("Name".into(), "Laranja".into()));
+        palette.attrs.push(("Value".into(), "#FF8000".into()));
+        context.palettes = vec![palette];
+        let events = apply_command_ctx(
+            &Command::ProgrammerApplyPalette { id: 0 },
+            &mut timer,
+            &mut context,
+            2,
+        );
+        let (_, values) = last_state(&events);
+        assert_eq!(
+            values,
+            vec![
+                ProgrammerValue {
+                    fixture: 0,
+                    channel: 2,
+                    value: 255
+                },
+                ProgrammerValue {
+                    fixture: 0,
+                    channel: 3,
+                    value: 128
+                },
+                ProgrammerValue {
+                    fixture: 0,
+                    channel: 4,
+                    value: 0
+                },
+            ]
+        );
+
+        // STORE → pedido tipado com os valores staged.
+        apply_command_ctx(
+            &Command::ProgrammerStore {
+                name: "Nova".into(),
+            },
+            &mut timer,
+            &mut context,
+            3,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::ProgrammerStore {
+                name: "Nova".into(),
+                values: vec![(0, 2, 255), (0, 3, 128), (0, 4, 0)],
+            }))
+        );
+
+        // CLEAR limpa valores e mantém a seleção; store vazio é erro.
+        let events = apply_command_ctx(&Command::ProgrammerClear, &mut timer, &mut context, 4);
+        let (selection, values) = last_state(&events);
+        assert_eq!(selection, vec![0]);
+        assert!(values.is_empty());
+        context.request = None;
+        let events = apply_command_ctx(
+            &Command::ProgrammerStore { name: "X".into() },
+            &mut timer,
+            &mut context,
+            5,
+        );
+        assert!(events.iter().any(|event| matches!(event, Event::Error { .. })));
+        assert_eq!(context.request, None);
+
+        // Fixture/canal inválidos → error.
+        let events = apply_command_ctx(
+            &Command::ProgrammerSetValue {
+                fixture: 9,
+                channel: 0,
+                value: 1,
+            },
+            &mut timer,
+            &mut context,
+            6,
+        );
+        assert!(events.iter().any(|event| matches!(event, Event::Error { .. })));
     }
 
     #[test]

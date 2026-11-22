@@ -9,6 +9,7 @@ import type {
   FunctionInfo,
   GroupInfo,
   PaletteInfo,
+  ProgrammerValue,
   RgbMatrixMapEvent,
   RgbMatrixStateEvent,
   SceneStateEvent,
@@ -45,6 +46,8 @@ export interface AppState {
   fixtureDefs: FixtureDefInfo[];
   groups: GroupInfo[];
   palettes: PaletteInfo[];
+  /// Seleção e valores staged do programmer (E2b).
+  programmer: { selection: number[]; values: ProgrammerValue[] };
 }
 export const initialState: AppState = {
   status: "connecting",
@@ -73,6 +76,7 @@ export const initialState: AppState = {
   fixtureDefs: [],
   groups: [],
   palettes: [],
+  programmer: { selection: [], values: [] },
 };
 
 export class AppStore {
@@ -193,6 +197,11 @@ export function reduce(state: AppState, event: Event): AppState {
       return { ...state, groups: event.groups };
     case "palettes.list":
       return { ...state, palettes: event.palettes };
+    case "programmer.state":
+      return {
+        ...state,
+        programmer: { selection: event.selection, values: event.values },
+      };
     case "patch.list":
       return { ...state, patch: event.universes };
     case "fixture_defs.list":

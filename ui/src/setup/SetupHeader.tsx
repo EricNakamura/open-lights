@@ -1,0 +1,81 @@
+//! Header do SETUP (referência quadro 04): VOLTAR AO SHOW, chip do projeto,
+//! toggle SIMPLES/TÉCNICO e SAÍDAS DMX/REDE. As saídas abrem o modal da issue 09.
+
+export type SetupMode = "simples" | "tecnico";
+
+export function SetupHeader({
+  projectName,
+  dirty,
+  mode,
+  onMode,
+  onBack,
+}: {
+  projectName: string;
+  dirty: boolean;
+  mode: SetupMode;
+  onMode: (mode: SetupMode) => void;
+  onBack: () => void;
+}) {
+  return (
+    <header className="flex h-[60px] shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
+      <div className="flex flex-1 items-center gap-3">
+        <button
+          onClick={onBack}
+          className="h-[34px] cursor-pointer rounded-md border border-accent/60 px-4 text-[10.5px] font-medium tracking-[0.08em] text-accent uppercase hover:bg-accent/10"
+        >
+          ← Voltar ao show
+        </button>
+
+        <div className="flex h-[34px] items-stretch overflow-hidden rounded-md border border-line bg-control">
+          <span className="flex items-center border-r border-line bg-field px-3 text-[9px] tracking-[0.1em] text-muted uppercase">
+            Show
+          </span>
+          <span className="flex max-w-[280px] items-center truncate px-3 text-[12px] text-ink">
+            {projectName}
+          </span>
+          {dirty && <span className="my-2 mr-2 w-[3px] rounded-full bg-edit" title="Projeto alterado" />}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-[3px] rounded-lg border border-line bg-field p-[3px]">
+        <ModePill active={mode === "simples"} onClick={() => onMode("simples")}>
+          Simples
+        </ModePill>
+        <ModePill active={mode === "tecnico"} onClick={() => onMode("tecnico")}>
+          Técnico
+        </ModePill>
+      </div>
+
+      <div className="flex flex-1 items-center justify-end">
+        <button
+          disabled
+          title="TODO issue 09"
+          className="flex h-[34px] cursor-not-allowed items-center gap-2 rounded-md border border-accent/40 bg-accent/10 px-4 text-[10.5px] font-medium tracking-[0.08em] text-accent/60 uppercase"
+        >
+          <span aria-hidden>●</span> Saídas DMX / Rede
+        </button>
+      </div>
+    </header>
+  );
+}
+
+function ModePill({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={`h-[26px] cursor-pointer rounded-md px-4 text-[10.5px] font-medium tracking-[0.08em] uppercase ${
+        active ? "bg-track text-ink" : "text-dim hover:text-muted"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}

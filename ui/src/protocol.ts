@@ -81,6 +81,12 @@ export interface PaletteInfo {
   value: string;
 }
 
+export interface ProgrammerValue {
+  fixture: number;
+  channel: number;
+  value: number;
+}
+
 export type SceneStateEvent = {
   event: "scene.state";
   id: number;
@@ -142,6 +148,7 @@ export type Event =
   | { event: "fixtures.list"; fixtures: FixtureInfo[] }
   | { event: "groups.list"; groups: GroupInfo[] }
   | { event: "palettes.list"; palettes: PaletteInfo[] }
+  | { event: "programmer.state"; selection: number[]; values: ProgrammerValue[] }
   | { event: "patch.list"; universes: UniversePatchInfo[] }
   | { event: "fixture_defs.list"; defs: FixtureDefInfo[] }
   | { event: "state"; mode: EngineMode; blackout: boolean; grandmaster: number; global_transition_ms: number; blind: boolean; universes: number; running: number[]; buttons: { id: number; value: number }[]; sliders: { id: number; value: number }[]; speed_dials: { id: number; ms: number; factor: number }[]; frames: { id: number; page: number }[]; project: { path: string; dirty: boolean } }
@@ -186,6 +193,13 @@ export type Command =
   | { cmd: "query.fixture_defs" }
   | { cmd: "query.groups" }
   | { cmd: "query.palettes" }
+  | { cmd: "programmer.select"; fixtures?: number[]; groups?: number[]; toggle?: boolean }
+  | { cmd: "programmer.clear_selection" }
+  | { cmd: "programmer.set_value"; fixture: number; channel: number; value: number }
+  | { cmd: "programmer.reset_value"; fixture: number; channel?: number }
+  | { cmd: "programmer.apply_palette"; id: number }
+  | { cmd: "programmer.clear" }
+  | { cmd: "programmer.store"; name: string }
   | { cmd: "group.create"; name: string }
   | { cmd: "group.set_fixtures"; id: number; fixtures: number[] }
   | { cmd: "group.delete"; id: number }

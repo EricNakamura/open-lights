@@ -19,7 +19,7 @@ export function ConsoleApp({
 }) {
   const [view, setView] = useState<"show" | "setup">("show");
   if (view === "setup") {
-    return <SetupScreen onBack={() => setView("show")} />;
+    return <SetupScreen store={store} client={client} onBack={() => setView("show")} />;
   }
   return (
     <Shell

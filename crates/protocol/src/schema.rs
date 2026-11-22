@@ -188,6 +188,42 @@ pub enum Command {
     /// Paletas do show (pool CORES / POSIÇÕES & EFEITOS do console).
     #[serde(rename = "query.palettes")]
     QueryPalettes,
+    /// Programmer do console (E2b): seleção + valores staged.
+    #[serde(rename = "programmer.select")]
+    ProgrammerSelect {
+        #[serde(default)]
+        fixtures: Vec<u32>,
+        #[serde(default)]
+        groups: Vec<u32>,
+        #[serde(default)]
+        toggle: bool,
+    },
+    #[serde(rename = "programmer.clear_selection")]
+    ProgrammerClearSelection,
+    #[serde(rename = "programmer.set_value")]
+    ProgrammerSetValue {
+        fixture: u32,
+        channel: u32,
+        value: u8,
+    },
+    #[serde(rename = "programmer.reset_value")]
+    ProgrammerResetValue { fixture: u32, channel: Option<u32> },
+    #[serde(rename = "programmer.apply_palette")]
+    ProgrammerApplyPalette { id: u32 },
+    #[serde(rename = "programmer.set_dimmer")]
+    ProgrammerSetDimmer { value: u8 },
+    #[serde(rename = "programmer.set_color")]
+    ProgrammerSetColor {
+        red: u8,
+        green: u8,
+        blue: u8,
+        white: u8,
+    },
+    #[serde(rename = "programmer.clear")]
+    ProgrammerClear,
+    /// STORE: cria uma cena nova com os valores staged (o host aplica).
+    #[serde(rename = "programmer.store")]
+    ProgrammerStore { name: String },
     /// Definições disponíveis (do `--fixtures`; para o diálogo de adicionar).
     #[serde(rename = "query.fixture_defs")]
     QueryFixtureDefs,
@@ -276,6 +312,15 @@ impl Command {
             Command::GroupSetFixtures { .. } => "group.set_fixtures",
             Command::GroupDelete { .. } => "group.delete",
             Command::QueryPalettes => "query.palettes",
+            Command::ProgrammerSelect { .. } => "programmer.select",
+            Command::ProgrammerClearSelection => "programmer.clear_selection",
+            Command::ProgrammerSetValue { .. } => "programmer.set_value",
+            Command::ProgrammerResetValue { .. } => "programmer.reset_value",
+            Command::ProgrammerApplyPalette { .. } => "programmer.apply_palette",
+            Command::ProgrammerSetDimmer { .. } => "programmer.set_dimmer",
+            Command::ProgrammerSetColor { .. } => "programmer.set_color",
+            Command::ProgrammerClear => "programmer.clear",
+            Command::ProgrammerStore { .. } => "programmer.store",
         }
     }
 }
@@ -402,6 +447,12 @@ pub enum Event {
     /// Paletas do show (`<Palette>` do `.qxw`; pool CORES/POSIÇÕES).
     #[serde(rename = "palettes.list")]
     PalettesList { palettes: Vec<PaletteInfo> },
+    /// Programmer: seleção e valores staged (coalescido por comando).
+    #[serde(rename = "programmer.state")]
+    ProgrammerState {
+        selection: Vec<u32>,
+        values: Vec<ProgrammerValue>,
+    },
     /// Patch de saída por universo (F2).
     #[serde(rename = "patch.list")]
     PatchList { universes: Vec<UniversePatchInfo> },
@@ -507,6 +558,14 @@ pub struct PaletteInfo {
     pub palette_type: String,
     pub name: String,
     pub value: String,
+}
+
+/// Valor staged do programmer (canal relativo da fixture).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct ProgrammerValue {
+    pub fixture: u32,
+    pub channel: u32,
+    pub value: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

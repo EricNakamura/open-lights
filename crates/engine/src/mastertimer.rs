@@ -10,10 +10,12 @@
 use std::collections::HashMap;
 
 use crate::chaser::{Chaser, ChaserRun};
+use crate::channel_preset::{Colour, Group};
 use crate::collection::Collection;
 use crate::doc::{Doc, FixtureDefCache};
 use crate::fadechannel::{self, INVALID};
 use crate::genericfader::FaderPriority;
+use crate::programmer::Programmer;
 use crate::rgbmatrix::{RgbMatrix, ScriptCache, TICK_MS};
 use crate::scene::Scene;
 use crate::vc::{ButtonAction, ButtonState, SliderMode, VirtualConsole, write_level};
@@ -138,6 +140,11 @@ pub struct MasterTimer {
     simple_desk: HashMap<u32, u8>,
     simple_desk_changed: bool,
     simple_desk_faders: Vec<(usize, u64)>,
+    /// Programmer do console (E2b): seleção + valores staged; camada própria na
+    /// prioridade `Override` (perde para Flash e Simple Desk).
+    programmer: Programmer,
+    programmer_changed: bool,
+    programmer_faders: Vec<(usize, u64)>,
 }
 
 impl MasterTimer {
@@ -219,6 +226,9 @@ impl MasterTimer {
             simple_desk: HashMap::new(),
             simple_desk_changed: false,
             simple_desk_faders: Vec::new(),
+            programmer: Programmer::default(),
+            programmer_changed: false,
+            programmer_faders: Vec::new(),
         }
     }
 
@@ -348,6 +358,198 @@ impl MasterTimer {
             fade.set_current(value as u32, 0);
             fade.set_target(value as u32, 0);
             fade.add_flag(fadechannel::OVERRIDE);
+        }
+    }
+
+    // ── Programmer do console (E2b) ──────────────────────────────────────────
+
+    pub fn programmer(&self) -> &Programmer {
+        &self.programmer
+    }
+
+    /// Seleciona fixtures (ids diretos + grupos; `toggle` alterna). Fixtures e
+    /// grupos inexistentes são erro.
+    pub fn programmer_select(
+        &mut self,
+        fixtures: &[u32],
+        groups: &[u32],
+        toggle: bool,
+    ) -> Result<(), String> {
+        let mut ids: Vec<u32> = Vec::new();
+        for &fixture in fixtures {
+            if !ids.contains(&fixture) {
+                ids.push(fixture);
+            }
+        }
+        for &group in groups {
+            let fixture_group = self
+                .doc
+                .fixture_group(group)
+                .ok_or_else(|| format!("grupo {group} não existe"))?;
+            for head in &fixture_group.heads {
+                if !ids.contains(&head.fixture) {
+                    ids.push(head.fixture);
+                }
+            }
+        }
+        for &fixture in &ids {
+            if self.doc.fixture(fixture).is_none() {
+                return Err(format!("fixture {fixture} não existe"));
+            }
+        }
+        self.programmer.select(&ids, toggle);
+        Ok(())
+    }
+
+    pub fn programmer_clear_selection(&mut self) {
+        self.programmer.clear_selection();
+    }
+
+    /// Valor cru de canal relativo da fixture (valida existência e faixa).
+    pub fn programmer_set_value(
+        &mut self,
+        fixture: u32,
+        channel: u32,
+        value: u8,
+    ) -> Result<(), String> {
+        let Some(runtime) = self.doc.fixture(fixture) else {
+            return Err(format!("fixture {fixture} não existe"));
+        };
+        if channel as usize >= runtime.channels {
+            return Err(format!("canal {channel} fora da fixture {fixture}"));
+        }
+        self.programmer.set_value(fixture, channel, value);
+        self.programmer_changed = true;
+        Ok(())
+    }
+
+    pub fn programmer_reset_value(&mut self, fixture: u32, channel: Option<u32>) {
+        self.programmer.reset_value(fixture, channel);
+        self.programmer_changed = true;
+    }
+
+    /// CLEAR: limpa os valores staged (a seleção fica).
+    pub fn programmer_clear_values(&mut self) {
+        self.programmer.clear();
+        self.programmer_changed = true;
+    }
+
+    /// DIMMER do drawer: aplica o nível nos dimmers das fixtures selecionadas
+    /// (master + heads) — o front não conhece o índice dos canais.
+    pub fn programmer_set_dimmer(&mut self, value: u8) {
+        let selection: Vec<u32> = self.programmer.selection().to_vec();
+        for fixture_id in selection {
+            let channels: Vec<u32> = {
+                let Some(fixture) = self.doc.fixture(fixture_id) else {
+                    continue;
+                };
+                let mut channels = Vec::new();
+                if let Some(channel) = fixture.master_intensity_channel() {
+                    channels.push(channel);
+                }
+                for head in 0..fixture.heads.len() {
+                    if let Some(channel) = fixture.head_channel_number(head, Group::Intensity, None)
+                    {
+                        channels.push(channel);
+                    }
+                }
+                channels
+            };
+            for channel in channels {
+                self.programmer.set_value(fixture_id, channel, value);
+                self.programmer_changed = true;
+            }
+        }
+    }
+
+    /// COLOR·RGBW do drawer: aplica R/G/B/W nos canais de cor das fixtures
+    /// selecionadas (o W só nas que têm canal branco).
+    pub fn programmer_set_color(&mut self, red: u8, green: u8, blue: u8, white: u8) {
+        let selection: Vec<u32> = self.programmer.selection().to_vec();
+        for fixture_id in selection {
+            let channels: Vec<(u32, u8)> = {
+                let Some(fixture) = self.doc.fixture(fixture_id) else {
+                    continue;
+                };
+                let mut channels = Vec::new();
+                for head in 0..fixture.heads.len() {
+                    for (colour, value) in [
+                        (Colour::Red, red),
+                        (Colour::Green, green),
+                        (Colour::Blue, blue),
+                        (Colour::White, white),
+                    ] {
+                        if let Some(channel) =
+                            fixture.head_channel_number(head, Group::Intensity, Some(colour))
+                        {
+                            channels.push((channel, value));
+                        }
+                    }
+                }
+                channels
+            };
+            for (channel, value) in channels {
+                self.programmer.set_value(fixture_id, channel, value);
+                self.programmer_changed = true;
+            }
+        }
+    }
+
+    /// Valores ordenados `(fixture, canal, valor)` — evento e STORE.
+    pub fn programmer_values(&self) -> Vec<(u32, u32, u8)> {
+        self.programmer.values()
+    }
+
+    /// Aplica os valores staged como camada de override (prioridade `Override`,
+    /// flag `OVERRIDE`): funções perdem, Flash/Simple Desk vencem. A camada é
+    /// re-mapeada a cada mudança (o patch pode ter mudado).
+    fn programmer_tick(&mut self) {
+        if !self.programmer_changed {
+            return;
+        }
+        self.programmer_changed = false;
+        for (universe_index, fader_id) in std::mem::take(&mut self.programmer_faders) {
+            if universe_index < self.doc.universes().len() {
+                self.doc.universes_mut()[universe_index].dismiss_fader(fader_id);
+            }
+        }
+        let mut by_universe: HashMap<usize, Vec<(u32, u8)>> = HashMap::new();
+        for (fixture_id, channel, value) in self.programmer.values() {
+            let Some(fixture) = self.doc.fixture(fixture_id) else {
+                continue;
+            };
+            let address = fixture.universe as usize * 512 + fixture.address as usize + channel as usize;
+            by_universe
+                .entry(fixture.universe as usize)
+                .or_default()
+                .push((address as u32, value));
+        }
+        for (universe_index, values) in by_universe {
+            if universe_index >= self.doc.universes().len() {
+                continue;
+            }
+            let fader_id = self.doc.universes_mut()[universe_index]
+                .request_fader(FaderPriority::Override);
+            self.programmer_faders.push((universe_index, fader_id));
+            for (address, value) in values {
+                let pre_gm =
+                    self.doc.universes_mut()[universe_index].pre_gm_value(address as usize);
+                let Some(fader) = self.doc.universes_mut()[universe_index].fader_mut(fader_id)
+                else {
+                    continue;
+                };
+                let fade = fader.channel_or_create(
+                    INVALID,
+                    address,
+                    INVALID,
+                    address / 512,
+                    0,
+                    pre_gm as u32,
+                );
+                fade.set_current(value as u32, 0);
+                fade.set_target(value as u32, 0);
+                fade.add_flag(fadechannel::OVERRIDE);
+            }
         }
     }
 
@@ -676,6 +878,8 @@ impl MasterTimer {
         }
         // Simple Desk: override por canal (DMXSource do fork, prioridade máxima).
         self.simple_desk_tick();
+        // Programmer do console: camada de override logo abaixo do Simple Desk.
+        self.programmer_tick();
     }
 
     fn set_function_intensity(&mut self, id: u32, intensity: f64) {
@@ -949,6 +1153,7 @@ impl MasterTimer {
     /// Recarrega o template de cena (valores/velocidades editados).
     pub fn reload_scene(&mut self, element: &crate::xml::Element) {
         if let Some(scene) = Scene::from_element(element) {
+            self.remember_function(scene.id, scene.name.clone(), "Scene");
             self.scene_defs.insert(scene.id, scene);
         }
     }
@@ -956,15 +1161,30 @@ impl MasterTimer {
     /// Recarrega o template de matriz (propriedades/cores/velocidades).
     pub fn reload_matrix(&mut self, element: &crate::xml::Element, scripts: &ScriptCache) {
         if let Some(matrix) = RgbMatrix::from_element(element, scripts) {
+            self.remember_function(matrix.id, matrix.name.clone(), "RGBMatrix");
             self.matrix_defs.insert(matrix.id, matrix);
         }
     }
 
     /// Esquece um template (função apagada).
     pub fn forget_function(&mut self, id: u32) {
+        self.function_info.retain(|(info_id, _, _)| *info_id != id);
         self.scene_defs.remove(&id);
         self.matrix_defs.remove(&id);
         self.collection_defs.remove(&id);
+    }
+
+    /// Mantém o snapshot de `function_info` em dia depois de criar/renomear
+    /// (antes ele só era montado no construtor — `functions.list` ficava velho).
+    fn remember_function(&mut self, id: u32, name: String, kind: &'static str) {
+        match self
+            .function_info
+            .iter_mut()
+            .find(|(info_id, _, _)| *info_id == id)
+        {
+            Some((_, info_name, _)) => *info_name = name,
+            None => self.function_info.push((id, name, kind.to_string())),
+        }
     }
 
     /// Recarrega a VC inteira (geometria é lida do XML; a semântica re-instancia).
@@ -1471,6 +1691,122 @@ mod tests {
         assert_eq!(timer.output_for(0)[1], 200); // LTP → último valor
         timer.set_blackout(false);
         assert_eq!(timer.output_for(0)[0], 200);
+    }
+
+    /// Snapshot de `function_info` acompanha criar/renomear/apagar (bug pré-existente
+/// que escondia a cena criada/gravada do `functions.list`).
+    #[test]
+    fn reload_scene_updates_function_info() {
+        let mut timer = make_timer("", "");
+        let mut workspace = Workspace::load(
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine></Engine></Workspace>",
+        )
+        .unwrap();
+        let id = crate::edit::scene_create(&mut workspace, "Nova");
+        let element = workspace
+            .engine
+            .functions
+            .iter()
+            .find(|function| function.id() == id)
+            .unwrap()
+            .element
+            .clone();
+        timer.reload_scene(&element);
+        assert!(timer
+            .function_info()
+            .iter()
+            .any(|(info_id, name, kind)| *info_id == id && name == "Nova" && kind == "Scene"));
+
+        crate::edit::function_rename(&mut workspace, id, "Renomeada").unwrap();
+        let element = workspace
+            .engine
+            .functions
+            .iter()
+            .find(|function| function.id() == id)
+            .unwrap()
+            .element
+            .clone();
+        timer.reload_scene(&element);
+        assert!(timer
+            .function_info()
+            .iter()
+            .any(|(info_id, name, _)| *info_id == id && name == "Renomeada"));
+
+        timer.forget_function(id);
+        assert!(!timer
+            .function_info()
+            .iter()
+            .any(|(info_id, _, _)| *info_id == id));
+    }
+
+    /// E2b: programmer vence a função e perde para o Simple Desk; clear devolve.
+    #[test]
+    fn programmer_layer_precedence_and_clear() {
+        let mut timer = make_timer(
+            "<Function ID=\"0\" Type=\"Scene\" Name=\"A\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,200,1,50</FixtureVal></Function>",
+            "<Frame><Button ID=\"20\"><Function ID=\"0\"/><Action>Toggle</Action></Button></Frame>",
+        );
+        timer.vc_press(20);
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 200);
+
+        // Programmer (prioridade Override) vence a cena (Auto).
+        timer.programmer_set_value(0, 0, 100).unwrap();
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 100);
+
+        // Simple Desk (prioridade 3) vence o programmer (1).
+        timer.simple_desk_set_channel(0, 0, 33);
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 33);
+
+        // Clear do programmer não mexe no desk; soltar o desk devolve a cena.
+        timer.programmer_clear_values();
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 33);
+        timer.simple_desk_reset(0, Some(0));
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 200);
+
+        // Validação de fixture/canal.
+        assert!(timer.programmer_set_value(99, 0, 1).is_err());
+        assert!(timer.programmer_set_value(0, 99, 1).is_err());
+        assert!(timer.programmer_select(&[99], &[], false).is_err());
+    }
+
+    /// DIMMER/COLOR semânticos: aplicam nos canais certos da seleção.
+    #[test]
+    fn programmer_semantic_dimmer_and_color() {
+        let mut timer = make_timer("", "");
+        timer.programmer_select(&[0], &[], false).unwrap();
+        timer.programmer_set_dimmer(180);
+        assert!(timer.programmer_values().contains(&(0, 0, 180))); // dimmer = canal 0
+        timer.programmer_set_color(10, 20, 30, 40);
+        for expected in [(0, 2, 10), (0, 3, 20), (0, 4, 30), (0, 5, 40)] {
+            assert!(timer.programmer_values().contains(&expected), "{expected:?}");
+        }
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 180);
+        assert_eq!(timer.output_for(0)[2], 10);
+        assert_eq!(timer.output_for(0)[5], 40);
+    }
+
+    /// Seleção por grupo resolve os heads do `FixtureGroup` (corpus Legacy).
+    #[test]
+    fn programmer_selects_by_group() {
+        let workspace = Workspace::load(include_str!("../testdata/Legacy.qxw")).unwrap();
+        let mut timer = MasterTimer::new(
+            &workspace,
+            &crate::doc::FixtureDefCache::new(),
+            &ScriptCache::default(),
+        );
+        // Grupo 0 do Legacy: heads das fixtures 0..=6 e 9.
+        timer.programmer_select(&[], &[0], false).unwrap();
+        assert_eq!(timer.programmer().selection(), &[0, 1, 2, 3, 4, 5, 6, 9]);
+        // Toggle tira as já selecionadas.
+        timer.programmer_select(&[3, 1], &[], true).unwrap();
+        assert_eq!(timer.programmer().selection(), &[0, 2, 4, 5, 6, 9]);
+        assert!(timer.programmer_select(&[], &[99], false).is_err());
     }
 
     /// V6b: GM reducedor (half-up) e o modo Limit.

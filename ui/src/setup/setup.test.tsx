@@ -1,0 +1,302 @@
+//! SETUP · SIMPLES (S3): header/Library, cards com guia+DIP, régua e o
+//! resolver de conflito em cima de estado fake do engine.
+
+import { describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import type { Command, EngineClient, FixtureDefInfo, FixtureInfo } from "../protocol";
+import { AppStore } from "../store";
+import { SetupScreen } from "./SetupScreen";
+
+function fixture(partial: Partial<FixtureInfo> & { id: number }): FixtureInfo {
+  return {
+    name: "",
+    universe: 0,
+    address: 0,
+    channels: 1,
+    mode: "1ch",
+    manufacturer: "Genérico",
+    model: "Par",
+    ...partial,
+  };
+}
+
+const PAR_RGBW = [
+  fixture({ id: 0, name: "Par LED RGBW 01", address: 0, channels: 7, mode: "7ch", model: "Par LED RGBW" }),
+  fixture({ id: 1, name: "Par LED RGBW 02", address: 7, channels: 7, mode: "7ch", model: "Par LED RGBW" }),
+  fixture({ id: 2, name: "Par LED RGBW 03", address: 14, channels: 7, mode: "7ch", model: "Par LED RGBW" }),
+  fixture({ id: 3, name: "Par LED RGBW 04", address: 21, channels: 7, mode: "7ch", model: "Par LED RGBW" }),
+];
+
+const SHOW_FIXTURES = [
+  ...PAR_RGBW,
+  ...[28, 31, 34, 37, 40, 43].map((address, index) =>
+    fixture({
+      id: 4 + index,
+      name: `Par LED RGB 0${index + 1}`,
+      address,
+      channels: 3,
+      mode: "3ch",
+      model: "Par LED RGB",
+    }),
+  ),
+  fixture({ id: 10, name: "Beam 7R 01", address: 46, channels: 16, mode: "16ch", manufacturer: "Robe", model: "Beam 7R" }),
+  fixture({ id: 11, name: "Beam 7R 02", address: 62, channels: 16, mode: "16ch", manufacturer: "Robe", model: "Beam 7R" }),
+  fixture({ id: 12, name: "Haze 01", address: 78, channels: 1, mode: "1ch", model: "Máquina de Fumaça" }),
+  fixture({ id: 13, name: "Strobo 01", address: 79, channels: 2, mode: "2ch", model: "Strobo LED" }),
+  fixture({ id: 14, name: "Strobo 02", address: 81, channels: 2, mode: "2ch", model: "Strobo LED" }),
+];
+
+const GROUPS = [
+  { id: 0, name: "Palco", fixtures: [0, 1, 2, 3], size: { x: 4, y: 1 } },
+  { id: 1, name: "Frente", fixtures: [4, 5, 6, 7, 8, 9], size: { x: 6, y: 1 } },
+  { id: 2, name: "Aéreo", fixtures: [10, 11], size: { x: 2, y: 1 } },
+  { id: 3, name: "Piso", fixtures: [12, 13, 14], size: { x: 3, y: 1 } },
+];
+
+const DEFS: FixtureDefInfo[] = [
+  { manufacturer: "Genérico", model: "Par LED RGB", modes: [{ name: "3ch", channels: 3 }] },
+  {
+    manufacturer: "Genérico",
+    model: "Par LED RGBW",
+    modes: [
+      { name: "4ch", channels: 4 },
+      { name: "7ch", channels: 7 },
+    ],
+  },
+  { manufacturer: "Genérico", model: "Dimmer", modes: [{ name: "1ch", channels: 1 }] },
+  { manufacturer: "Genérico", model: "Máquina de Fumaça", modes: [{ name: "1ch", channels: 1 }] },
+  { manufacturer: "Genérico", model: "Strobo LED", modes: [{ name: "2ch", channels: 2 }] },
+];
+
+function setup({
+  fixtures = SHOW_FIXTURES,
+  defs = DEFS,
+  universes = 1,
+}: {
+  fixtures?: FixtureInfo[];
+  defs?: FixtureDefInfo[];
+  universes?: number;
+} = {}) {
+  const sent: Command[] = [];
+  const client = { send: (command: Command) => sent.push(command) } as unknown as EngineClient;
+  const store = new AppStore();
+  store.apply({
+    event: "state",
+    mode: "operate",
+    blackout: false,
+    grandmaster: 255,
+    global_transition_ms: 0,
+    blind: false,
+    universes,
+    running: [],
+    buttons: [],
+    sliders: [],
+    speed_dials: [],
+    frames: [],
+    project: { path: "/tmp/shows/Culto_Domingo_Noite.qxw", dirty: true },
+  });
+  store.apply({ event: "fixtures.list", fixtures });
+  store.apply({ event: "fixture_defs.list", defs });
+  store.apply({ event: "groups.list", groups: GROUPS });
+  const onBack = vi.fn();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  act(() => root.render(<SetupScreen store={store} client={client} onBack={onBack} />));
+  return { container, sent, store, onBack };
+}
+
+function buttons(container: HTMLElement): HTMLButtonElement[] {
+  return [...container.querySelectorAll("button")];
+}
+
+function button(container: HTMLElement, text: string): HTMLButtonElement {
+  const found = buttons(container).find((item) => item.textContent?.trim() === text);
+  if (!found) throw new Error(`botão não encontrado: ${text}`);
+  return found;
+}
+
+function buttonContaining(container: HTMLElement, text: string): HTMLButtonElement {
+  const found = buttons(container).find((item) => item.textContent?.includes(text));
+  if (!found) throw new Error(`botão não encontrado: ${text}`);
+  return found;
+}
+
+describe("SETUP · SIMPLES (S3)", () => {
+  it("header, chip do projeto, toggle, saídas e Library", () => {
+    const { container, onBack } = setup();
+    const text = container.textContent ?? "";
+    expect(text).toContain("← Voltar ao show");
+    expect(text).toContain("Show");
+    expect(text).toContain("Culto_Domingo_Noite");
+    expect(text).toContain("Simples");
+    expect(text).toContain("Técnico");
+    expect(text).toContain("Saídas DMX / Rede");
+
+    act(() => button(container, "← Voltar ao show").click());
+    expect(onBack).toHaveBeenCalled();
+
+    const importButton = buttonContaining(container, "Importar .GDTF / .QXF");
+    expect(importButton.hasAttribute("disabled")).toBe(true);
+    expect(importButton.title).toBe("TODO issue 17");
+
+    const outputs = buttonContaining(container, "Saídas DMX / Rede");
+    expect(outputs.hasAttribute("disabled")).toBe(true);
+    expect(outputs.title).toBe("TODO issue 09");
+
+    expect(text).toContain("GENÉRICOS RÁPIDOS");
+    for (const label of ["Par LED RGB", "Par LED RGBW", "Dimmer/Fresnel", "Máquina de Fumaça", "Strobo"]) {
+      expect(text).toContain(label);
+    }
+    expect(text).toContain("BIBLIOTECA DO SHOW");
+    expect(text).toContain("Beam 7R");
+    expect(text).toContain("16 ch");
+
+    const genericSection = [...container.querySelectorAll("section")].find((section) =>
+      section.textContent?.includes("GENÉRICOS RÁPIDOS"),
+    )!;
+    expect(genericSection.textContent).toContain("6");
+    const librarySection = [...container.querySelectorAll("section")].find((section) =>
+      section.textContent?.includes("BIBLIOTECA DO SHOW"),
+    )!;
+    expect(librarySection.textContent).toContain("5");
+  });
+
+  it("cards agrupados, guia de endereçamento e painel DIP da unidade", () => {
+    const { container } = setup();
+    const text = container.textContent ?? "";
+    expect(text).toContain("APARELHOS PATCHADOS");
+    expect(text).toContain("15 APARELHOS · 83 CANAIS · UNIV 1");
+    expect(text).toContain("4x");
+    expect(text).toContain("Par LED RGBW");
+    expect(text).toContain("Grupo: Palco");
+    expect(text).toContain("Univ 1 • Canais 001–028");
+    expect(text).toContain("Guia de endereçamento físico");
+    for (const address of ["Visor: A001", "Visor: A008", "Visor: A015", "Visor: A022"]) {
+      expect(text).toContain(address);
+    }
+    expect(text).toContain("Dip switch · Unidade #1");
+    expect(text).toContain("dip 1–9 = endereço binário · dip 10 = modo");
+    expect(text).toContain("A001 = DIP 1 ON");
+    expect(container.querySelector('[data-dip="1"][data-on="true"]')).toBeTruthy();
+
+    const locate = buttonContaining(container, "Locate ativo");
+    expect(locate.hasAttribute("disabled")).toBe(true);
+    expect(locate.title).toBe("TODO issue 16");
+    expect(buttonContaining(container, "Testar").hasAttribute("disabled")).toBe(true);
+
+    act(() => (container.querySelector('[aria-label="Unidade 2"]') as HTMLElement).click());
+    expect(container.textContent).toContain("Dip switch · Unidade #2");
+    expect(container.textContent).toContain("A008 = DIP 4 ON");
+    expect(container.querySelector('[data-dip="4"][data-on="true"]')).toBeTruthy();
+    expect(container.querySelector('[data-dip="1"][data-on="false"]')).toBeTruthy();
+
+    act(() => buttonContaining(container, "Ajustar").click());
+    expect(container.textContent).not.toContain("Guia de endereçamento físico");
+    act(() => buttonContaining(container, "Ajustar").click());
+    expect(container.textContent).toContain("Guia de endereçamento físico");
+
+    const six = [...container.querySelectorAll("article")].find((article) =>
+      article.textContent?.includes("6x"),
+    )!;
+    expect(six.textContent).toContain("Canais 029–046");
+    const dip = [...six.querySelectorAll("button")].find(
+      (item) => item.textContent?.trim() === "Dip switch",
+    )!;
+    act(() => dip.click());
+    expect(six.textContent).toContain("Guia de endereçamento físico");
+    expect(six.textContent).toContain("Visor: A029");
+  });
+
+  it("régua do universo: ocupação, ticks, blocos/legenda e zoom", () => {
+    const { container } = setup();
+    const text = container.textContent ?? "";
+    expect(text).toContain("Universo 1");
+    expect(text).toContain("Canais usados: 83 / 512 (429 livres)");
+    expect(text).toContain("001");
+    expect(text).toContain("512");
+    for (const legend of ["Palco", "Frente", "Aéreo", "Piso"]) {
+      expect(text).toContain(legend);
+    }
+    expect(text).toContain("001–028");
+    expect(text).toContain("029–046");
+    expect(text).toContain("047–078");
+    expect(text).toContain("079–083");
+
+    act(() => (container.querySelector('[aria-label="Aumentar zoom"]') as HTMLElement).click());
+    expect(container.textContent).toContain("125%");
+  });
+
+  it("conflito DMX e resolução automática em sequência", () => {
+    const fixtures = [
+      ...PAR_RGBW,
+      fixture({
+        id: 4,
+        name: "Beam 7R 01",
+        address: 21,
+        channels: 16,
+        mode: "16ch",
+        manufacturer: "Robe",
+        model: "Beam 7R",
+      }),
+    ];
+    const { container, sent } = setup({ fixtures });
+    expect(container.textContent).toContain("Conflito DMX detectado nos canais 022–028.");
+    expect(container.textContent).toContain("Beam 7R 01 sobrescreve Par LED RGBW 04.");
+    expect(container.textContent).toContain("· 1 conflito");
+    expect(container.querySelectorAll('[data-conflict="true"]').length).toBe(2);
+
+    act(() => button(container, "Resolver automaticamente").click());
+    expect(sent).toEqual([
+      { cmd: "fixture.set_patch", id: 0, universe: 0, address: 0 },
+      { cmd: "fixture.set_patch", id: 1, universe: 0, address: 7 },
+      { cmd: "fixture.set_patch", id: 2, universe: 0, address: 14 },
+      { cmd: "fixture.set_patch", id: 3, universe: 0, address: 21 },
+      { cmd: "fixture.set_patch", id: 4, universe: 0, address: 28 },
+      { cmd: "query.fixtures" },
+    ]);
+  });
+
+  it("TÉCNICO mostra o placeholder da issue 09 e volta para SIMPLES", () => {
+    const { container } = setup();
+    act(() => button(container, "Técnico").click());
+    expect(container.textContent).toContain("tabela técnica chega na issue 09");
+    expect(container.textContent).not.toContain("APARELHOS PATCHADOS");
+
+    act(() => button(container, "Simples").click());
+    expect(container.textContent).toContain("APARELHOS PATCHADOS");
+  });
+
+  it("busca filtra a Library e genéricos sem def disponível ficam de fora", () => {
+    const { container } = setup();
+    const library = container.querySelector("aside")!;
+    const search = container.querySelector<HTMLInputElement>('input[aria-label="Buscar fixture"]')!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(search, "beam");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(library.textContent).toContain("Beam 7R");
+    expect(library.textContent).not.toContain("Par LED RGBW");
+    expect(library.textContent).not.toContain("Máquina de Fumaça");
+
+    const onlyRgb = setup({
+      defs: [{ manufacturer: "Genérico", model: "Par LED RGB", modes: [{ name: "3ch", channels: 3 }] }],
+    });
+    const genericSection = [...onlyRgb.container.querySelectorAll("section")].find((section) =>
+      section.textContent?.includes("GENÉRICOS RÁPIDOS"),
+    )!;
+    expect(genericSection.textContent).toContain("Par LED RGB");
+    expect(genericSection.textContent).not.toContain("Dimmer/Fresnel");
+    expect(genericSection.textContent).not.toContain("Máquina de Fumaça");
+    expect(genericSection.textContent).not.toContain("Strobo");
+  });
+
+  it("tabs de universo vêm de state.universes", () => {
+    const { container } = setup({ universes: 2 });
+    expect(container.textContent).toContain("Universo 1");
+    expect(container.textContent).toContain("Universo 2");
+    expect(buttonContaining(container, "+ Novo universo").hasAttribute("disabled")).toBe(true);
+  });
+});

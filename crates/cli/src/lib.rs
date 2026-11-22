@@ -401,6 +401,13 @@ fn apply_edit(
         EditRequest::FunctionRename { id, name } => {
             match edit::function_rename(workspace, id, &name) {
                 Ok(()) => {
+                    let element = function_element(workspace, id);
+                    if timer.scene_template(id).is_some() {
+                        timer.reload_scene(&element);
+                    }
+                    if timer.matrix_template(id).is_some() {
+                        timer.reload_matrix(&element, scripts);
+                    }
                     timer.set_project_dirty(true);
                     vec![functions_list(timer)]
                 }
@@ -608,6 +615,16 @@ fn apply_edit(
             }
             Err(edit_error) => error(edit_error.to_string()),
         },
+        EditRequest::ProgrammerStore { name, values } => {
+            let id = edit::scene_create(workspace, &name);
+            for (fixture, channel, value) in values {
+                let _ = edit::scene_set_value(workspace, id, fixture, channel, value);
+            }
+            timer.reload_scene(&function_element(workspace, id));
+            timer.programmer_clear_values();
+            timer.set_project_dirty(true);
+            vec![functions_list(timer), scene_state(timer, id)]
+        }
         EditRequest::PatchSetOutput {
             universe,
             output_ip,

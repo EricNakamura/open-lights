@@ -1,0 +1,151 @@
+//! Card de aparelhos patchados (referência quadro 04): unidades agrupadas,
+//! guia de endereçamento físico e painel DIP da unidade selecionada.
+
+import { useState } from "react";
+import { dipOn, dipSummary, formatAddress } from "../../lib/dip";
+import { channelRange, type PatchCard } from "../../lib/patch";
+
+export function FixtureCard({
+  card,
+  group,
+  expanded,
+  conflicted,
+  onToggle,
+  onDip,
+}: {
+  card: PatchCard;
+  group: string | null;
+  expanded: boolean;
+  conflicted: boolean;
+  onToggle: () => void;
+  onDip: () => void;
+}) {
+  const [selected, setSelected] = useState(0);
+  const unit = card.fixtures[Math.min(selected, card.fixtures.length - 1)];
+  const bits = dipOn(unit.address);
+
+  return (
+    <article
+      className={`rounded-lg border bg-surface ${conflicted ? "border-danger" : "border-line"}`}
+    >
+      <div className="flex min-h-[58px] items-center gap-3 px-4 py-2">
+        <span className="rounded bg-track px-2 py-1 font-mono text-[10px] text-ink-label">
+          {card.fixtures.length}x
+        </span>
+        <span className="min-w-0 truncate text-[12px] text-ink">
+          {card.model || card.mode}
+        </span>
+        {group && (
+          <span className="rounded bg-edit/20 px-2 py-1 text-[9px] tracking-[0.06em] text-edit uppercase">
+            Grupo: {group}
+          </span>
+        )}
+        <span className="font-mono text-[10px] text-dim">
+          Univ {card.universe} • Canais {channelRange(card.start, card.end)}
+        </span>
+
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            disabled
+            title="TODO issue 16"
+            className="h-8 cursor-not-allowed rounded-md border border-accent/30 px-3 text-[9px] font-medium tracking-[0.08em] text-accent/60 uppercase"
+          >
+            ● Locate ativo
+          </button>
+          <button
+            type="button"
+            onClick={onDip}
+            className="h-8 cursor-pointer rounded-md border border-edit/60 px-3 text-[9px] font-medium tracking-[0.08em] text-edit uppercase hover:bg-edit/10"
+          >
+            Dip switch
+          </button>
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={expanded}
+            className="h-8 cursor-pointer rounded-md border border-line px-3 text-[9px] font-medium tracking-[0.08em] text-ink-label uppercase hover:border-hover hover:text-ink"
+          >
+            Ajustar {expanded ? "▲" : "▼"}
+          </button>
+        </div>
+      </div>
+
+      {expanded && (
+        <div className="flex flex-col gap-3 border-t border-line px-4 pt-3 pb-4">
+          <p className="text-[9px] tracking-[0.1em] text-muted uppercase">
+            Guia de endereçamento físico
+          </p>
+
+          <div className="grid grid-cols-4 gap-2.5">
+            {card.fixtures.map((fixture, index) => (
+              <div
+                key={fixture.id}
+                className={`flex flex-col gap-2 rounded-md border px-3 py-2.5 ${
+                  index === selected
+                    ? "border-accent/60 bg-control/70"
+                    : "border-line bg-control/40"
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setSelected(index)}
+                  aria-label={`Unidade ${index + 1}`}
+                  className="text-left"
+                >
+                  <span className="block font-mono text-[10px] text-ink-label">#{index + 1}</span>
+                  <span className="mt-1 block text-[10px] text-muted">
+                    Visor:{" "}
+                    <span className="font-mono text-[17px] text-accent">
+                      {formatAddress(fixture.address)}
+                    </span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled
+                  title="TODO issue 16"
+                  className="h-7 w-fit cursor-not-allowed rounded border border-line px-2 text-[9px] tracking-[0.06em] text-dim uppercase"
+                >
+                  Testar
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-6 rounded-md border border-line bg-control/40 px-5 py-4">
+            <div className="w-[250px]">
+              <p className="text-[10px] tracking-[0.08em] text-ink-label uppercase">
+                Dip switch · Unidade #{selected + 1}
+              </p>
+              <p className="mt-1 text-[9px] text-dim">dip 1–9 = endereço binário · dip 10 = modo</p>
+            </div>
+
+            <div className="flex flex-1 items-end justify-center gap-6">
+              {Array.from({ length: 10 }, (_, index) => index + 1).map((number) => {
+                const on = number <= 9 && bits.has(number);
+                return (
+                  <div key={number} className="flex flex-col items-center gap-1.5">
+                    <span
+                      data-dip={number}
+                      data-on={on}
+                      title={`DIP ${number} ${on ? "ON" : "OFF"}`}
+                      className={`h-8 w-3.5 rounded-[3px] ${on ? "bg-accent" : "bg-track"} ${
+                        number === 10 ? "opacity-60" : ""
+                      }`}
+                    />
+                    <span className="font-mono text-[9px] text-dim">{number}</span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <p className="font-mono text-[10px] whitespace-nowrap text-accent">
+              {dipSummary(unit.address)}
+            </p>
+          </div>
+        </div>
+      )}
+    </article>
+  );
+}

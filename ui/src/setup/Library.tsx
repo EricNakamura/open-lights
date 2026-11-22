@@ -1,0 +1,223 @@
+//! Library do SETUP (referência quadro 04): busca client-side, importação
+//! (issue 17) e os genéricos rápidos filtrados pelas definições disponíveis.
+//! O `+` abre o popover de adicionar da issue 09.
+
+import { useMemo, useState } from "react";
+import type { FixtureDefInfo, FixtureInfo } from "../protocol";
+import { SectionHead } from "../console/SectionHead";
+
+interface GenericRow {
+  key: string;
+  label: string;
+  channels: number;
+  manufacturer: string;
+  model: string;
+  mode: string;
+}
+
+const GENERICS: {
+  key: string;
+  label: string;
+  channels: number;
+  match: (name: string) => boolean;
+}[] = [
+  {
+    key: "rgb-3",
+    label: "Par LED RGB",
+    channels: 3,
+    match: (name) => name.includes("par") && name.includes("rgb") && !name.includes("rgbw"),
+  },
+  {
+    key: "rgbw-4",
+    label: "Par LED RGBW",
+    channels: 4,
+    match: (name) => name.includes("par") && name.includes("rgbw"),
+  },
+  {
+    key: "rgbw-7",
+    label: "Par LED RGBW",
+    channels: 7,
+    match: (name) => name.includes("par") && name.includes("rgbw"),
+  },
+  {
+    key: "dimmer-1",
+    label: "Dimmer/Fresnel",
+    channels: 1,
+    match: (name) => name.includes("dimmer") || name.includes("fresnel"),
+  },
+  {
+    key: "fog-1",
+    label: "Máquina de Fumaça",
+    channels: 1,
+    match: (name) => name.includes("fuma") || name.includes("haze") || name.includes("smoke"),
+  },
+  {
+    key: "strobo-2",
+    label: "Strobo",
+    channels: 2,
+    match: (name) => name.includes("strobo") || name.includes("strobe"),
+  },
+];
+
+/// Genéricos do design que existem em `fixture_defs` (nome/modelo + canais).
+function genericRows(defs: FixtureDefInfo[]): GenericRow[] {
+  const rows: GenericRow[] = [];
+  for (const spec of GENERICS) {
+    for (const def of defs) {
+      const name = `${def.manufacturer} ${def.model}`.toLowerCase();
+      if (!spec.match(name)) continue;
+      const mode = def.modes.find((item) => item.channels === spec.channels);
+      if (!mode) continue;
+      rows.push({
+        key: spec.key,
+        label: spec.label,
+        channels: spec.channels,
+        manufacturer: def.manufacturer,
+        model: def.model,
+        mode: mode.name,
+      });
+      break;
+    }
+  }
+  return rows;
+}
+
+interface LibraryRow {
+  key: string;
+  model: string;
+  manufacturer: string;
+  mode: string;
+  channels: number;
+}
+
+/// `state.fixtures` agrupadas por (fabricante, modelo, modo).
+function libraryRows(fixtures: FixtureInfo[]): LibraryRow[] {
+  const rows: LibraryRow[] = [];
+  const seen = new Set<string>();
+  for (const fixture of fixtures) {
+    const key = `${fixture.manufacturer}|${fixture.model}|${fixture.mode}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push({
+      key,
+      model: fixture.model,
+      manufacturer: fixture.manufacturer,
+      mode: fixture.mode,
+      channels: fixture.channels,
+    });
+  }
+  return rows;
+}
+
+export function Library({
+  fixtures,
+  defs,
+}: {
+  fixtures: FixtureInfo[];
+  defs: FixtureDefInfo[];
+}) {
+  const [query, setQuery] = useState("");
+  const search = query.trim().toLowerCase();
+  const allGenerics = useMemo(() => genericRows(defs), [defs]);
+  const allLibrary = useMemo(() => libraryRows(fixtures), [fixtures]);
+  const generics = allGenerics.filter(
+    (row) =>
+      !search ||
+      `${row.label} ${row.manufacturer} ${row.model} ${row.mode}`.toLowerCase().includes(search),
+  );
+  const library = allLibrary.filter(
+    (row) => !search || `${row.model} ${row.manufacturer} ${row.mode}`.toLowerCase().includes(search),
+  );
+
+  return (
+    <aside className="flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-line bg-surface px-[13px] py-[13px]">
+      <div className="flex h-10 items-center gap-2 rounded-md border border-line bg-field px-3">
+        <span aria-hidden className="text-[12px] text-dim">
+          ⌕
+        </span>
+        <input
+          type="search"
+          aria-label="Buscar fixture"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Buscar fixture, fabricante ou canais..."
+          className="min-w-0 flex-1 bg-transparent text-[11px] text-ink outline-none placeholder:text-dim"
+        />
+      </div>
+
+      <button
+        type="button"
+        disabled
+        title="TODO issue 17"
+        className="flex cursor-not-allowed flex-col items-center gap-1 rounded-lg border border-dashed border-track px-3 py-3"
+      >
+        <span className="text-[10.5px] font-medium tracking-[0.08em] text-ink-label uppercase">
+          + Importar .GDTF / .QXF
+        </span>
+        <span className="text-[10px] text-dim">ou arraste arquivos aqui</span>
+      </button>
+
+      <section className="flex flex-col gap-2">
+        <SectionHead label="GENÉRICOS RÁPIDOS" meta={`${generics.length}`} />
+        {generics.length === 0 ? (
+          <p className="px-1 text-[10px] text-dim">sem genéricos disponíveis</p>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            {generics.map((row) => (
+              <div
+                key={row.key}
+                title={`${row.manufacturer} ${row.model} · ${row.mode}`}
+                className="flex h-8 items-center gap-2 rounded-md border border-line bg-control px-2.5"
+              >
+                <span className="min-w-0 flex-1 truncate text-[11px] text-ink">{row.label}</span>
+                <span className="font-mono text-[10px] text-dim">{row.channels} ch</span>
+                <button
+                  type="button"
+                  disabled
+                  aria-label={`Adicionar ${row.label} ${row.channels}ch`}
+                  title="TODO issue 09"
+                  className="flex h-5 w-5 cursor-not-allowed items-center justify-center rounded border border-line text-[13px] text-dim"
+                >
+                  +
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <SectionHead label="BIBLIOTECA DO SHOW" meta={`${library.length}`} />
+        {library.length === 0 ? (
+          <p className="px-1 text-[10px] text-dim">nenhum fixture encontrado</p>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            {library.map((row) => (
+              <div
+                key={row.key}
+                className="flex items-center gap-2 rounded-md border border-line bg-control px-2.5 py-2"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[11px] text-ink">{row.model || "Sem modelo"}</p>
+                  <p className="truncate text-[9px] text-dim">{row.manufacturer || "Genérico"}</p>
+                </div>
+                <span className="rounded bg-track px-1.5 py-0.5 font-mono text-[9px] text-ink-label">
+                  {row.channels} ch
+                </span>
+                <button
+                  type="button"
+                  disabled
+                  aria-label={`Adicionar ${row.model} ${row.mode}`}
+                  title="TODO issue 09"
+                  className="flex h-6 w-6 cursor-not-allowed items-center justify-center rounded border border-line text-[14px] text-dim"
+                >
+                  +
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </aside>
+  );
+}
