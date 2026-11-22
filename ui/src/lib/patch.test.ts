@@ -48,10 +48,10 @@ describe("patch", () => {
   it("chip de grupo só quando o grupo tem todas as unidades do card", () => {
     const [card] = patchCards(par4);
     expect(
-      cardGroup(card, [{ id: 0, name: "Palco", fixtures: [0, 1, 2, 3], size: { x: 2, y: 2 } }]),
+      cardGroup(card, [{ id: 0, name: "Palco", fixtures: [0, 1, 2, 3], size: { x: 2, y: 2 }, master: 255 }]),
     ).toBe("Palco");
     expect(
-      cardGroup(card, [{ id: 0, name: "Palco", fixtures: [0, 1], size: { x: 2, y: 1 } }]),
+      cardGroup(card, [{ id: 0, name: "Palco", fixtures: [0, 1], size: { x: 2, y: 1 }, master: 255 }]),
     ).toBeNull();
   });
 

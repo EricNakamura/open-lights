@@ -185,6 +185,9 @@ pub enum Command {
     GroupSetFixtures { id: u32, fixtures: Vec<u32> },
     #[serde(rename = "group.delete")]
     GroupDelete { id: u32 },
+    /// Master dimmer do grupo (bancada; 255 = sem master).
+    #[serde(rename = "group.set_master")]
+    GroupSetMaster { id: u32, value: u8 },
     /// Paletas do show (pool CORES / POSIÇÕES & EFEITOS do console).
     #[serde(rename = "query.palettes")]
     QueryPalettes,
@@ -311,6 +314,7 @@ impl Command {
             Command::GroupCreate { .. } => "group.create",
             Command::GroupSetFixtures { .. } => "group.set_fixtures",
             Command::GroupDelete { .. } => "group.delete",
+            Command::GroupSetMaster { .. } => "group.set_master",
             Command::QueryPalettes => "query.palettes",
             Command::ProgrammerSelect { .. } => "programmer.select",
             Command::ProgrammerClearSelection => "programmer.clear_selection",
@@ -444,6 +448,9 @@ pub enum Event {
     /// Grupos de fixture (pool GRUPOS do console).
     #[serde(rename = "groups.list")]
     GroupsList { groups: Vec<GroupInfo> },
+    /// Master do grupo mudou (bancada).
+    #[serde(rename = "group.master")]
+    GroupMaster { id: u32, value: u8 },
     /// Paletas do show (`<Palette>` do `.qxw`; pool CORES/POSIÇÕES).
     #[serde(rename = "palettes.list")]
     PalettesList { palettes: Vec<PaletteInfo> },
@@ -542,6 +549,8 @@ pub struct GroupInfo {
     pub name: String,
     pub fixtures: Vec<u32>,
     pub size: GroupSize,
+    /// Master dimmer do grupo (runtime; 255 = sem master).
+    pub master: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]

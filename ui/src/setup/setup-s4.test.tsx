@@ -55,10 +55,10 @@ const SHOW_FIXTURES = [
 ];
 
 const GROUPS: GroupInfo[] = [
-  { id: 0, name: "Palco", fixtures: [0, 1, 2, 3], size: { x: 4, y: 1 } },
-  { id: 1, name: "Frente", fixtures: [4, 5, 6, 7, 8, 9], size: { x: 6, y: 1 } },
-  { id: 2, name: "Aéreo", fixtures: [10, 11], size: { x: 2, y: 1 } },
-  { id: 3, name: "Piso", fixtures: [12, 13, 14], size: { x: 3, y: 1 } },
+  { id: 0, name: "Palco", fixtures: [0, 1, 2, 3], size: { x: 4, y: 1 }, master: 255 },
+  { id: 1, name: "Frente", fixtures: [4, 5, 6, 7, 8, 9], size: { x: 6, y: 1 }, master: 255 },
+  { id: 2, name: "Aéreo", fixtures: [10, 11], size: { x: 2, y: 1 }, master: 255 },
+  { id: 3, name: "Piso", fixtures: [12, 13, 14], size: { x: 3, y: 1 }, master: 255 },
 ];
 
 const DEFS: FixtureDefInfo[] = [
@@ -367,7 +367,7 @@ describe("SETUP · TÉCNICO + modais (S4)", () => {
         model: "Par LED RGBW",
       }),
     ];
-    const groups: GroupInfo[] = [{ id: 0, name: "Palco", fixtures: [0], size: { x: 1, y: 1 } }];
+    const groups: GroupInfo[] = [{ id: 0, name: "Palco", fixtures: [0], size: { x: 1, y: 1 }, master: 255 }];
     const { container, sent } = setup({ fixtures: base, groups });
     act(() =>
       (container.querySelector('[aria-label="Adicionar Par LED RGBW 4ch"]') as HTMLElement).click(),

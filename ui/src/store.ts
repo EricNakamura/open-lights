@@ -195,6 +195,13 @@ export function reduce(state: AppState, event: Event): AppState {
       return { ...state, fixtures: event.fixtures };
     case "groups.list":
       return { ...state, groups: event.groups };
+    case "group.master":
+      return {
+        ...state,
+        groups: state.groups.map((group) =>
+          group.id === event.id ? { ...group, master: event.value } : group,
+        ),
+      };
     case "palettes.list":
       return { ...state, palettes: event.palettes };
     case "programmer.state":

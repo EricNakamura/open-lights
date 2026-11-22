@@ -741,8 +741,31 @@ pub fn apply_command_ctx(
             }
         }
         Command::QueryGroups => {
-            let groups = context.fixture_groups.iter().map(group_info).collect();
+            let groups = context
+                .fixture_groups
+                .iter()
+                .map(|element| {
+                    let mut info = group_info(element);
+                    info.master = timer.group_master(info.id);
+                    info
+                })
+                .collect();
             events.push(Event::GroupsList { groups });
+        }
+        Command::GroupSetMaster { id, value } => {
+            if !context
+                .fixture_groups
+                .iter()
+                .any(|group| group_has_id(group, *id))
+            {
+                error(&mut events, format!("grupo {id} não existe"));
+            } else {
+                timer.set_group_master(*id, *value);
+                events.push(Event::GroupMaster {
+                    id: *id,
+                    value: *value,
+                });
+            }
         }
         Command::GroupCreate { name } => {
             context.request = Some(ProjectRequest::Edit(EditRequest::GroupCreate {
@@ -958,6 +981,7 @@ pub fn group_info(element: &Element) -> GroupInfo {
             x: group.size.0,
             y: group.size.1,
         },
+        master: 255,
     }
 }
 
@@ -1220,6 +1244,7 @@ mod tests {
                 name: "Frente".into(),
                 fixtures: vec![0, 1],
                 size: GroupSize { x: 3, y: 1 },
+                master: 255,
             }]
         );
 
@@ -1280,6 +1305,19 @@ mod tests {
         // Observadores só leem: as mutações não são `read_only`.
         assert!(Command::QueryGroups.is_read_only());
         assert!(!Command::GroupCreate { name: "X".into() }.is_read_only());
+
+        // Master da bancada: fica no engine e emite o evento.
+        context.request = None;
+        let events = apply_command_ctx(
+            &Command::GroupSetMaster { id: 0, value: 128 },
+            &mut timer,
+            &mut context,
+            5,
+        );
+        assert_eq!(timer.group_master(0), 128);
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::GroupMaster { id: 0, value: 128 })));
     }
 
     #[test]

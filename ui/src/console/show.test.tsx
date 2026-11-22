@@ -68,7 +68,7 @@ function setup() {
   });
   store.apply({
     event: "groups.list",
-    groups: [{ id: 0, name: "FRONTAL", fixtures: [0, 1], size: { x: 2, y: 1 } }],
+    groups: [{ id: 0, name: "FRONTAL", fixtures: [0, 1], size: { x: 2, y: 1 }, master: 255 }],
   });
   store.apply({
     event: "palettes.list",
@@ -253,21 +253,29 @@ describe("SHOW · LIVE (S1)", () => {
     expect(onEditFunction).toHaveBeenCalled();
   });
 
-  it("bancada mostra valor e emite widget.set_value; pool alterna seleção", () => {
+  it("bancada: master do grupo, drag e FLASH; pool alterna seleção", () => {
     const { container, sent, store } = setup();
-    expect(container.textContent).toContain("Global Transition");
+    expect(container.textContent).toContain("FRONTAL");
     expect(container.textContent).toContain("1 BANCADA");
-    expect(container.textContent).toContain("0%");
+    expect(container.textContent).toContain("100%");
 
-    const fader = container.querySelector(
-      'input[aria-label="Global Transition nível"]',
-    ) as HTMLInputElement;
+    const fader = container.querySelector('input[aria-label="FRONTAL nível"]') as HTMLInputElement;
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
     act(() => {
       setter.call(fader, "200");
       fader.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(sent).toContainEqual({ cmd: "widget.set_value", id: 10, value: 200 });
+    expect(sent).toContainEqual({ cmd: "group.set_master", id: 0, value: 200 });
+
+    // FLASH: com o master em 128, press = 255 e release restaura.
+    act(() => store.apply({ event: "group.master", id: 0, value: 128 }));
+    const flash = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Flash",
+    )!;
+    act(() => flash.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
+    expect(sent).toContainEqual({ cmd: "group.set_master", id: 0, value: 255 });
+    act(() => flash.dispatchEvent(new PointerEvent("pointerup", { bubbles: true })));
+    expect(sent).toContainEqual({ cmd: "group.set_master", id: 0, value: 128 });
 
     const grupo = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "FRONTAL",

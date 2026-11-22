@@ -67,7 +67,7 @@ export function ShowScreen({
             onEditFunction={onEditFunction}
           />
         </div>
-        <Bank widgets={state.widgets} sliders={state.sliders} client={client} />
+        <Bank groups={state.groups} client={client} />
         {mode === "edit" ? (
           <ProgrammerDrawer store={store} client={client} />
         ) : (

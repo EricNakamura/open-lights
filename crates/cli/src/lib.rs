@@ -597,13 +597,13 @@ fn apply_edit(
         EditRequest::GroupCreate { name } => {
             edit::group_create(workspace, &name);
             timer.set_project_dirty(true);
-            vec![groups_list(workspace)]
+            vec![groups_list(timer, workspace)]
         }
         EditRequest::GroupSetFixtures { id, fixtures } => {
             match edit::group_set_fixtures(workspace, id, &fixtures) {
                 Ok(()) => {
                     timer.set_project_dirty(true);
-                    vec![groups_list(workspace)]
+                    vec![groups_list(timer, workspace)]
                 }
                 Err(edit_error) => error(edit_error.to_string()),
             }
@@ -611,7 +611,7 @@ fn apply_edit(
         EditRequest::GroupDelete { id } => match edit::group_delete(workspace, id) {
             Ok(()) => {
                 timer.set_project_dirty(true);
-                vec![groups_list(workspace)]
+                vec![groups_list(timer, workspace)]
             }
             Err(edit_error) => error(edit_error.to_string()),
         },
@@ -673,13 +673,17 @@ fn reload_timer(
 
 /// Grupos do **workspace** (o runtime não precisa deles; igual ao patch, o
 /// contexto da UI guarda os elementos crus e o host reemite depois de editar).
-fn groups_list(workspace: &Workspace) -> Event {
+fn groups_list(timer: &MasterTimer, workspace: &Workspace) -> Event {
     Event::GroupsList {
         groups: workspace
             .engine
             .fixture_groups
             .iter()
-            .map(openlights_protocol::dispatch::group_info)
+            .map(|element| {
+                let mut info = openlights_protocol::dispatch::group_info(element);
+                info.master = timer.group_master(info.id);
+                info
+            })
             .collect(),
     }
 }

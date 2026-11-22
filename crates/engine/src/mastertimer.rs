@@ -17,6 +17,7 @@ use crate::fadechannel::{self, INVALID};
 use crate::genericfader::FaderPriority;
 use crate::programmer::Programmer;
 use crate::rgbmatrix::{RgbMatrix, ScriptCache, TICK_MS};
+use crate::universe::BlendMode;
 use crate::scene::Scene;
 use crate::vc::{ButtonAction, ButtonState, SliderMode, VirtualConsole, write_level};
 use crate::workspace::{FunctionKind, Workspace};
@@ -145,6 +146,11 @@ pub struct MasterTimer {
     programmer: Programmer,
     programmer_changed: bool,
     programmer_faders: Vec<(usize, u64)>,
+    /// Master dimmer por grupo (0–255; ausente = 255). Fader `Mask` próprio na
+    /// prioridade `Flashing` (depois de funções/programmer; o Simple Desk vence).
+    group_masters: HashMap<u32, u8>,
+    group_master_changed: bool,
+    group_master_faders: Vec<(usize, u64)>,
 }
 
 impl MasterTimer {
@@ -229,6 +235,9 @@ impl MasterTimer {
             programmer: Programmer::default(),
             programmer_changed: false,
             programmer_faders: Vec::new(),
+            group_masters: HashMap::new(),
+            group_master_changed: false,
+            group_master_faders: Vec::new(),
         }
     }
 
@@ -550,6 +559,105 @@ impl MasterTimer {
                 fade.set_current(value as u32, 0);
                 fade.set_target(value as u32, 0);
                 fade.add_flag(fadechannel::OVERRIDE);
+            }
+        }
+    }
+
+    // ── Bancadas: master dimmer por grupo (issue 15) ─────────────────────────
+
+    /// Master do grupo (0–255; `255` = sem master).
+    pub fn group_master(&self, id: u32) -> u8 {
+        self.group_masters.get(&id).copied().unwrap_or(255)
+    }
+
+    pub fn set_group_master(&mut self, id: u32, value: u8) {
+        if value == 255 {
+            self.group_masters.remove(&id);
+        } else {
+            self.group_masters.insert(id, value);
+        }
+        self.group_master_changed = true;
+    }
+
+    /// Aplica os masters como fader `Mask` (multiplica a intensidade acumulada)
+    /// na prioridade `Flashing`: funções e programmer são dimmados; o Simple
+    /// Desk (3) vence. Um fixture em dois grupos recebe as duas máscaras.
+    fn group_master_tick(&mut self) {
+        if !self.group_master_changed {
+            return;
+        }
+        self.group_master_changed = false;
+        for (universe_index, fader_id) in std::mem::take(&mut self.group_master_faders) {
+            if universe_index < self.doc.universes().len() {
+                self.doc.universes_mut()[universe_index].dismiss_fader(fader_id);
+            }
+        }
+        let masters: Vec<(u32, u8)> = self
+            .group_masters
+            .iter()
+            .map(|(id, value)| (*id, *value))
+            .collect();
+        if masters.is_empty() {
+            return;
+        }
+        for (group_id, master) in masters {
+            let Some(group) = self.doc.fixture_group(group_id) else {
+                continue;
+            };
+            let mut fixtures: Vec<u32> = Vec::new();
+            for head in &group.heads {
+                if !fixtures.contains(&head.fixture) {
+                    fixtures.push(head.fixture);
+                }
+            }
+            let mut by_universe: HashMap<usize, Vec<u32>> = HashMap::new();
+            for fixture_id in fixtures {
+                let Some(fixture) = self.doc.fixture(fixture_id) else {
+                    continue;
+                };
+                let universe_index = fixture.universe as usize;
+                if universe_index >= self.doc.universes().len() {
+                    continue;
+                }
+                let base = universe_index * 512 + fixture.address as usize;
+                let mut channels: Vec<u32> = Vec::new();
+                if let Some(channel) = fixture.master_intensity_channel() {
+                    channels.push((base + channel as usize) as u32);
+                }
+                for head in 0..fixture.heads.len() {
+                    if let Some(channel) = fixture.head_channel_number(head, Group::Intensity, None)
+                    {
+                        channels.push((base + channel as usize) as u32);
+                    }
+                }
+                by_universe
+                    .entry(universe_index)
+                    .or_default()
+                    .extend(channels);
+            }
+            for (universe_index, addresses) in by_universe {
+                let fader_id = self.doc.universes_mut()[universe_index]
+                    .request_fader(FaderPriority::Flashing);
+                self.group_master_faders.push((universe_index, fader_id));
+                for address in addresses {
+                    let pre_gm =
+                        self.doc.universes_mut()[universe_index].pre_gm_value(address as usize);
+                    let Some(fader) = self.doc.universes_mut()[universe_index].fader_mut(fader_id)
+                    else {
+                        continue;
+                    };
+                    fader.set_blend_mode(BlendMode::Mask);
+                    let fade = fader.channel_or_create(
+                        INVALID,
+                        address,
+                        INVALID,
+                        address / 512,
+                        0,
+                        pre_gm as u32,
+                    );
+                    fade.set_current(master as u32, 0);
+                    fade.set_target(master as u32, 0);
+                }
             }
         }
     }
@@ -881,6 +989,8 @@ impl MasterTimer {
         self.simple_desk_tick();
         // Programmer do console: camada de override logo abaixo do Simple Desk.
         self.programmer_tick();
+        // Masters de grupo (bancadas): máscara depois de funções/programmer.
+        self.group_master_tick();
     }
 
     fn set_function_intensity(&mut self, id: u32, intensity: f64) {
@@ -1799,6 +1909,47 @@ mod tests {
         assert_eq!(timer.output_for(0)[0], 180);
         assert_eq!(timer.output_for(0)[2], 10);
         assert_eq!(timer.output_for(0)[5], 40);
+    }
+
+    /// Master por grupo (bancada): máscara depois de funções/programmer; o desk vence.
+    #[test]
+    fn group_master_masks_the_show() {
+        let xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine>\
+<InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>0</ID><Name>F</Name><Universe>0</Universe><Address>0</Address><Channels>6</Channels></Fixture>\
+<FixtureGroup ID=\"0\"><Name>G</Name><Size X=\"1\" Y=\"1\"/><Head X=\"0\" Y=\"0\" Fixture=\"0\">0</Head></FixtureGroup>\
+<Function ID=\"0\" Type=\"Scene\" Name=\"A\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,200</FixtureVal></Function>\
+</Engine><VirtualConsole><Frame><Button ID=\"20\"><Function ID=\"0\"/><Action>Toggle</Action></Button></Frame></VirtualConsole></Workspace>";
+        let workspace = Workspace::load(xml).unwrap();
+        let mut timer = MasterTimer::new(&workspace, &defs(), &scripts());
+        timer.set_mode(Mode::Operate);
+        timer.vc_press(20);
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 200);
+
+        timer.set_group_master(0, 128);
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 100); // 200 × 128/255
+
+        // O programmer (Override) também é dimmado pela máscara (Flashing).
+        timer.programmer_set_value(0, 0, 200).unwrap();
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 100);
+
+        // Simple Desk (prioridade 3) vence a máscara.
+        timer.simple_desk_set_channel(0, 0, 33);
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 33);
+        timer.simple_desk_reset(0, Some(0));
+
+        timer.set_group_master(0, 0);
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 0);
+
+        timer.set_group_master(0, 255); // 255 = sem master
+        assert_eq!(timer.group_master(0), 255);
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 200);
     }
 
     /// Seleção por grupo resolve os heads do `FixtureGroup` (corpus Legacy).
