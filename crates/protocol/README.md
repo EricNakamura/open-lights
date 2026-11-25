@@ -1,0 +1,224 @@
+# Protocolo UI ↔ engine — referência única
+
+O contrato do fio entre a UI (React) e o engine (Rust): **WebSocket local + JSON**.
+A **fonte de verdade** é [`src/schema.rs`](src/schema.rs) (os enums `Command` e
+`Event`); este arquivo é a referência humana **completa** e o teste
+`schema::tests::readme_documents_every_command_and_event` falha se um
+comando/evento novo não estiver documentado aqui. O espelho do cliente é
+`ui/src/protocol.ts` (tipos + a classe `EngineClient`).
+
+## Transporte e envelope
+
+- **Endereço**: `ws://127.0.0.1:9765` (`DEFAULT_PORT`), token de sessão
+  (o shell injeta `window.__OPENLIGHTS__ = { port, token }`; no dev:
+  `?port=9765&token=openlights-dev`).
+- **Handshake** (mensagem manual, fora do enum `Command`):
+  `{"cmd":"hello","token":"...","protocol":1}` → resposta `welcome {protocol, role}`.
+  Token errado ou versão incompatível → `error` e a conexão fecha.
+- **Papéis**: a **primeira** conexão autenticada é `control`; as demais são
+  `observer` (só passam comandos `is_read_only`; o resto recebe
+  `error: observer_read_only`). Ao desconectar, o controle é liberado.
+- **Stream do Monitor** (transporte, fora do enum): `{"cmd":"subscribe","channels":[0],"channels_hz":25}`
+  → o host passa a emitir `channels.values` nessa taxa (default 25 Hz, mín. 1/máx. 50).
+  Uma assinatura por conexão (a última vence) e é limpa ao desconectar.
+- **Borda do tick**: todo comando é aplicado no limite do tick de 50 Hz. A
+  resposta começa com `ack {command, tick}`; comandos de estado emitem também os
+  eventos correspondentes (broadcast para **todos** os clientes, controle e
+  observadores).
+- **`commands.jsonl`** (`--commands arquivo`): uma linha por comando aplicado com
+  o tick — é o replay determinístico do harness.
+- Comandos de **edição** não mexem no documento no despachante: viram um
+  `EditRequest` que o **host** aplica no `.qxw`, recarrega o runtime e emite as
+  listas atualizadas (e `project.state {dirty: true}`).
+
+## Comandos (UI → engine)
+
+### Operação (runtime; não grava no `.qxw`)
+
+| Comando | Campos | O que faz |
+|---|---|---|
+| `function.set_status` | `id, status: running\|stopped\|paused` | Liga/desliga uma função (`paused` fora do v1 → `error`) |
+| `grandmaster.set` | `value: 0–255` | Grand Master |
+| `engine.blackout` | `on` | Blackout (envia zeros/LTP congelado) |
+| `engine.blind` | `on` | Blind: o host para de emitir ArtDmx (saída congelada) |
+| `engine.set_bpm` | `bpm: u32` | BPM do gerador de batidas interno (0 desliga) |
+| `engine.stop_all` | — | Para todas as funções |
+| `engine.fade_and_stop_all` | `ms` | Para todas com fade-out |
+| `engine.set` | `mode: design\|operate` | Modo do Doc (Design gateia os widgets; Operate roda o autostart) |
+| `engine.load_project` | `path` | Carrega um `.qxw` (o host lê o arquivo) |
+| `engine.save_project` | — | Grava o `.qxw` atual |
+| `simpledesk.set_channel` | `universe, channel, value: 0–255` | Override por canal absoluto (prioridade SimpleDesk) |
+| `simpledesk.reset` | `universe, channel?` | Solta um canal (ou o universo) |
+| `widget.press` / `widget.release` | `id` | Botão da VC (Flash/Toggle) |
+| `widget.set_value` | `id, value: u32` | Slider (0–255) ou dial do SpeedDial (ms) |
+| `widget.preset` | `id, preset_id` | Preset do SpeedDial (factor) |
+| `widget.speed_dial` | `id, action: tap\|mult\|div\|reset\|apply` | Tap e afins do dial |
+| `frame.set_page` / `frame.next_page` / `frame.prev_page` | `id, page?` | Páginas de Frame/SoloFrame |
+
+### Programmer (console)
+
+| Comando | Campos | O que faz |
+|---|---|---|
+| `programmer.select` | `fixtures[]?, groups[]?, toggle?` | Seleciona fixtures e/ou grupos (toggle alterna) |
+| `programmer.clear_selection` | — | Limpa a seleção |
+| `programmer.set_value` | `fixture, channel, value` | Valor cru no canal relativo da fixture |
+| `programmer.reset_value` | `fixture, channel?` | Solta um canal (ou todos da fixture) |
+| `programmer.apply_palette` | `id` | Aplica a paleta nos selecionados (Dimmer/Color/Pan/Tilt/PanTilt) |
+| `programmer.set_dimmer` | `value` | Dimmer (master + heads) da seleção |
+| `programmer.set_color` | `red, green, blue, white` | RGBW da seleção (W só onde existe) |
+| `programmer.set_pan_tilt` | `pan?, tilt?` (graus) | Pan/Tilt da seleção (degrees→DMX pela def) |
+| `programmer.clear` | — | Limpa os valores staged (mantém a seleção) |
+| `programmer.store` | `name` | Cria uma `Scene` nova com os valores staged e limpa o programmer |
+
+### Grupos e patch
+
+| Comando | Campos | O que faz |
+|---|---|---|
+| `group.create` | `name` | Cria `<FixtureGroup>` (id = maior+1) |
+| `group.set_fixtures` | `id, fixtures[]` | Define as fixtures do grupo (heads 1×n) |
+| `group.delete` | `id` | Apaga o grupo |
+| `group.set_master` | `id, value: 0–255` | Master dimmer do grupo (bancada; 255 = sem master) |
+| `fixture.locate` | `fixtures[], on` | LOCATE/TESTAR (intensidade a 100% numa camada acima de tudo) |
+| `fixture.add` | `manufacturer, model, mode, universe, address, name?` | Adiciona fixture (def resolvida no host) |
+| `fixture.delete` | `id` | Apaga a fixture (limpa cenas e heads) |
+| `fixture.set_patch` | `id, universe?, address?, name?` | Patch/nome (endereço 0-based; sobreposição é permitida) |
+| `fixture.set_mode` | `id, mode` | Troca o modo da definição |
+| `patch.set_output` | `universe, output_ip?, output_uni?, transmit_mode?` | Patch de saída Art-Net do universo |
+
+### Funções, cenas e VC (edição de documento)
+
+| Comando | Campos | O que faz |
+|---|---|---|
+| `scene.create` | `name` | Cena nova vazia |
+| `scene.set_value` / `scene.remove_value` | `id, fixture, channel, value?` | Valores da cena |
+| `function.delete` / `function.rename` | `id, name?` | Apaga/renomeia qualquer função |
+| `function.set_speed` | `id, fade_in?, fade_out?, duration?` (ms) | Tempos da função |
+| `dmxdump.to_scene` | `name, nonzero_only, universe?` | Cena nova a partir do DMX atual (pre-GM) |
+| `rgbmatrix.set_property` | `id, name, value` | Propriedade da matriz (ex.: `M1`, `Angle`) |
+| `rgbmatrix.set_color` | `id, index, argb?` | Cor do passo (null = remove) |
+| `rgbmatrix.set_speed_multiplier` | `id, multiplier` | Velocidade |
+| `rgbmatrix.set_option` | `id, tag, value` | `<ControlMode>`, `<RunOrder>`, `<Direction>`, `BlendMode` (atributo) |
+| `rgbmatrix.preview` | `id, phase, step?` | Preview do editor por fase |
+| `vc.set_geometry` | `id, x, y, width, height` | Geometria do widget |
+| `vc.set_caption` | `id, caption` | Legenda |
+| `vc.set_function` | `id, function?` | Vincula/desvincula a função do widget |
+
+### Consultas (`is_read_only: true` — observadores podem)
+
+| Comando | Campos | Responde com |
+|---|---|---|
+| `query.state` | — | `state` (snapshot completo) |
+| `query.widgets` | — | `widgets.list` |
+| `query.functions` | — | `functions.list` |
+| `query.scene` / `query.rgbmatrix` | `id` | `scene.state` / `rgbmatrix.state` |
+| `query.channels` | `universe, from, count` | `channels.values` (pós-GM, uma vez) |
+| `query.fixtures` / `query.patch` / `query.fixture_defs` | — | `fixtures.list` / `patch.list` / `fixture_defs.list` |
+| `query.groups` | — | `groups.list` |
+| `query.palettes` | — | `palettes.list` |
+| `query.locate` | — | `locate.state` |
+
+## Eventos (engine → UI)
+
+### Handshake e controle
+
+| Evento | Campos |
+|---|---|
+| `welcome` | `protocol, role: control\|observer` |
+| `ack` | `command, tick` (aplicado na borda do tick) |
+| `error` | `command, reason` |
+
+### Estado
+
+| Evento | Campos |
+|---|---|
+| `state` | `mode, blackout, grandmaster, global_transition_ms, blind, bpm, universes, running[], buttons[], sliders[], speed_dials[], frames[], project{path,dirty}` |
+| `engine.state` | `mode, blackout, grandmaster, global_transition_ms, blind, bpm` |
+| `project.state` | `path, dirty` |
+
+### Funções e VC
+
+| Evento | Campos |
+|---|---|
+| `functions.list` | `functions[{id, name, kind, running}]` |
+| `function.state` | `id, running` |
+| `scene.state` | `id, name, fade_in, fade_out, duration, values[{fixture, channel, value}]` |
+| `rgbmatrix.state` | `id, name, fade_in, fade_out, duration, speed_multiplier, blend_mode, control_mode, fixture_group, run_order, backward, colors[], properties[]` |
+| `rgbmatrix.map` | `id, phase, width, height, pixels[]` (ARGB em ordem de leitura) |
+| `widgets.list` | `width, height, widgets[]` (layout da VC clássica) |
+| `widget.button` / `widget.slider` | `id, state\|value` (0/127/255) |
+| `widget.speed_dial` | `id, ms, factor` |
+| `widget.frame` | `id, page` |
+
+### Console (pools, programmer, bancadas)
+
+| Evento | Campos |
+|---|---|
+| `groups.list` | `groups[{id, name, fixtures[], size{x,y}, master}]` |
+| `group.master` | `id, value` |
+| `palettes.list` | `palettes[{id, type, name, value}]` (valor cru; `#rrggbb`/`#rrggbbwwaauv`) |
+| `programmer.state` | `selection[], values[{fixture, channel, value}]` |
+| `locate.state` | `fixtures[]` |
+
+### Patch e monitor
+
+| Evento | Campos |
+|---|---|
+| `fixtures.list` | `fixtures[{id, name, universe, address, channels, mode, manufacturer, model}]` |
+| `patch.list` | `universes[{universe, name, plugin, output_ip, output_uni, transmit_mode}]` |
+| `fixture_defs.list` | `defs[{manufacturer, model, modes[{name, channels}]}]` |
+| `channels.values` | `universe, from, values[]` (pós-GM; uma vez ou no stream do `subscribe`) |
+
+## Exemplo de conversa
+
+```jsonc
+// UI → engine
+{"cmd":"hello","token":"openlights-dev","protocol":1}
+{"cmd":"query.functions"}
+{"cmd":"function.set_status","id":2,"status":"running"}
+{"cmd":"subscribe","channels":[0],"channels_hz":10}
+
+// engine → UI
+{"event":"welcome","protocol":1,"role":"control"}
+{"event":"ack","command":"query.functions","tick":1042}
+{"event":"functions.list","functions":[{"id":2,"name":"MiniLED BLUE","kind":"Scene","running":false}]}
+{"event":"ack","command":"function.set_status","tick":1043}
+{"event":"function.state","id":2,"running":true}
+{"event":"channels.values","universe":0,"from":0,"values":[0,0,255,0,0,0,0,0]}
+```
+
+## Adicionar um comando/evento novo
+
+1. **`src/schema.rs`**: variante no `enum Command` com `#[serde(rename = "área.ação")]`
+   + braço no `name()` (+ `is_read_only()` se for consulta); se houver evento,
+   variante no `enum Event` e os structs de payload.
+2. **`src/dispatch.rs`**: o braço em `apply_command_ctx` — muta o runtime
+   (`timer...`) e/ou emite eventos; para editar o documento,
+   `context.request = Some(ProjectRequest::Edit(EditRequest::Novo { .. }))`.
+3. **`crates/cli/src/lib.rs`**: se editar documento, o braço em `apply_edit`
+   (mutação no `Workspace` + `reload_*` + `set_project_dirty(true)` + eventos).
+4. **`ui/src/protocol.ts`**: união `Command`/`Event`.
+5. **`ui/src/store.ts`**: reduzir o evento (se houver).
+6. **Documentar aqui** (o teste de completude cobra) e cobrir com testes:
+   `cargo test -p openlights-protocol` e `npm --prefix ui test`.
+
+## Para praticar
+
+```bash
+# engine headless (sem a janela); imprime a porta
+cargo run -p openlights-cli -- serve --project crates/engine/testdata/Legacy.qxw \
+  --fixtures crates/engine/testdata --scripts crates/engine/testdata --operate \
+  --commands /tmp/cmds.jsonl
+```
+
+```js
+// node /tmp/probe.mjs — conversa crua com o engine
+const ws = new WebSocket("ws://127.0.0.1:9765");
+const send = (cmd) => ws.send(JSON.stringify(cmd));
+ws.onmessage = (m) => console.log(JSON.parse(m.data));
+ws.onopen = () => send({ cmd: "hello", token: "openlights-dev", protocol: 1 });
+// depois do welcome: send({ cmd: "query.functions" }), function.set_status, subscribe...
+```
+
+⚠️ Com o app aberto, o app é o `control` e o seu script entra como `observer`
+(só consultas). Use o engine headless, ou conecte antes de abrir o app.
+No app, DevTools → **Network → WS** mostra a conversa ao vivo.

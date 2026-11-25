@@ -1,5 +1,7 @@
 //! Mensagens do protocolo: comandos (UI → engine) e eventos (engine → UI).
 //! Nomes no wire com **pontos** (spec 06/f11 §7); o schema fino foi fechado aqui.
+//!
+//! Referência humana completa (com teste de completude): `README.md` deste crate.
 
 use serde::{Deserialize, Serialize};
 
@@ -618,4 +620,54 @@ pub struct FixtureDefInfo {
 pub struct FixtureModeInfo {
     pub name: String,
     pub channels: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    /// O `README.md` é a referência única do protocolo: um comando/evento novo
+    /// sem documentação lá quebra este teste.
+    #[test]
+    fn readme_documents_every_command_and_event() {
+        let source = include_str!("schema.rs");
+        let readme = include_str!("../README.md");
+        let names: Vec<String> = ["Command", "Event"]
+            .iter()
+            .flat_map(|name| renames(source, name))
+            .collect();
+        // Guarda contra o scan quebrar em silêncio (falso negativo).
+        assert!(
+            names.len() >= 90,
+            "scan do schema encontrou só {}",
+            names.len()
+        );
+        let missing: Vec<&String> = names
+            .iter()
+            .filter(|rename| !readme.contains(&format!("`{rename}`")))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "documentar em crates/protocol/README.md: {missing:?}"
+        );
+    }
+
+    /// `#[serde(rename = "...")]` das variantes do enum (scan simples).
+    fn renames(source: &str, enum_name: &str) -> Vec<String> {
+        let start = source
+            .find(&format!("pub enum {enum_name} {{"))
+            .expect("enum no schema");
+        let body = &source[start..];
+        let end = body.find("\n}").unwrap_or(body.len());
+        let body = &body[..end];
+        let mut names = Vec::new();
+        let mut rest = body;
+        while let Some(index) = rest.find("rename = \"") {
+            let tail = &rest[index + "rename = \"".len()..];
+            let Some(quote) = tail.find('"') else {
+                break;
+            };
+            names.push(tail[..quote].to_string());
+            rest = &tail[quote..];
+        }
+        names
+    }
 }

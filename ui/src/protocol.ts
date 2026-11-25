@@ -1,5 +1,7 @@
 //! Cliente do protocolo UI↔engine (spec 06): WebSocket local + token, JSON,
 //! comandos com `ack` e eventos coalescidos.
+//!
+//! Referência completa de comandos/eventos: `crates/protocol/README.md`.
 
 export type EngineMode = "design" | "operate";
 

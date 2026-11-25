@@ -27,9 +27,9 @@ export function Pools({
   return (
     <aside className="flex w-[280px] shrink-0 flex-col gap-3 overflow-y-auto border-r border-line bg-surface px-[13px] py-[13px]">
       <section className="flex flex-col gap-2">
-        <SectionHead label="GRUPOS" meta={`${groups.length}`} />
+        <SectionHead label="GRUPOS" meta={`${groups.length}`} onAdd={() => {}} />
         {groups.length === 0 ? (
-          <Empty label="sem grupos no show" />
+          <Empty label="+" callback={() => {}}/>
         ) : (
           <div className="grid grid-cols-2 gap-x-1.5 gap-y-2.5">
             {groups.map((group) => {
@@ -102,10 +102,15 @@ function swatch(value: string): string {
   return /^#[0-9a-fA-F]{6}/.test(value) ? value.slice(0, 7) : "var(--color-track)";
 }
 
-function Empty({ label }: { label: string }) {
-  return (
-    <p className="rounded-md border border-dashed border-track px-3 py-2 text-[10px] text-dim">
+function Empty({ label, callback }: { label: string, callback?:() => (void) }) {
+  return callback ? (
+    <button onClick={callback} className="rounded-md border border-dashed border-track px-3 py-2 text-[10px] text-dim">
       {label}
+    </button>
+  ) :
+    (
+    <p className="rounded-md border border-dashed border-track px-3 py-2 text-[10px] text-dim">
+    {label}
     </p>
-  );
+  )
 }
