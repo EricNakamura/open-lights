@@ -1,16 +1,36 @@
 //! SHOW · LIVE/EDIT (quadros 01/02/03): pools, grade de cenas, bancadas e
 //! drawer do programmer (EDIT) ou barra de status (LIVE). Blind vem do engine;
 //! o chrome do workspace fica âmbar no EDIT e vermelho no BLIND.
+//!
+//! A bancada tem uma alça de resize (arraste ou setas) com altura lembrada
+//! **por modo** — no EDIT ela começa menor para as 3 linhas de playback caberem.
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { EngineClient } from "../protocol";
 import { AppStore } from "../store";
 import { Bank } from "./bank/Bank";
-import { useConsole } from "./ConsoleContext";
+import { useConsole, type ConsoleMode } from "./ConsoleContext";
 import { ProgrammerDrawer } from "./drawer/ProgrammerDrawer";
 import { PlaybackGrid } from "./grid/PlaybackGrid";
 import { Pools } from "./pools/Pools";
 import { StatusBar } from "./StatusBar";
+
+const BANK_MIN = 160;
+const BANK_MAX = 620;
+/// Altura padrão da bancada por modo (a referência tem a bancada menor no EDIT).
+const BANK_DEFAULT: Record<ConsoleMode, number> = { live: 380, edit: 200 };
+
+function bankKey(mode: ConsoleMode) {
+  return `openlights.bankHeight.${mode}`;
+}
+
+function storedBankHeight(mode: ConsoleMode): number {
+  const stored = Number(localStorage.getItem(bankKey(mode)));
+  if (Number.isFinite(stored) && stored >= BANK_MIN) {
+    return Math.min(stored, BANK_MAX);
+  }
+  return BANK_DEFAULT[mode];
+}
 
 export function ShowScreen({
   store,
@@ -24,6 +44,11 @@ export function ShowScreen({
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const { mode, storeArmed } = useConsole();
   const blind = state.blind;
+  const [bankHeight, setBankHeight] = useState(() => storedBankHeight(mode));
+  const drag = useRef<{ y: number; start: number } | null>(null);
+
+  // Cada modo lembra a própria altura (o EDIT começa menor).
+  useEffect(() => setBankHeight(storedBankHeight(mode)), [mode]);
 
   // `fade_in` das cenas da grade (o `scene.state` fica cacheado no store).
   // Só quando a lista de funções muda: depender de `sceneStates` aqui faria
@@ -36,6 +61,13 @@ export function ShowScreen({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.functions, client]);
+
+  const clampBank = (value: number) => Math.max(BANK_MIN, Math.min(BANK_MAX, value));
+  const commitBank = (value: number) => {
+    const clamped = clampBank(value);
+    setBankHeight(clamped);
+    localStorage.setItem(bankKey(mode), String(clamped));
+  };
 
   const toggleGroup = (id: number) =>
     client.send({ cmd: "programmer.select", groups: [id], toggle: true });
@@ -67,7 +99,44 @@ export function ShowScreen({
             onEditFunction={onEditFunction}
           />
         </div>
-        <Bank groups={state.groups} client={client} />
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Redimensionar bancada"
+          tabIndex={0}
+          title="Arraste (ou use as setas) para redimensionar a bancada"
+          onPointerDown={(event) => {
+            event.preventDefault();
+            // Captura para o arraste continuar fora da alça (jsdom não implementa).
+            try {
+              event.currentTarget.setPointerCapture(event.pointerId);
+            } catch {
+              /* sem captura: o arraste ainda funciona dentro da alça */
+            }
+            drag.current = { y: event.clientY, start: bankHeight };
+          }}
+          onPointerMove={(event) => {
+            if (!drag.current) return;
+            setBankHeight(
+              clampBank(drag.current.start + (drag.current.y - event.clientY)),
+            );
+          }}
+          onPointerUp={() => {
+            if (!drag.current) return;
+            drag.current = null;
+            localStorage.setItem(bankKey(mode), String(bankHeight));
+          }}
+          onPointerCancel={() => {
+            drag.current = null;
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+            event.preventDefault();
+            commitBank(bankHeight + (event.key === "ArrowUp" ? 16 : -16));
+          }}
+          className="h-1.5 shrink-0 cursor-row-resize bg-transparent hover:bg-edit/40 focus-visible:bg-edit/40"
+        />
+        <Bank groups={state.groups} client={client} height={bankHeight} />
         {mode === "edit" ? (
           <ProgrammerDrawer store={store} client={client} />
         ) : (

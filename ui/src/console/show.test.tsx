@@ -41,6 +41,7 @@ function widget(partial: Partial<WidgetInfo> & { id: number; kind: string }): Wi
 }
 
 function setup() {
+  localStorage.clear();
   const sent: Command[] = [];
   const client = { send: (command: Command) => sent.push(command) } as unknown as EngineClient;
   const store = new AppStore();
@@ -246,6 +247,44 @@ describe("SHOW · LIVE (S1)", () => {
     act(() => storeButton.click());
     nameScene(container, "Célula 03 vazia", "Cena programmer");
     expect(sent).toContainEqual({ cmd: "programmer.store", name: "Cena programmer" });
+  });
+
+  it("bancada redimensionável: drag, clamp, teclado e memória por modo", () => {
+    const { container } = setup();
+    const bank = () => container.querySelector('[aria-label="Bancadas"]') as HTMLElement;
+    const handle = container.querySelector(
+      '[aria-label="Redimensionar bancada"]',
+    ) as HTMLElement;
+    expect(bank().style.height).toBe("380px"); // padrão do LIVE
+
+    // Arrasta para cima 100px → bancada maior; grava no localStorage.
+    act(() => handle.dispatchEvent(new MouseEvent("pointerdown", { clientY: 800, bubbles: true })));
+    act(() => handle.dispatchEvent(new MouseEvent("pointermove", { clientY: 700, bubbles: true })));
+    act(() => handle.dispatchEvent(new MouseEvent("pointerup", { bubbles: true })));
+    expect(bank().style.height).toBe("480px");
+    expect(localStorage.getItem("openlights.bankHeight.live")).toBe("480");
+
+    // Clamp inferior (160) ao arrastar muito para baixo.
+    act(() => handle.dispatchEvent(new MouseEvent("pointerdown", { clientY: 600, bubbles: true })));
+    act(() => handle.dispatchEvent(new MouseEvent("pointermove", { clientY: 2000, bubbles: true })));
+    act(() => handle.dispatchEvent(new MouseEvent("pointerup", { bubbles: true })));
+    expect(bank().style.height).toBe("160px");
+
+    // Teclado: seta sobe de 16 em 16.
+    act(() =>
+      handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })),
+    );
+    expect(bank().style.height).toBe("176px");
+
+    // O EDIT tem altura própria (padrão 200) e o LIVE mantém a sua.
+    act(() =>
+      [...container.querySelectorAll("button")].find((b) => b.textContent === "Edit")!.click(),
+    );
+    expect(bank().style.height).toBe("200px");
+    act(() =>
+      [...container.querySelectorAll("button")].find((b) => b.textContent === "Live")!.click(),
+    );
+    expect(bank().style.height).toBe("176px");
   });
 
   it("menu de contexto da célula abre o editor (rota interna)", () => {

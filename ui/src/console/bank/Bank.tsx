@@ -1,14 +1,29 @@
 //! Bancadas do console (referência quadro 01): um fader por **grupo** — o
 //! master dimmer da issue 15. Drag → `group.set_master`; FLASH sobe a 100%
 //! momentaneamente e restaura no release (ponteiro ou teclado).
+//!
+//! A altura vem do `ShowScreen` (alça de resize entre a grade e a bancada); o
+//! trilho é flexível para a bancada encolher sem cortar os faders.
 
 import { useRef } from "react";
 import type { EngineClient, GroupInfo } from "../../protocol";
 import { SectionHead } from "../SectionHead";
 
-export function Bank({ groups, client }: { groups: GroupInfo[]; client: EngineClient }) {
+export function Bank({
+  groups,
+  client,
+  height,
+}: {
+  groups: GroupInfo[];
+  client: EngineClient;
+  height: number;
+}) {
   return (
-    <div className="shrink-0 px-4 pt-4 pb-4">
+    <section
+      aria-label="Bancadas"
+      style={{ height }}
+      className="flex shrink-0 flex-col px-4 pt-4 pb-3"
+    >
       <SectionHead
         label="BANCADAS · FADERS"
         meta={`${groups.length} ${groups.length === 1 ? "BANCADA" : "BANCADAS"}`}
@@ -18,13 +33,13 @@ export function Bank({ groups, client }: { groups: GroupInfo[]; client: EngineCl
           sem bancadas no show
         </p>
       ) : (
-        <div className="mt-3 flex gap-3 overflow-x-auto pb-1">
+        <div className="mt-3 flex min-h-0 flex-1 gap-3 overflow-x-auto pb-1">
           {groups.map((group) => (
             <BankFader key={group.id} group={group} client={client} />
           ))}
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -42,7 +57,7 @@ function BankFader({ group, client }: { group: GroupInfo; client: EngineClient }
   const flashOff = () => set(previous.current);
 
   return (
-    <div className="flex w-[181px] shrink-0 flex-col gap-2 pb-1">
+    <div className="flex h-full w-[181px] shrink-0 flex-col gap-2 pb-1">
       <div
         className={`truncate text-[10px] tracking-[0.06em] uppercase ${
           dim ? "text-dim" : "text-ink"
@@ -53,7 +68,7 @@ function BankFader({ group, client }: { group: GroupInfo; client: EngineClient }
       <div className={`text-center font-mono text-[11px] ${dim ? "text-dim" : "text-accent"}`}>
         {percent}%
       </div>
-      <div className="relative mx-auto h-[240px] w-7">
+      <div className="relative mx-auto min-h-[40px] w-7 flex-1">
         <div className="absolute inset-y-0 left-1/2 w-1.5 -translate-x-1/2 rounded-full border border-line bg-field" />
         <div
           className="absolute bottom-0 left-1/2 w-1.5 -translate-x-1/2 rounded-full bg-accent"

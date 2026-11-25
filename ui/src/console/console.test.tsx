@@ -9,6 +9,7 @@ import { AppStore } from "../store";
 import { ConsoleApp } from "./ConsoleApp";
 
 function setup() {
+  localStorage.clear();
   const sent: Command[] = [];
   const client = { send: (command: Command) => sent.push(command) } as unknown as EngineClient;
   const store = new AppStore();
