@@ -14,7 +14,7 @@ Trabalho na UI do console (redesenho): SHOW/SETUP, pools, grade, bancadas, progr
 ## Fluxo
 
 1. **Issue primeiro** — a fatia vira `.scratch/console-redesign/issues/NN-<slug>.md` (`Type:`/`Status:`/`Blocked by:` no topo; convenções em `docs/agents/issue-tracker.md`). Destino e decisões fechadas em `.scratch/console-redesign/map.md`.
-2. **Componente** — em `ui/src/console/` ou `ui/src/setup/`, por área (`pools/`, `grid/`, `bank/`, `drawer/`, `modals/`, `patch/`, `tech/`).
+2. **Componente** — em `ui/src/console/` ou `ui/src/setup/`, por área (`pools/`, `grid/`, `bank/`, `drawer/`, `modals/`, `patch/`, `tech/`, `menus/`).
 3. **Estilo** — Tailwind v4. Tokens do design em `@theme` (`ui/src/styles.css`), extraídos de `ui_ux/referencia.xml` (papéis em `.scratch/console-redesign/research/01-referencia.md`). **Sem CSS por classe novo.**
 4. **Copy** — pt-BR exatamente como no design (exceções registradas no mapa).
 5. **Teste** — vitest (`*.test.tsx` na área). Compare tela a tela com os renders da referência (sem pixel-diff).
@@ -25,6 +25,7 @@ Trabalho na UI do console (redesenho): SHOW/SETUP, pools, grade, bancadas, progr
 - Semântica do console (pools/programmer/blind) não existe no C++ → testes próprios + comparação visual (sem oráculo).
 - Fontes empacotadas offline (Inter/JetBrains Mono em `ui/public/fonts`).
 - Não reintroduza telas clássicas no nav (destino = issue 22).
+- **Menu de contexto** — renderer único em `ui/src/console/menus/ContextMenu.tsx`; cada menu é um `<Área>Menu.tsx` na mesma pasta (`CellMenu.tsx` é a referência). A tela só guarda `{ x, y, payload }` no `onContextMenu` e renderiza o menu — nada de markup de menu inline (issue 28).
 
 ## Verificação
 

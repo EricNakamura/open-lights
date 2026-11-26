@@ -6,7 +6,7 @@
 ## Estado atual
 
 - Engine Rust + Art-Net + `.qxw` + UI React em shell Tauri: **F0–F2 fechadas**, **F3 em andamento** (chaser/cue list/EFX — ver `docs/plano-de-construcao.md`).
-- UI segue o **redesenho do console** (SHOW/SETUP + programmer); mapa e decisões em `.scratch/console-redesign/map.md`. **Sem interface legada no app**: as telas clássicas (VC/Simple Desk/Monitor/Editores) e os ContextMenus estão em quarentena (issue 22) — fora do app, código e testes preservados.
+- UI segue o **redesenho do console** (SHOW/SETUP + programmer); mapa e decisões em `.scratch/console-redesign/map.md`. **Sem interface legada no app**: as telas clássicas (VC/Simple Desk/Monitor/Editores) estão em quarentena (issue 22) — fora do app, código e testes preservados; os **ContextMenus foram removidos** com o `react-contexify` (issue 28) e os menus de contexto seguem o padrão `ui/src/console/menus/`.
 - Contrato UI↔engine (todos os comandos/eventos) em `crates/protocol/README.md`; o teste `schema::tests::readme_documents_every_command_and_event` cobra a documentação.
 - Rodar: `./openlights` (build + app) · gates de conformidade em `.scratch/construcao/notes/gate-*/run-gate.sh`.
 
@@ -24,6 +24,7 @@
 - **Issue 20 fechada (blind por-programmer)**: `programmer.blind { on }` — a camada do programmer sai do cálculo sem perder os staged (cenas/sliders seguem); no dock, LIVE = freeze (`engine.blind`), EDIT = blind de edição; `programmer.state` ganhou `blind`. Testes: engine 132, protocol 24, UI 68.
 - **Issue 18 fechada (status das saídas)**: contador ArtDmx por saída (`LineController::output_frames`) + `output.state {universe, transmitting, hz}` (~1 Hz, janela de 1 s; transmitting segura 3 s pelo refresh do Standard); modal SAÍDAS e chip do header usam o dado real. QA WS: 49,8 Hz no universo 0. Testes: artnet 32, cli 13, UI 68.
 - **Issue 21 (parte: Shutter/Gobo)**: `values_from_fixtures` resolve Shutter ("preset,percentual" com a tabela `QLCCapability::Preset` na ordem do fork; Open/Close = meio da faixa) e Gobo (DMX cru); `ChannelInfo` ganhou `capabilities` (`<Capability Preset Min Max>`). Zoom/Position3D e a edição de paletas na UI (decisão do Eric) seguem pendentes. Testes: engine 133.
+- **Issue 28 fechada (menus de contexto)**: `react-contexify` fora de vez (dependência + `ui/src/ContextMenus/` + CSS `.contexify`) e padrão único em `ui/src/console/menus/` — `ContextMenu.tsx` (clamp na janela, backdrop, Escape, tokens) + um arquivo por menu (`CellMenu.tsx` é a referência); `PlaybackGrid` só guarda `{ x, y, fn }` e renderiza o menu. Regra na skill `console-ui`. Testes: UI 69, tsc limpo; grafo regenerado.
 
 ## Tentativas descartadas / problemas
 

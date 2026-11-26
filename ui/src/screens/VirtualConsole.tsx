@@ -3,12 +3,12 @@
 //!
 //! **Quarentena (issue 22)**: fora do app; o destino da edição de layout é do
 //! esforço `.scratch/virtual-console` (ver issues/22 do console-redesign).
+//! Sem menu de contexto: o react-contexify saiu do repo (issue 28).
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { EngineClient, WidgetInfo } from "../protocol";
 import { AppStore, type AppState } from "../store";
 import { useSyncExternalStore } from "react";
-import openContextMenu from "../ContextMenus/openContextMenu";
 
 export function VirtualConsole({ store, client }: { store: AppStore; client: EngineClient }) {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
@@ -79,13 +79,6 @@ export function VirtualConsole({ store, client }: { store: AppStore; client: Eng
     });
   };
 
-  const openMenu = (event: React.MouseEvent<HTMLDivElement>) => {
-    const target = (event.target as HTMLElement).closest<HTMLElement>("[data-widget-id]");
-    const id = target ? Number(target.dataset.widgetId) : null;
-    const widget = id == null ? null : (state.widgets.find((candidate) => candidate.id === id) ?? null);
-    openContextMenu("VC_MENU", event, { widget });
-  };
-
   return (
     <div className="vc" ref={container} onPointerMove={onMove} onPointerUp={() => setDrag(null)}>
       <div className="vc-bar">
@@ -101,7 +94,6 @@ export function VirtualConsole({ store, client }: { store: AppStore; client: Eng
           transform: `scale(100%)`,
           overflow: "scroll"
         }}
-        onContextMenu={editing ? openMenu : undefined}
       >
         {render(null)}
       </div>

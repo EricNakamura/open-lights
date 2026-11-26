@@ -1,8 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { VirtualConsole } from "./VirtualConsole";
-import ContextMenuRenderer from "../ContextMenus/ContextMenuRenderer";
 import type { Command, EngineClient, WidgetInfo } from "../protocol";
 import { AppStore } from "../store";
 
@@ -59,14 +58,7 @@ function setup() {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  act(() =>
-    root.render(
-      <>
-        <VirtualConsole store={store} client={client} />
-        <ContextMenuRenderer client={client} />
-      </>,
-    ),
-  );
+  act(() => root.render(<VirtualConsole store={store} client={client} />));
   return { container, sent, root };
 }
 
@@ -117,25 +109,5 @@ describe("VirtualConsole", () => {
       range.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(sent).toEqual([{ cmd: "widget.set_value", id: 10, value: 128 }]);
-  });
-
-  it("botão direito no modo edição abre o menu do widget e renomeia", () => {
-    const { container, sent } = setup();
-    act(() => (container.querySelector(".vc-bar button") as HTMLButtonElement).click());
-    const button = [...container.querySelectorAll(".button")].find(
-      (element) => element.textContent === "MiniLED ON",
-    )!;
-    act(() => {
-      button.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-    });
-    const rename = [...container.querySelectorAll(".contexify_item")].find(
-      (element) => element.textContent === "Renomear widget",
-    )!;
-    expect(rename).toBeDefined();
-    vi.spyOn(window, "prompt").mockReturnValue("Novo nome");
-    act(() => {
-      rename.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
-    expect(sent).toEqual([{ cmd: "vc.set_caption", id: 2, caption: "Novo nome" }]);
   });
 });
