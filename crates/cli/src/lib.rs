@@ -712,6 +712,7 @@ fn apply_edit(
             page,
             slot,
         } => dmx_dump(workspace, timer, &name, nonzero_only, universe, page, slot),
+        EditRequest::ConsoleGenerate => console_generate(workspace, timer),
     }
 }
 
@@ -816,6 +817,153 @@ fn dmx_dump(
         events.push(console_list(workspace));
     }
     events
+}
+
+/// Console automático (issue 14): a partir das fixtures patchadas —
+/// 1) grupos por heurística de nome (Palco/Frente/Aéreo/Piso; reaproveita grupo
+///    de mesmo nome);
+/// 2) 4 cenas prontas: 3 looks de cor (dimmer 255 + cor) e "Strobo Rápido"
+///    (dimmer + canais de strobo a 255), valores por paletas temporárias;
+/// 3) vínculo das cenas novas nos primeiros slots vazios da página 0.
+fn console_generate(workspace: &mut Workspace, timer: &mut MasterTimer) -> Vec<Event> {
+    use openlights_engine::channel_preset::Group;
+    use openlights_engine::edit;
+    use openlights_engine::palette::{Palette, PaletteKind};
+
+    let error = |reason: String| {
+        vec![Event::Error {
+            command: "console.generate".into(),
+            reason,
+        }]
+    };
+    let ids: Vec<u32> = timer
+        .doc
+        .fixtures()
+        .iter()
+        .map(|fixture| fixture.id)
+        .collect();
+    if ids.is_empty() {
+        return error("sem fixtures patchadas: patcheie o palco antes de gerar".into());
+    }
+
+    let mut buckets: Vec<(&str, Vec<u32>)> = vec![
+        ("Palco", Vec::new()),
+        ("Frente", Vec::new()),
+        ("Aéreo", Vec::new()),
+        ("Piso", Vec::new()),
+    ];
+    for fixture in timer.doc.fixtures() {
+        let name = fold_accents(&fixture.name.to_lowercase());
+        let index = if name.contains("frente") || name.contains("front") {
+            1
+        } else if name.contains("aereo") || name.contains("lateral") {
+            2
+        } else if name.contains("piso") || name.contains("chao") || name.contains("floor") {
+            3
+        } else {
+            0
+        };
+        buckets[index].1.push(fixture.id);
+    }
+    for (name, fixtures) in buckets {
+        if fixtures.is_empty() {
+            continue;
+        }
+        let id = match group_id_by_name(workspace, name) {
+            Some(id) => id,
+            None => edit::group_create(workspace, name),
+        };
+        let _ = edit::group_set_fixtures(workspace, id, &fixtures);
+    }
+
+    let dimmer = Palette::temporary(PaletteKind::Dimmer, "255");
+    let dim = |doc: &openlights_engine::doc::Doc| -> Vec<(u32, u32, u8)> {
+        dimmer
+            .values_from_fixtures(doc, &ids)
+            .iter()
+            .map(|value| (value.fixture, value.channel, value.value))
+            .collect()
+    };
+    let mut scenes: Vec<u32> = Vec::new();
+    for (name, colour) in [
+        ("Branco Quente", "#FFE9C4"),
+        ("Azul Culto", "#1E40FF"),
+        ("Roxo/Magenta", "#A020F0"),
+    ] {
+        let scene = edit::scene_create(workspace, name);
+        let mut values = dim(&timer.doc);
+        values.extend(
+            Palette::temporary(PaletteKind::Color, colour)
+                .values_from_fixtures(&timer.doc, &ids)
+                .iter()
+                .map(|value| (value.fixture, value.channel, value.value)),
+        );
+        for (fixture, channel, value) in values {
+            let _ = edit::scene_set_value(workspace, scene, fixture, channel, value);
+        }
+        timer.reload_scene(&function_element(workspace, scene));
+        scenes.push(scene);
+    }
+
+    let scene = edit::scene_create(workspace, "Strobo Rápido");
+    let mut values = dim(&timer.doc);
+    for fixture in timer.doc.fixtures() {
+        for (channel, info) in fixture.channel_info.iter().enumerate() {
+            if info.group == Group::Shutter {
+                values.push((fixture.id, channel as u32, 255));
+            }
+        }
+    }
+    for (fixture, channel, value) in values {
+        let _ = edit::scene_set_value(workspace, scene, fixture, channel, value);
+    }
+    timer.reload_scene(&function_element(workspace, scene));
+    scenes.push(scene);
+
+    let mut slot = 0;
+    for &scene in &scenes {
+        while slot < 48 && edit::console_cell_function(workspace, 0, slot).is_some() {
+            slot += 1;
+        }
+        if slot >= 48 {
+            break;
+        }
+        let _ = edit::console_set_cell(workspace, 0, slot, Some(scene));
+        slot += 1;
+    }
+
+    timer.set_project_dirty(true);
+    vec![
+        groups_list(timer, workspace),
+        functions_list(timer),
+        console_list(workspace),
+    ]
+}
+
+/// Minúsculas sem acento (heurística de nome dos grupos do `console.generate`).
+fn fold_accents(value: &str) -> String {
+    value
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            other => other,
+        })
+        .collect()
+}
+
+/// Id do `<FixtureGroup>` pelo `<Name>` (o gerador reaproveita grupos por nome).
+fn group_id_by_name(workspace: &Workspace, name: &str) -> Option<u32> {
+    workspace
+        .engine
+        .fixture_groups
+        .iter()
+        .find(|element| element.child("Name").map(|child| child.text()).as_deref() == Some(name))
+        .and_then(|element| element.attr("ID")?.parse().ok())
 }
 
 /// Vincula a cena recém-criada à célula do console, quando o comando trouxe
@@ -1533,5 +1681,127 @@ mod tests {
         assert!(events
             .iter()
             .any(|event| matches!(event, Event::SceneState { id, .. } if *id == scene)));
+    }
+
+    /// Issue 14: o gerador cria grupos por nome, as 4 cenas e vincula na página.
+    #[test]
+    fn console_generate_groups_scenes_and_cells() {
+        let xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine>\
+<InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>0</ID><Name>Frente 1</Name><Universe>0</Universe><Address>0</Address><Channels>6</Channels></Fixture>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>1</ID><Name>Aéreo 1</Name><Universe>0</Universe><Address>6</Address><Channels>6</Channels></Fixture>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>2</ID><Name>Piso Par</Name><Universe>0</Universe><Address>12</Address><Channels>6</Channels></Fixture>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>3</ID><Name>MiniLED 4</Name><Universe>0</Universe><Address>18</Address><Channels>6</Channels></Fixture>\
+</Engine></Workspace>";
+        let mut workspace = Workspace::load(xml).unwrap();
+        let mut defs = FixtureDefCache::new();
+        defs.insert(
+            ("Generic".into(), "MiniLED".into()),
+            FixtureDef::load(include_str!("../../engine/testdata/Generic-MiniLED.qxf")).unwrap(),
+        );
+        let scripts = ScriptCache::default();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+
+        let events = apply_edit(
+            EditRequest::ConsoleGenerate,
+            &mut workspace,
+            &mut timer,
+            &defs,
+            &scripts,
+        );
+
+        // Grupos por nome (o sem palavra-chave cai em Palco).
+        let groups: Vec<(String, Vec<u32>)> = workspace
+            .engine
+            .fixture_groups
+            .iter()
+            .map(|element| {
+                let group = openlights_engine::doc::fixture_group_from_element(element);
+                (
+                    group.name,
+                    group.heads.iter().map(|head| head.fixture).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            groups,
+            vec![
+                ("Palco".to_string(), vec![3]),
+                ("Frente".to_string(), vec![0]),
+                ("Aéreo".to_string(), vec![1]),
+                ("Piso".to_string(), vec![2]),
+            ]
+        );
+
+        // As 4 cenas, com os valores (dimmer 255 + cor) e o strobo nos canais.
+        let scene_ids: Vec<u32> = workspace
+            .engine
+            .functions
+            .iter()
+            .map(|function| function.id())
+            .collect();
+        assert_eq!(scene_ids.len(), 4);
+        let function_by_name = |name: &str| {
+            workspace
+                .engine
+                .functions
+                .iter()
+                .find(|function| function.element.attr("Name") == Some(name))
+                .map(|function| function.element.clone())
+                .unwrap()
+        };
+        let warm = function_by_name("Branco Quente");
+        let fixture_val = warm
+            .children_named("FixtureVal")
+            .find(|node| node.attr("ID") == Some("0"))
+            .expect("FixtureVal");
+        assert_eq!(fixture_val.text(), "0,255,2,255,3,233,4,196"); // dimmer + Branco Quente
+        let strobo = function_by_name("Strobo Rápido");
+        let fixture_val = strobo
+            .children_named("FixtureVal")
+            .find(|node| node.attr("ID") == Some("0"))
+            .expect("FixtureVal");
+        assert_eq!(fixture_val.text(), "0,255,1,255"); // dimmer + strobe
+
+        // Página 0: as cenas novas nos primeiros slots, na ordem.
+        for (slot, scene) in scene_ids.iter().enumerate() {
+            assert_eq!(
+                edit::console_cell_function(&workspace, 0, slot as u32),
+                Some(*scene)
+            );
+        }
+
+        // Eventos para a UI.
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::FunctionsList { .. })));
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::ConsoleList { .. })));
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::GroupsList { .. })));
+    }
+
+    /// Sem fixtures patchadas o gerador responde erro.
+    #[test]
+    fn console_generate_without_fixtures_is_an_error() {
+        let mut workspace = Workspace::load(
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine/></Workspace>",
+        )
+        .unwrap();
+        let defs = FixtureDefCache::new();
+        let scripts = ScriptCache::default();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+        let events = apply_edit(
+            EditRequest::ConsoleGenerate,
+            &mut workspace,
+            &mut timer,
+            &defs,
+            &scripts,
+        );
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::Error { .. })));
     }
 }

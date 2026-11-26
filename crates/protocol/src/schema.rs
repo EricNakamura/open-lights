@@ -223,6 +223,10 @@ pub enum Command {
         slot: u32,
         function: Option<u32>,
     },
+    /// Gera o console automático (assistente de primeira abertura, issue 14):
+    /// grupos por nome, 4 cenas prontas e o vínculo na página 0.
+    #[serde(rename = "console.generate")]
+    ConsoleGenerate,
     /// Programmer do console (E2b): seleção + valores staged.
     #[serde(rename = "programmer.select")]
     ProgrammerSelect {
@@ -372,6 +376,7 @@ impl Command {
             Command::QueryPalettes => "query.palettes",
             Command::QueryConsole => "query.console",
             Command::ConsoleSetCell { .. } => "console.set_cell",
+            Command::ConsoleGenerate => "console.generate",
             Command::ProgrammerSelect { .. } => "programmer.select",
             Command::ProgrammerClearSelection => "programmer.clear_selection",
             Command::ProgrammerSetValue { .. } => "programmer.set_value",

@@ -150,6 +150,22 @@ pub struct Palette {
 }
 
 impl Palette {
+    /// Paleta temporária em memória (sem ID/XML, sem fanning) — usada por
+    /// geradores (ex.: o assistente de console monta as cenas a partir de
+    /// paletas `Dimmer`/`Color`).
+    pub fn temporary(kind: PaletteKind, value: &str) -> Self {
+        Self {
+            id: 0,
+            kind,
+            name: String::new(),
+            value: value.to_string(),
+            fanning: FanningType::Flat,
+            layout: FanningLayout::XAscending,
+            amount: 100,
+            fan_value: None,
+        }
+    }
+
     /// `Palette::loadXML`: ID obrigatório; `Type` inválido vira `Undefined`.
     pub fn from_element(element: &Element) -> Option<Self> {
         let id = element.attr("ID")?.parse().ok()?;

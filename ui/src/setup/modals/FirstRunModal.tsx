@@ -1,9 +1,16 @@
-//! Assistente de primeira abertura (referência quadro 06): gerar o console
-//! automático fica para a issue 14; tela limpa só fecha.
+//! Assistente de primeira abertura (referência quadro 06): "Seu palco está
+//! pronto!" — gera o console automático (issue 14) ou começa com tela limpa.
 
+import type { EngineClient } from "../../protocol";
 import { Modal } from "./Modal";
 
-export function FirstRunModal({ onClose }: { onClose: () => void }) {
+export function FirstRunModal({
+  client,
+  onClose,
+}: {
+  client: EngineClient;
+  onClose: () => void;
+}) {
   return (
     <Modal title="Seu palco está pronto!" width="w-[480px]" onClose={onClose}>
       <p className="text-[11px] text-muted">Como deseja começar?</p>
@@ -11,9 +18,12 @@ export function FirstRunModal({ onClose }: { onClose: () => void }) {
       <div className="mt-3 rounded-md border border-edit/60 bg-edit/10 px-4 py-3">
         <button
           type="button"
-          disabled
-          title="TODO issue 14"
-          className="flex w-full cursor-not-allowed items-center gap-2 text-left text-[11px] font-medium tracking-[0.06em] text-edit uppercase"
+          title="Gera os grupos, as cenas e a página do console a partir das fixtures patchadas"
+          onClick={() => {
+            client.send({ cmd: "console.generate" });
+            onClose();
+          }}
+          className="flex w-full cursor-pointer items-center gap-2 text-left text-[11px] font-medium tracking-[0.06em] text-edit uppercase hover:text-edit/80"
         >
           <span aria-hidden>▲</span> Gerar console automático
         </button>

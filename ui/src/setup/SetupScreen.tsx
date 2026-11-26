@@ -18,6 +18,11 @@ import { TechView } from "./tech/TechView";
 /// O assistente abre uma vez por sessão, mesmo que o SETUP seja remontado.
 let firstRunShown = false;
 
+/// Só para testes: reabre a possibilidade do assistente na sessão.
+export function resetFirstRun() {
+  firstRunShown = false;
+}
+
 export function SetupScreen({
   store,
   client,
@@ -47,10 +52,13 @@ export function SetupScreen({
   const conflicts = useMemo(() => overlaps(cards), [cards]);
 
   useEffect(() => {
-    if (firstRunShown || state.fixtures.length > 0 || state.projectPath === "") return;
+    if (firstRunShown || state.projectPath === "") return;
+    // "Seu palco está pronto!" (quadro 06/issue 14): palco patchado e console
+    // ainda vazio — o assistente propõe gerar ou começar limpo.
+    if (state.fixtures.length === 0 || state.functions.length > 0) return;
     firstRunShown = true;
     setFirstRunOpen(true);
-  }, [state.fixtures.length, state.projectPath]);
+  }, [state.fixtures.length, state.functions.length, state.projectPath]);
 
   const resolve = () => {
     for (const placement of resequence(cards)) {
@@ -133,7 +141,7 @@ export function SetupScreen({
           onClose={() => setAddTarget(null)}
         />
       )}
-      {firstRunOpen && <FirstRunModal onClose={() => setFirstRunOpen(false)} />}
+      {firstRunOpen && <FirstRunModal client={client} onClose={() => setFirstRunOpen(false)} />}
     </div>
   );
 }

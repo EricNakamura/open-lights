@@ -19,6 +19,7 @@
 - **Issue 26 fechada (editor de matriz)**: "Editar matriz…" no menu da célula abre o editor em **modal do console** (tempos em segundos, velocidade, modo/ordem/blend/direção, cores, propriedades, preview animado a 120 ms). `SpeedInput` extraído para `ui/src/console/SpeedInput.tsx` e reusado pelo drawer e pelo modal. Testes: UI 65, tsc limpo.
 - **Issue 27 fechada (DESK no SETUP)** e **migração do legado concluída**: modo DESK no header do SETUP (universo/banco de 64 canais, stream 25 Hz, soltar canal, Reset universo) — `ui/src/setup/desk/DeskView.tsx`. Nada clássico é montado no app; quarentena no repo. Testes: UI 66, tsc limpo.
 - **Issue 11 fechada (fanning de paletas)**: `Palette::values_from_fixtures` com `valueFactor` (Flat/Linear/Sine/Square/Saw), ordenação por posição (X/Y/Z asc/desc/centered) e `FanValue` por tipo; posições do `<Monitor><FxItem>` parseadas no `Doc` (`fixture_position`). UI fora do v1. Testes: engine 131.
+- **Issue 14 fechada (assistente)**: `console.generate` (grupos por nome com acento dobrado, 4 cenas — 3 cores + Strobo nos canais Shutter — e vínculo nos slots vazios da página 0) + assistente abrindo com palco patchado e console vazio. Testes: cli 12, protocol 24, UI 66.
 
 ## Tentativas descartadas / problemas
 

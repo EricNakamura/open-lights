@@ -208,6 +208,7 @@ export type Command =
   | { cmd: "query.palettes" }
   | { cmd: "query.console" }
   | { cmd: "console.set_cell"; page: number; slot: number; function: number | null }
+  | { cmd: "console.generate" }
   | { cmd: "programmer.select"; fixtures?: number[]; groups?: number[]; toggle?: boolean }
   | { cmd: "programmer.clear_selection" }
   | { cmd: "programmer.set_value"; fixture: number; channel: number; value: number }

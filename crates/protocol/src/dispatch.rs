@@ -133,6 +133,9 @@ pub enum EditRequest {
         slot: u32,
         function: Option<u32>,
     },
+    /// Console automático (issue 14): cria grupos/cenas/página a partir das
+    /// fixtures patchadas (o host infere e aplica).
+    ConsoleGenerate,
     /// STORE do console: cria a cena com os valores staged do programmer.
     ProgrammerStore {
         name: String,
@@ -854,6 +857,9 @@ pub fn apply_command_ctx(
                 function: *function,
             }));
         }
+        Command::ConsoleGenerate => {
+            context.request = Some(ProjectRequest::Edit(EditRequest::ConsoleGenerate));
+        }
         Command::QueryFixtureDefs => {
             events.push(Event::FixtureDefsList {
                 defs: context.fixture_defs.clone(),
@@ -1518,6 +1524,16 @@ mod tests {
                 slot: Some(2),
             }))
         );
+
+        // `console.generate` → pedido tipado (o host infere e aplica).
+        context.request = None;
+        let events = apply_command_ctx(&Command::ConsoleGenerate, &mut timer, &mut context, 4);
+        assert!(events.iter().any(|event| matches!(event, Event::Ack { .. })));
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::ConsoleGenerate))
+        );
+        assert!(!Command::ConsoleGenerate.is_read_only());
     }
 
     #[test]

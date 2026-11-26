@@ -13,7 +13,7 @@ import type {
   UniversePatchInfo,
 } from "../protocol";
 import { AppStore } from "../store";
-import { SetupScreen } from "./SetupScreen";
+import { SetupScreen, resetFirstRun } from "./SetupScreen";
 
 function fixture(partial: Partial<FixtureInfo> & { id: number }): FixtureInfo {
   return {
@@ -103,6 +103,9 @@ function setup({
   patch = PATCH,
   universes = 1,
   projectPath = "/tmp/shows/Culto_Domingo_Noite.qxw",
+  // Com funções no projeto o assistente de primeira abertura não abre
+  // (issue 14); o teste dele passa `functions: []`.
+  functions = [{ id: 0, name: "ABERTURA", kind: "Scene" as const, running: false }],
 }: {
   fixtures?: FixtureInfo[];
   defs?: FixtureDefInfo[];
@@ -110,6 +113,7 @@ function setup({
   patch?: UniversePatchInfo[];
   universes?: number;
   projectPath?: string;
+  functions?: { id: number; name: string; kind: "Scene"; running: boolean }[];
 } = {}) {
   const sent: Command[] = [];
   const client = { send: (command: Command) => sent.push(command) } as unknown as EngineClient;
@@ -133,6 +137,7 @@ function setup({
   store.apply({ event: "fixtures.list", fixtures });
   store.apply({ event: "fixture_defs.list", defs });
   store.apply({ event: "groups.list", groups });
+  store.apply({ event: "functions.list", functions });
   store.apply({ event: "patch.list", universes: patch });
   const onBack = vi.fn();
   const container = document.createElement("div");
@@ -446,18 +451,32 @@ describe("SETUP · TÉCNICO + modais (S4)", () => {
     ]);
   });
 
-  it("assistente abre sem fixtures, GERAR fica TODO e tela limpa fecha", () => {
-    const first = setup({ fixtures: [] });
+  it("assistente abre com palco pronto, GERAR gera o console e tela limpa fecha (issue 14)", () => {
+    resetFirstRun();
+
+    // Sem fixtures não há "palco pronto": o assistente não abre.
+    const empty = setup({ fixtures: [], functions: [] });
+    expect(empty.container.querySelector('[role="dialog"]')).toBeNull();
+
+    // Palco patchado + console vazio → assistente abre uma vez por sessão.
+    const first = setup({ functions: [] });
     expect(first.container.textContent).toContain("Seu palco está pronto!");
     expect(first.container.textContent).toContain("Como deseja começar?");
     expect(first.container.textContent).toContain("Pools de grupos: Palco, Frente, Aéreo, Piso");
     const generate = buttonContaining(first.container, "Gerar console automático");
-    expect(generate.hasAttribute("disabled")).toBe(true);
-    expect(generate.title).toBe("TODO issue 14");
-    act(() => buttonContaining(first.container, "Começar com tela limpa").click());
+    expect(generate.hasAttribute("disabled")).toBe(false);
+    act(() => generate.click());
+    expect(first.sent).toContainEqual({ cmd: "console.generate" });
     expect(first.container.querySelector('[role="dialog"]')).toBeNull();
 
-    const second = setup({ fixtures: [] });
+    const second = setup({ functions: [] });
     expect(second.container.querySelector('[role="dialog"]')).toBeNull();
+
+    // "Começar com tela limpa" só fecha (sem comando de geração).
+    resetFirstRun();
+    const third = setup({ functions: [] });
+    act(() => buttonContaining(third.container, "Começar com tela limpa").click());
+    expect(third.container.querySelector('[role="dialog"]')).toBeNull();
+    expect(third.sent).not.toContainEqual({ cmd: "console.generate" });
   });
 });
