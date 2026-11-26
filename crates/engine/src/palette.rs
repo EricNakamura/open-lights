@@ -134,6 +134,77 @@ impl PaletteKind {
     }
 }
 
+/// `QLCCapability::Preset` — nomes na **ordem do enum do fork** (`qlccapability.h`):
+/// o `Value` das paletas `Shutter` guarda o índice, e as `<Capability>` do `.qxf`
+/// guardam o nome.
+const CAPABILITY_PRESETS: [&str; 65] = [
+    "Custom",
+    "SlowToFast",
+    "FastToSlow",
+    "NearToFar",
+    "FarToNear",
+    "BigToSmall",
+    "SmallToBig",
+    "ShutterOpen",
+    "ShutterClose",
+    "StrobeSlowToFast",
+    "StrobeFastToSlow",
+    "StrobeRandom",
+    "StrobeRandomSlowToFast",
+    "StrobeRandomFastToSlow",
+    "StrobeFrequency",
+    "StrobeFreqRange",
+    "PulseSlowToFast",
+    "PulseFastToSlow",
+    "PulseFrequency",
+    "PulseFreqRange",
+    "RampUpSlowToFast",
+    "RampUpFastToSlow",
+    "RampDownSlowToFast",
+    "RampDownFastToSlow",
+    "RampUpFrequency",
+    "RampUpFreqRange",
+    "RampDownFrequency",
+    "RampDownFreqRange",
+    "RotationStop",
+    "RotationIndexed",
+    "RotationClockwise",
+    "RotationClockwiseSlowToFast",
+    "RotationClockwiseFastToSlow",
+    "RotationCounterClockwise",
+    "RotationCounterClockwiseSlowToFast",
+    "RotationCounterClockwiseFastToSlow",
+    "ColorMacro",
+    "ColorDoubleMacro",
+    "ColorWheelIndex",
+    "GoboMacro",
+    "GoboShakeMacro",
+    "GenericPicture",
+    "PrismEffectOn",
+    "PrismEffectOff",
+    "LampOn",
+    "LampOff",
+    "ResetAll",
+    "ResetPanTilt",
+    "ResetPan",
+    "ResetTilt",
+    "ResetMotors",
+    "ResetGobo",
+    "ResetColor",
+    "ResetCMY",
+    "ResetCTO",
+    "ResetEffects",
+    "ResetPrism",
+    "ResetBlades",
+    "ResetIris",
+    "ResetFrost",
+    "ResetZoom",
+    "SilentModeOn",
+    "SilentModeOff",
+    "SilentModeAutomatic",
+    "Alias",
+];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Palette {
     pub id: u32,
@@ -476,6 +547,69 @@ impl Palette {
                     let tilt = self.fanned_degrees(tilt as f32, factor, centered_sign);
                     values.extend(fixture.position_to_values(Group::Pan, pan));
                     values.extend(fixture.position_to_values(Group::Tilt, tilt));
+                }
+                PaletteKind::Shutter => {
+                    // `Value` = "preset,percentual" (o preset é o índice do enum).
+                    let Some((preset, percent)) = self.value.split_once(',') else {
+                        continue;
+                    };
+                    let (Ok(preset), Ok(percent)) = (
+                        preset.trim().parse::<usize>(),
+                        percent.trim().parse::<i64>(),
+                    ) else {
+                        continue;
+                    };
+                    let Some(target) = CAPABILITY_PRESETS.get(preset) else {
+                        continue;
+                    };
+                    for channel in 0..fixture.channels as u32 {
+                        let Some(info) = fixture.channel_info.get(channel as usize) else {
+                            continue;
+                        };
+                        if info.group != Group::Shutter {
+                            continue;
+                        }
+                        let Some(capability) =
+                            info.capabilities.iter().find(|cap| cap.preset == *target)
+                        else {
+                            continue;
+                        };
+                        // Open/Close = meio da faixa; o resto distribui o percentual
+                        // (como o `valuesFromFixtures` do fork).
+                        let dmx = if *target == "ShutterOpen" || *target == "ShutterClose" {
+                            ((capability.min as u32 + capability.max as u32) / 2) as u8
+                        } else {
+                            let span = capability.max.saturating_sub(capability.min) as u32;
+                            (capability.min as u32
+                                + span * percent.clamp(0, 100) as u32 / 100)
+                                as u8
+                        };
+                        values.push(SceneValue {
+                            fixture: id,
+                            channel,
+                            value: dmx,
+                        });
+                        break;
+                    }
+                }
+                PaletteKind::Gobo => {
+                    // `Value` = DMX cru do canal de gobo (como o fork).
+                    let Ok(value) = self.value.trim().parse::<u8>() else {
+                        continue;
+                    };
+                    for channel in 0..fixture.channels as u32 {
+                        let Some(info) = fixture.channel_info.get(channel as usize) else {
+                            continue;
+                        };
+                        if info.group == Group::Gobo && !info.lsb {
+                            values.push(SceneValue {
+                                fixture: id,
+                                channel,
+                                value,
+                            });
+                            break;
+                        }
+                    }
                 }
                 _ => {}
             }
@@ -854,6 +988,61 @@ mod tests {
                     value: 255
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn shutter_and_gobo_palettes_map_to_channels() {
+        // Def sintética: canal de shutter com capabilities + gobo, modo 2ch.
+        let effects = "<?xml version=\"1.0\"?>\n<!DOCTYPE FixtureDefinition>\n<FixtureDefinition xmlns=\"x\">\
+<Manufacturer>Test</Manufacturer><Model>Effects</Model><Type>Moving Head</Type>\
+<Channel Name=\"Shutter\" Preset=\"ShutterStrobeSlowFast\">\
+<Capability Name=\"Open\" Preset=\"ShutterOpen\" Min=\"10\" Max=\"20\"/>\
+<Capability Name=\"Strobe\" Preset=\"StrobeSlowToFast\" Min=\"50\" Max=\"150\"/>\
+</Channel>\
+<Channel Name=\"Gobo\" Preset=\"GoboWheel\"/>\
+<Mode Name=\"2ch\"><Channel Number=\"0\">Shutter</Channel><Channel Number=\"1\">Gobo</Channel></Mode>\
+</FixtureDefinition>";
+        let xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine>\
+<Fixture><Manufacturer>Test</Manufacturer><Model>Effects</Model><Mode>2ch</Mode><ID>0</ID><Name>E</Name><Universe>0</Universe><Address>0</Address><Channels>2</Channels></Fixture>\
+</Engine></Workspace>";
+        let workspace = Workspace::load(xml).unwrap();
+        let mut defs = FixtureDefCache::new();
+        defs.insert(
+            ("Test".to_string(), "Effects".to_string()),
+            FixtureDef::load(effects).unwrap(),
+        );
+        let doc = Doc::from_workspace(&workspace, &defs);
+
+        // ShutterOpen (índice 7 no enum do fork) → meio da faixa (10..20).
+        let open = palette(&[("ID", "0"), ("Type", "Shutter"), ("Value", "7,50")]);
+        assert_eq!(
+            open.values_from_fixtures(&doc, &[0]),
+            vec![SceneValue {
+                fixture: 0,
+                channel: 0,
+                value: 15
+            }]
+        );
+        // StrobeSlowToFast (índice 9) a 50% → 50 + 100 × 50/100.
+        let strobe = palette(&[("ID", "1"), ("Type", "Shutter"), ("Value", "9,50")]);
+        assert_eq!(
+            strobe.values_from_fixtures(&doc, &[0]),
+            vec![SceneValue {
+                fixture: 0,
+                channel: 0,
+                value: 100
+            }]
+        );
+        // Gobo: valor cru no canal de gobo.
+        let gobo = palette(&[("ID", "2"), ("Type", "Gobo"), ("Value", "42")]);
+        assert_eq!(
+            gobo.values_from_fixtures(&doc, &[0]),
+            vec![SceneValue {
+                fixture: 0,
+                channel: 1,
+                value: 42
+            }]
         );
     }
 

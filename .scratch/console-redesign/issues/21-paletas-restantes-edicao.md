@@ -1,8 +1,17 @@
 # Paletas restantes: Shutter/Gobo/Zoom aplicáveis + edição de paletas na UI
 
 Type: implement
-Status: needs-triage
+Status: in progress (Shutter/Gobo aplicáveis; Zoom/Position3D e edição na UI pendentes)
 Blocked by: —
+
+## Relatório — 26/nov/2026 (Shutter e Gobo)
+
+- **Mudou**: `values_from_fixtures` agora resolve **Shutter** (`Value` = "preset,percentual"; o índice do preset mapeia a tabela `QLCCapability::Preset` do fork — 65 nomes na ordem; acha a `<Capability Preset>` do canal de shutter; Open/Close = meio da faixa, o resto distribui o percentual) e **Gobo** (`Value` = DMX cru no primeiro canal de gobo, como o fork).
+- **Suporte**: `ChannelInfo` ganhou `capabilities` (`<Capability Preset Min Max>` do `.qxf`, parseado no `channel_info_for`).
+- **Arquivos**: `crates/engine/src/doc.rs` (`ChannelCapability` + parse), `crates/engine/src/palette.rs` (tabela de presets + branches + teste).
+- **Verificação**: `cargo test --workspace` → engine 133 (teste novo: def sintética com Shutter+Gobo), demais verdes.
+- **Gotchas**: o `Position3D` do fork é mira 3D com matriz do monitor — fora do v1; Zoom depende de faixas de beam da def (não parseadas ainda).
+- **Pendente nesta issue**: Zoom/Position3D aplicáveis; criação/edição/exclusão de paleta pela UI (a decisão de onde vive + o STORE/UPDATE com origem paleta, herdado da 13 — conversar com o Eric); fanning de paletas já entrou (issue 11).
 
 ## Contexto
 

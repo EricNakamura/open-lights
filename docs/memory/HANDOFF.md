@@ -23,6 +23,7 @@
 - **Issue 17 (parte `.QXF`)**: `fixture_def.import { filename, content }` — host valida (`FixtureDef::load`), grava no dir de definições, recarrega o cache e re-instancia o runtime; Library com file picker `.qxf` (sem drag-and-drop). `apply_edit`/`run_loop` agora levam `&mut FixtureDefCache` + `fixtures_dir`. **GDTF pendente** (container zip + tabela de atributos). Testes: cli 13, protocol 24, UI 67.
 - **Issue 20 fechada (blind por-programmer)**: `programmer.blind { on }` — a camada do programmer sai do cálculo sem perder os staged (cenas/sliders seguem); no dock, LIVE = freeze (`engine.blind`), EDIT = blind de edição; `programmer.state` ganhou `blind`. Testes: engine 132, protocol 24, UI 68.
 - **Issue 18 fechada (status das saídas)**: contador ArtDmx por saída (`LineController::output_frames`) + `output.state {universe, transmitting, hz}` (~1 Hz, janela de 1 s; transmitting segura 3 s pelo refresh do Standard); modal SAÍDAS e chip do header usam o dado real. QA WS: 49,8 Hz no universo 0. Testes: artnet 32, cli 13, UI 68.
+- **Issue 21 (parte: Shutter/Gobo)**: `values_from_fixtures` resolve Shutter ("preset,percentual" com a tabela `QLCCapability::Preset` na ordem do fork; Open/Close = meio da faixa) e Gobo (DMX cru); `ChannelInfo` ganhou `capabilities` (`<Capability Preset Min Max>`). Zoom/Position3D e a edição de paletas na UI (decisão do Eric) seguem pendentes. Testes: engine 133.
 
 ## Tentativas descartadas / problemas
 
@@ -35,5 +36,5 @@
 
 ## Próximo passo exato
 
-- Issues novas 25/26/27 (`needs-triage`) e as remanescentes 11, 14, 17, 18, 20, 21, 23 — **a 21 tem decisão em aberto com o Eric** (onde vive a edição de paleta).
-- Verificação visual pendente no app real: menu da célula (Carregar/Renomear/Apagar) e UPDATE do dock.
+- **Issues restantes**: **21** (Zoom/Position3D em `values_from_fixtures` — Position3D precisa da matriz do monitor; **edição de paletas na UI**: decidir onde vive + STORE/UPDATE com origem paleta), **23** (INV/SWAP/CURVA = `ChannelModifier` da **definição** no fork, não flag do patch — porte do parse + caminho de escrita; TROCAR MODO em lote = UI com seletor) e **17** (importar `.GDTF`: container zip + tabela de atributos, referência `plugins/gdtf` do fork).
+- **Verificação visual pendente no app real** (acumulada): menu da célula (Carregar/Renomear/Apagar), UPDATE do dock, TEMPO do drawer, editor de matriz, DESK, status das saídas e o assistente "gerar console".

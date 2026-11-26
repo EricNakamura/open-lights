@@ -24,6 +24,40 @@ pub struct ChannelInfo {
     /// Control byte LSB (presets `*Fine`).
     pub lsb: bool,
     pub default: u8,
+    /// `<Capability Preset Min Max>` do canal, na ordem do arquivo — paletas
+    /// `Shutter` (issue 21).
+    pub capabilities: Vec<ChannelCapability>,
+}
+
+/// Uma `<Capability>` do canal do `.qxf` (`Preset` pelo nome, faixa DMX).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChannelCapability {
+    pub preset: String,
+    pub min: u8,
+    pub max: u8,
+}
+
+fn channel_capabilities(channel: &DefChannel) -> Vec<ChannelCapability> {
+    channel
+        .children
+        .iter()
+        .filter_map(|node| match node {
+            Node::Element(element) if element.name == "Capability" => {
+                Some(ChannelCapability {
+                    preset: element.attr("Preset").unwrap_or_default().to_string(),
+                    min: element
+                        .attr("Min")
+                        .and_then(|value| value.parse().ok())
+                        .unwrap_or(0),
+                    max: element
+                        .attr("Max")
+                        .and_then(|value| value.parse().ok())
+                        .unwrap_or(0),
+                })
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone)]
@@ -437,6 +471,7 @@ fn channel_info_for(def: &FixtureDef, mode_name: &str, channels: usize) -> Vec<C
                             .as_deref()
                             .and_then(|value| value.trim().parse().ok())
                             .unwrap_or(0),
+                        capabilities: channel_capabilities(channel),
                     }
                 })
                 .unwrap_or(ChannelInfo {
@@ -444,6 +479,7 @@ fn channel_info_for(def: &FixtureDef, mode_name: &str, channels: usize) -> Vec<C
                     colour: None,
                     lsb: false,
                     default: 0,
+                    capabilities: Vec::new(),
                 })
         })
         .collect()
@@ -530,6 +566,7 @@ fn generic_dimmer_info(channels: usize) -> Vec<ChannelInfo> {
             colour: None,
             lsb: false,
             default: 0,
+            capabilities: Vec::new(),
         })
         .collect()
 }
