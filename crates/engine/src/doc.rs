@@ -213,6 +213,9 @@ pub struct Doc {
     owners: HashMap<usize, u32>,
     /// Transição global do fork (runtime; alimentada pelo slider da VC).
     global_transition_time: u32,
+    /// Posição do item base de cada fixture (`<Monitor><FxItem>`) — fanning de
+    /// paletas (issue 11).
+    monitor_positions: HashMap<u32, [f64; 3]>,
 }
 
 impl Doc {
@@ -225,6 +228,7 @@ impl Doc {
             channels_groups: Vec::new(),
             owners: HashMap::new(),
             global_transition_time: 0,
+            monitor_positions: HashMap::new(),
         }
     }
 
@@ -244,6 +248,7 @@ impl Doc {
         for element in &workspace.engine.channels_groups {
             doc.add_channels_group(channels_group_from_element(element));
         }
+        doc.monitor_positions = monitor_positions(workspace.engine.monitor.as_ref());
         for fixture in &workspace.engine.fixtures {
             let manufacturer = fixture.manufacturer();
             let model = fixture.model();
@@ -347,6 +352,12 @@ impl Doc {
 
     pub fn fixture(&self, id: u32) -> Option<&RuntimeFixture> {
         self.fixtures.iter().find(|fixture| fixture.id == id)
+    }
+
+    /// Posição do item base da fixture no `<Monitor>` (fanning de paletas);
+    /// sem `<FxItem>` a posição é a origem (como o `MonitorProperties` vazio).
+    pub fn fixture_position(&self, id: u32) -> [f64; 3] {
+        self.monitor_positions.get(&id).copied().unwrap_or([0.0; 3])
     }
 
     pub fn fixture_groups(&self) -> &[FixtureGroup] {
@@ -532,6 +543,39 @@ fn index_list(element: &Element, child_name: &str) -> Vec<usize> {
         .split(',')
         .filter_map(|part| part.trim().parse().ok())
         .collect()
+}
+
+/// Posições do `<Monitor>` (issue 11): só o **item base** de cada fixture
+/// (`<FxItem>` sem `Head`/`Linked`) — é o que o `QLCPalette` consulta
+/// (`fixturePosition(id, 0, 0)`).
+fn monitor_positions(monitor: Option<&Element>) -> HashMap<u32, [f64; 3]> {
+    let mut positions = HashMap::new();
+    let Some(monitor) = monitor else {
+        return positions;
+    };
+    for item in monitor.children_named("FxItem") {
+        let head = item
+            .attr("Head")
+            .and_then(|value| value.parse::<u32>().ok())
+            .unwrap_or(0);
+        let linked = item
+            .attr("Linked")
+            .and_then(|value| value.parse::<u32>().ok())
+            .unwrap_or(0);
+        if head != 0 || linked != 0 {
+            continue;
+        }
+        let Some(id) = item.attr("ID").and_then(|value| value.parse::<u32>().ok()) else {
+            continue;
+        };
+        let coord = |name: &str| {
+            item.attr(name)
+                .and_then(|value| value.parse::<f64>().ok())
+                .unwrap_or(0.0)
+        };
+        positions.insert(id, [coord("XPos"), coord("YPos"), coord("ZPos")]);
+    }
+    positions
 }
 
 fn channels_group_from_element(element: &Element) -> ChannelsGroup {

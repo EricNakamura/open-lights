@@ -1,12 +1,91 @@
 //! Paletas — porte do núcleo do `QLCPalette` (`engine/src/qlcpalette.{h,cpp}`):
 //! leitura do `<Palette>` e resolução de valores por fixture
-//! (`valuesFromFixtures`). Fanning fica de fora na v1 (issue 11) e a
-//! criação/edição na issue 21 — o elemento cru continua no `Workspace`.
+//! (`valuesFromFixtures`), incluindo o **fanning** (issue 11: tipos `Fan`,
+//! `Layout`, `Amount`, `FanValue`; posições do `<Monitor>`). A criação/edição
+//! de paletas fica na issue 21 — o elemento cru continua no `Workspace`.
+
+use std::cmp::Ordering;
 
 use crate::channel_preset::{Colour, Group};
 use crate::doc::Doc;
 use crate::scene::SceneValue;
 use crate::xml::Element;
+
+/// `QLCPalette::FanningType` — atributo `Fan`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FanningType {
+    Flat,
+    Linear,
+    Sine,
+    Square,
+    Saw,
+}
+
+impl FanningType {
+    pub fn from_type(value: &str) -> Self {
+        match value {
+            "Linear" => Self::Linear,
+            "Sine" => Self::Sine,
+            "Square" => Self::Square,
+            "Saw" => Self::Saw,
+            _ => Self::Flat,
+        }
+    }
+}
+
+/// `QLCPalette::FanningLayout` — atributo `Layout` (eixo + direção).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FanningLayout {
+    XAscending,
+    XDescending,
+    XCentered,
+    YAscending,
+    YDescending,
+    YCentered,
+    ZAscending,
+    ZDescending,
+    ZCentered,
+}
+
+impl FanningLayout {
+    pub fn from_type(value: &str) -> Self {
+        match value {
+            "XDescending" => Self::XDescending,
+            "XCentered" => Self::XCentered,
+            "YAscending" => Self::YAscending,
+            "YDescending" => Self::YDescending,
+            "YCentered" => Self::YCentered,
+            "ZAscending" => Self::ZAscending,
+            "ZDescending" => Self::ZDescending,
+            "ZCentered" => Self::ZCentered,
+            _ => Self::XAscending,
+        }
+    }
+
+    /// Índice do eixo em `[x, y, z]`.
+    fn axis(self) -> usize {
+        match self {
+            Self::XAscending | Self::XDescending | Self::XCentered => 0,
+            Self::YAscending | Self::YDescending | Self::YCentered => 1,
+            Self::ZAscending | Self::ZDescending | Self::ZCentered => 2,
+        }
+    }
+
+    fn centered(self) -> bool {
+        matches!(self, Self::XCentered | Self::YCentered | Self::ZCentered)
+    }
+
+    fn descending(self) -> bool {
+        matches!(self, Self::XDescending | Self::YDescending | Self::ZDescending)
+    }
+}
+
+/// `FanValue`: int nos tipos de intensidade/posição; cor `#rrggbb` no `Color`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FanValue {
+    Int(i32),
+    Color(u8, u8, u8),
+}
 
 /// `QLCPalette::PaletteType` — os nomes do atributo `Type` do `.qxw`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,17 +141,46 @@ pub struct Palette {
     pub name: String,
     /// `Value` cru do XML (formatos do fork — ver `rgb`/`wauv`/`dimmer`/`pan_tilt`).
     pub value: String,
+    /// Fanning (issue 11): tipo do atributo `Fan` (default `Flat`).
+    pub fanning: FanningType,
+    pub layout: FanningLayout,
+    /// `Amount` em % (default 100).
+    pub amount: i32,
+    fan_value: Option<FanValue>,
 }
 
 impl Palette {
     /// `Palette::loadXML`: ID obrigatório; `Type` inválido vira `Undefined`.
     pub fn from_element(element: &Element) -> Option<Self> {
         let id = element.attr("ID")?.parse().ok()?;
+        let kind = PaletteKind::from_type(element.attr("Type").unwrap_or_default());
+        let fan_value = match kind {
+            PaletteKind::Dimmer
+            | PaletteKind::Pan
+            | PaletteKind::Tilt
+            | PaletteKind::PanTilt
+            | PaletteKind::Zoom => element
+                .attr("FanValue")
+                .and_then(|value| value.parse::<i32>().ok())
+                .map(FanValue::Int),
+            PaletteKind::Color => element.attr("FanValue").and_then(|value| {
+                let hex = value.strip_prefix('#')?;
+                Some(FanValue::Color(hex_pair(hex, 0)?, hex_pair(hex, 2)?, hex_pair(hex, 4)?))
+            }),
+            _ => None,
+        };
         Some(Self {
             id,
-            kind: PaletteKind::from_type(element.attr("Type").unwrap_or_default()),
+            kind,
             name: element.attr("Name").unwrap_or_default().to_string(),
             value: element.attr("Value").unwrap_or_default().to_string(),
+            fanning: FanningType::from_type(element.attr("Fan").unwrap_or_default()),
+            layout: FanningLayout::from_type(element.attr("Layout").unwrap_or_default()),
+            amount: element
+                .attr("Amount")
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(100),
+            fan_value,
         })
     }
 
@@ -106,22 +214,139 @@ impl Palette {
         Some((pan.trim().parse().ok()?, tilt.trim().parse().ok()?))
     }
 
-    /// `valuesFromFixtures` (sem fanning): Dimmer e Color na v1. Pan/Tilt
-    /// dependem de degrees→DMX das definições (issue 21) — ficam vazios.
+    /// `QLCPalette::valueFactor` — fator [0,1] do progresso pelo tipo/custo.
+    fn value_factor(&self, progress: f64) -> f64 {
+        let normalized = self.amount as f64 / 100.0;
+        match self.fanning {
+            FanningType::Flat => 1.0,
+            FanningType::Linear => {
+                if normalized < 1.0 {
+                    if progress > normalized {
+                        1.0
+                    } else {
+                        progress * normalized
+                    }
+                } else if normalized > 1.0 {
+                    progress / normalized
+                } else {
+                    progress
+                }
+            }
+            FanningType::Sine => {
+                ((normalized * (progress * 360.0 + 270.0).to_radians()).sin() + 1.0) / 2.0
+            }
+            FanningType::Square => {
+                if (normalized * (progress * 360.0).to_radians()).sin() < 0.0 {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            // O fork deixa `Saw` sem efeito (o factor fica 1.0) — porte fiel.
+            FanningType::Saw => 1.0,
+        }
+    }
+
+    /// Graus com o offset do fanning (`int(fanValue * factor)`, com sinal nos
+    /// layouts centered) — como o fork; sem fanning devolve os graus originais.
+    fn fanned_degrees(&self, degrees: f32, factor: f64, centered_sign: f64) -> f32 {
+        if self.fanning == FanningType::Flat {
+            return degrees;
+        }
+        let int_fan = match self.fan_value {
+            Some(FanValue::Int(value)) => value,
+            _ => 0,
+        };
+        let mut offset = (int_fan as f64 * factor) as i32;
+        if self.layout.centered() {
+            offset = (offset as f64 * centered_sign) as i32;
+        }
+        (degrees as i32 + offset) as f32
+    }
+
+    /// `valuesFromFixtures` (issue 11: com fanning). A ordem das fixtures sai
+    /// da posição do `<Monitor>` quando há `Fan` (layout asc/desc/centered); o
+    /// fator de cada fixture vem do progresso (ou da distância ao centro).
     pub fn values_from_fixtures(&self, doc: &Doc, fixtures: &[u32]) -> Vec<SceneValue> {
+        let mut fixtures: Vec<u32> = fixtures.to_vec();
+        let axis = self.layout.axis();
+        let mut center = 0.0;
+        let mut max_center_distance = 0.0;
+        if self.fanning != FanningType::Flat {
+            if self.layout.centered() {
+                let mut min = f64::INFINITY;
+                let mut max = f64::NEG_INFINITY;
+                for &id in &fixtures {
+                    let coord = doc.fixture_position(id)[axis];
+                    min = min.min(coord);
+                    max = max.max(coord);
+                }
+                center = (min + max) / 2.0;
+                max_center_distance = (min - center).abs().max((max - center).abs());
+            }
+            // O fork ordena pela posição (sort não estável lá); sem fanning o
+            // valor não depende da ordem, então aqui a ordenação só entra
+            // quando muda o resultado — com sort estável (divergência segura).
+            fixtures.sort_by(|&a, &b| {
+                let pa = doc.fixture_position(a)[axis];
+                let pb = doc.fixture_position(b)[axis];
+                if self.layout.centered() {
+                    let da = (pa - center).abs();
+                    let db = (pb - center).abs();
+                    if da == db {
+                        pa.partial_cmp(&pb).unwrap_or(Ordering::Equal)
+                    } else {
+                        da.partial_cmp(&db).unwrap_or(Ordering::Equal)
+                    }
+                } else if self.layout.descending() {
+                    pb.partial_cmp(&pa).unwrap_or(Ordering::Equal)
+                } else {
+                    pa.partial_cmp(&pb).unwrap_or(Ordering::Equal)
+                }
+            });
+        }
+        let count = fixtures.len();
+        let mut progress = 0.0;
         let mut values = Vec::new();
-        for &id in fixtures {
+        for &id in &fixtures {
             let Some(fixture) = doc.fixture(id) else {
                 continue;
             };
+            let mut factor = self.value_factor(progress);
+            let mut centered_sign = 1.0;
+            if self.layout.centered() {
+                let coord = doc.fixture_position(id)[axis];
+                centered_sign = if coord > center {
+                    1.0
+                } else if coord < center {
+                    -1.0
+                } else {
+                    0.0
+                };
+                factor = if max_center_distance > 0.0 {
+                    self.value_factor((coord - center).abs() / max_center_distance)
+                } else {
+                    self.value_factor(0.0)
+                };
+            }
             match self.kind {
                 PaletteKind::Dimmer => {
-                    let Some(level) = self.level() else { continue };
+                    let Some(level) = self.level() else {
+                        continue;
+                    };
+                    let mut value = level as i32;
+                    if self.fanning != FanningType::Flat {
+                        let int_fan = match self.fan_value {
+                            Some(FanValue::Int(value)) => value,
+                            _ => 0,
+                        };
+                        value = ((int_fan - value) as f64 * factor + value as f64) as i32;
+                    }
                     if let Some(channel) = fixture.master_intensity_channel() {
                         values.push(SceneValue {
                             fixture: id,
                             channel,
-                            value: level,
+                            value: value as u8,
                         });
                     }
                     for head in 0..fixture.heads.len() {
@@ -131,7 +356,7 @@ impl Palette {
                             values.push(SceneValue {
                                 fixture: id,
                                 channel,
-                                value: level,
+                                value: value as u8,
                             });
                         }
                     }
@@ -139,6 +364,20 @@ impl Palette {
                 PaletteKind::Color => {
                     let Some((red, green, blue)) = self.rgb() else {
                         continue;
+                    };
+                    let (red, green, blue) = if self.fanning != FanningType::Flat {
+                        let (end_red, end_green, end_blue) = match self.fan_value {
+                            Some(FanValue::Color(red, green, blue)) => (red, green, blue),
+                            _ => (0, 0, 0),
+                        };
+                        (
+                            (red as f64 + (end_red as f64 - red as f64) * factor).round() as u8,
+                            (green as f64 + (end_green as f64 - green as f64) * factor).round()
+                                as u8,
+                            (blue as f64 + (end_blue as f64 - blue as f64) * factor).round() as u8,
+                        )
+                    } else {
+                        (red, green, blue)
                     };
                     let wauv = self.wauv();
                     for head in 0..fixture.heads.len() {
@@ -203,22 +442,29 @@ impl Palette {
                     let Ok(degrees) = self.value.trim().parse::<f32>() else {
                         continue;
                     };
+                    let degrees = self.fanned_degrees(degrees, factor, centered_sign);
                     values.extend(fixture.position_to_values(Group::Pan, degrees));
                 }
                 PaletteKind::Tilt => {
                     let Ok(degrees) = self.value.trim().parse::<f32>() else {
                         continue;
                     };
+                    let degrees = self.fanned_degrees(degrees, factor, centered_sign);
                     values.extend(fixture.position_to_values(Group::Tilt, degrees));
                 }
                 PaletteKind::PanTilt => {
                     let Some((pan, tilt)) = self.pan_tilt() else {
                         continue;
                     };
-                    values.extend(fixture.position_to_values(Group::Pan, pan as f32));
-                    values.extend(fixture.position_to_values(Group::Tilt, tilt as f32));
+                    let pan = self.fanned_degrees(pan as f32, factor, centered_sign);
+                    let tilt = self.fanned_degrees(tilt as f32, factor, centered_sign);
+                    values.extend(fixture.position_to_values(Group::Pan, pan));
+                    values.extend(fixture.position_to_values(Group::Tilt, tilt));
                 }
                 _ => {}
+            }
+            if count > 1 {
+                progress += 1.0 / (count as f64 - 1.0);
             }
         }
         values
@@ -425,5 +671,223 @@ mod tests {
         ));
         let palette = Palette::from_element(&workspace.engine.palettes[0]).unwrap();
         assert_eq!(palette.kind, PaletteKind::Color);
+    }
+
+    #[test]
+    fn fanning_attributes_parse() {
+        let sine = palette(&[
+            ("ID", "0"),
+            ("Type", "Dimmer"),
+            ("Value", "100"),
+            ("Fan", "Sine"),
+            ("Layout", "YDescending"),
+            ("Amount", "50"),
+            ("FanValue", "200"),
+        ]);
+        assert_eq!(sine.fanning, FanningType::Sine);
+        assert_eq!(sine.layout, FanningLayout::YDescending);
+        assert_eq!(sine.amount, 50);
+        assert_eq!(sine.fan_value, Some(FanValue::Int(200)));
+
+        let flat = palette(&[("ID", "1"), ("Type", "Color"), ("Value", "#000000")]);
+        assert_eq!(flat.fanning, FanningType::Flat);
+        assert_eq!(flat.layout, FanningLayout::XAscending);
+        assert_eq!(flat.amount, 100);
+
+        let color_fan = palette(&[
+            ("ID", "2"),
+            ("Type", "Color"),
+            ("Value", "#000000"),
+            ("FanValue", "#FF8000"),
+        ]);
+        assert_eq!(color_fan.fan_value, Some(FanValue::Color(0xFF, 0x80, 0x00)));
+    }
+
+    /// Três MiniLED em X 0/100/200 — fonte do fanning por posição.
+    fn fanning_doc() -> Doc {
+        let xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>0</ID><Name>F0</Name><Universe>0</Universe><Address>0</Address><Channels>6</Channels></Fixture>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>1</ID><Name>F1</Name><Universe>0</Universe><Address>6</Address><Channels>6</Channels></Fixture>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>2</ID><Name>F2</Name><Universe>0</Universe><Address>12</Address><Channels>6</Channels></Fixture>\
+<Monitor DisplayMode=\"0\">\
+<FxItem ID=\"0\" XPos=\"0\" YPos=\"0\" ZPos=\"0\"/>\
+<FxItem ID=\"1\" XPos=\"100\" YPos=\"0\" ZPos=\"0\"/>\
+<FxItem ID=\"2\" XPos=\"200\" YPos=\"0\" ZPos=\"0\"/>\
+</Monitor>\
+</Engine></Workspace>";
+        let workspace = Workspace::load(xml).unwrap();
+        let mut defs = FixtureDefCache::new();
+        defs.insert(
+            ("Generic".to_string(), "MiniLED".to_string()),
+            FixtureDef::load(MINILED).unwrap(),
+        );
+        Doc::from_workspace(&workspace, &defs)
+    }
+
+    #[test]
+    fn fanning_linear_dimmer_sorts_by_position_and_spreads() {
+        let doc = fanning_doc();
+        let palette = palette(&[
+            ("ID", "0"),
+            ("Type", "Dimmer"),
+            ("Value", "100"),
+            ("Fan", "Linear"),
+            ("Layout", "XAscending"),
+            ("Amount", "100"),
+            ("FanValue", "255"),
+        ]);
+        // Entrada fora de ordem: a saída sai ordenada pela posição X.
+        assert_eq!(
+            palette.values_from_fixtures(&doc, &[2, 0, 1]),
+            vec![
+                SceneValue {
+                    fixture: 0,
+                    channel: 0,
+                    value: 100
+                },
+                SceneValue {
+                    fixture: 1,
+                    channel: 0,
+                    value: 177
+                }, // 100 + 155 × 0.5
+                SceneValue {
+                    fixture: 2,
+                    channel: 0,
+                    value: 255
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn fanning_color_interpolates_towards_fan_value() {
+        let doc = fanning_doc();
+        let palette = palette(&[
+            ("ID", "1"),
+            ("Type", "Color"),
+            ("Value", "#000000"),
+            ("Fan", "Linear"),
+            ("Layout", "XAscending"),
+            ("FanValue", "#FF0000"),
+        ]);
+        assert_eq!(
+            palette.values_from_fixtures(&doc, &[0, 2]),
+            vec![
+                SceneValue {
+                    fixture: 0,
+                    channel: 2,
+                    value: 0
+                },
+                SceneValue {
+                    fixture: 0,
+                    channel: 3,
+                    value: 0
+                },
+                SceneValue {
+                    fixture: 0,
+                    channel: 4,
+                    value: 0
+                },
+                SceneValue {
+                    fixture: 2,
+                    channel: 2,
+                    value: 255
+                },
+                SceneValue {
+                    fixture: 2,
+                    channel: 3,
+                    value: 0
+                },
+                SceneValue {
+                    fixture: 2,
+                    channel: 4,
+                    value: 0
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn fanning_centered_spreads_from_the_center() {
+        let doc = fanning_doc();
+        let palette = palette(&[
+            ("ID", "2"),
+            ("Type", "Dimmer"),
+            ("Value", "100"),
+            ("Fan", "Linear"),
+            ("Layout", "XCentered"),
+            ("FanValue", "255"),
+        ]);
+        // Centro (fixture 1) fica com o valor; as pontas recebem o FanValue.
+        assert_eq!(
+            palette.values_from_fixtures(&doc, &[0, 1, 2]),
+            vec![
+                SceneValue {
+                    fixture: 1,
+                    channel: 0,
+                    value: 100
+                },
+                SceneValue {
+                    fixture: 0,
+                    channel: 0,
+                    value: 255
+                },
+                SceneValue {
+                    fixture: 2,
+                    channel: 0,
+                    value: 255
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn fanning_pan_offsets_degrees_per_fixture() {
+        let xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine>\
+<Fixture><Manufacturer>Test</Manufacturer><Model>Moving</Model><Mode>3ch</Mode><ID>0</ID><Name>A</Name><Universe>0</Universe><Address>0</Address><Channels>3</Channels></Fixture>\
+<Fixture><Manufacturer>Test</Manufacturer><Model>Moving</Model><Mode>3ch</Mode><ID>1</ID><Name>B</Name><Universe>0</Universe><Address>3</Address><Channels>3</Channels></Fixture>\
+<Monitor DisplayMode=\"0\"><FxItem ID=\"0\" XPos=\"0\"/><FxItem ID=\"1\" XPos=\"10\"/></Monitor>\
+</Engine></Workspace>";
+        let workspace = Workspace::load(xml).unwrap();
+        let mut defs = FixtureDefCache::new();
+        defs.insert(
+            ("Test".to_string(), "Moving".to_string()),
+            FixtureDef::load(MOVING).unwrap(),
+        );
+        let doc = Doc::from_workspace(&workspace, &defs);
+
+        // Pan 90 (de 540) com fanning 45: o segundo desloca para 135.
+        let palette = palette(&[
+            ("ID", "0"),
+            ("Type", "Pan"),
+            ("Value", "90"),
+            ("Fan", "Linear"),
+            ("FanValue", "45"),
+        ]);
+        assert_eq!(
+            palette.values_from_fixtures(&doc, &[0, 1]),
+            vec![
+                SceneValue {
+                    fixture: 0,
+                    channel: 0,
+                    value: 42
+                }, // 10922
+                SceneValue {
+                    fixture: 0,
+                    channel: 1,
+                    value: 170
+                },
+                SceneValue {
+                    fixture: 1,
+                    channel: 0,
+                    value: 63
+                }, // 16383 (135°)
+                SceneValue {
+                    fixture: 1,
+                    channel: 1,
+                    value: 255
+                },
+            ]
+        );
     }
 }
