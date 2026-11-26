@@ -93,6 +93,7 @@ export function ShowScreen({
         <div className="min-h-0 flex-1 overflow-y-auto">
           <PlaybackGrid
             functions={state.functions}
+            pages={state.consolePages}
             running={state.running}
             sceneStates={state.sceneStates}
             storeArmed={storeArmed}

@@ -151,7 +151,7 @@ describe("SHOW · LIVE (S1)", () => {
   it("célula vazia cria cena; STORE armado grava o dump atual", () => {
     const { container, sent } = setup();
     nameScene(container, "Célula 03 vazia", "Cena teste");
-    expect(sent).toContainEqual({ cmd: "scene.create", name: "Cena teste" });
+    expect(sent).toContainEqual({ cmd: "scene.create", name: "Cena teste", page: 0, slot: 2 });
 
     const storeButton = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Store",
@@ -162,7 +162,28 @@ describe("SHOW · LIVE (S1)", () => {
       cmd: "dmxdump.to_scene",
       name: "Cena teste",
       nonzero_only: true,
+      page: 0,
+      slot: 3,
     });
+  });
+
+  it("página de console: slots estáveis com lacunas (issue 12)", () => {
+    const { container, store } = setup();
+    // Sem bloco no `.qxw`: sequencial (ABERTURA 01, PISCO 02).
+    expect(container.querySelector('[aria-label="Cena 01 ABERTURA"]')).toBeTruthy();
+    expect(container.querySelector('[aria-label="Cena 02 PISCO A"]')).toBeTruthy();
+
+    // Com página: PISCO no slot 4 (célula 05); ABERTURA solta preenche a lacuna 01.
+    act(() =>
+      store.apply({
+        event: "console.list",
+        pages: [{ id: 0, cells: [{ slot: 4, function: 4 }] }],
+      }),
+    );
+    expect(container.querySelector('[aria-label="Cena 05 PISCO A"]')).toBeTruthy();
+    expect(container.querySelector('[aria-label="Cena 02 PISCO A"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Cena 01 ABERTURA"]')).toBeTruthy();
+    expect(container.querySelector('[aria-label="Célula 02 vazia"]')).toBeTruthy();
   });
 
   it("pools de paletas: swatch de cor e aplicar paleta nos selecionados", () => {
@@ -281,7 +302,12 @@ describe("SHOW · LIVE (S1)", () => {
     )!;
     act(() => storeButton.click());
     nameScene(container, "Célula 03 vazia", "Cena programmer");
-    expect(sent).toContainEqual({ cmd: "programmer.store", name: "Cena programmer" });
+    expect(sent).toContainEqual({
+      cmd: "programmer.store",
+      name: "Cena programmer",
+      page: 0,
+      slot: 2,
+    });
   });
 
   it("bancada redimensionável: drag, clamp, teclado e memória por modo", () => {

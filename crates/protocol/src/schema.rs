@@ -85,9 +85,16 @@ pub enum Command {
         from: u32,
         count: u32,
     },
-    /// F2 — editores.
+    /// F2 — editores. `page`/`slot` (opcionais) vinculam a cena criada a uma
+    /// célula da página de console (issue 12).
     #[serde(rename = "scene.create")]
-    SceneCreate { name: String },
+    SceneCreate {
+        name: String,
+        #[serde(default)]
+        page: Option<u32>,
+        #[serde(default)]
+        slot: Option<u32>,
+    },
     #[serde(rename = "scene.set_value")]
     SceneSetValue {
         id: u32,
@@ -150,6 +157,11 @@ pub enum Command {
         name: String,
         nonzero_only: bool,
         universe: Option<u32>,
+        /// Vínculo opcional à célula do console (issue 12).
+        #[serde(default)]
+        page: Option<u32>,
+        #[serde(default)]
+        slot: Option<u32>,
     },
     #[serde(rename = "fixture.set_patch")]
     FixtureSetPatch {
@@ -201,6 +213,16 @@ pub enum Command {
     /// Paletas do show (pool CORES / POSIÇÕES & EFEITOS do console).
     #[serde(rename = "query.palettes")]
     QueryPalettes,
+    /// Páginas de playback do console (issue 12).
+    #[serde(rename = "query.console")]
+    QueryConsole,
+    /// Vincula (ou limpa, `function: null`) um slot da página de console.
+    #[serde(rename = "console.set_cell")]
+    ConsoleSetCell {
+        page: u32,
+        slot: u32,
+        function: Option<u32>,
+    },
     /// Programmer do console (E2b): seleção + valores staged.
     #[serde(rename = "programmer.select")]
     ProgrammerSelect {
@@ -238,7 +260,14 @@ pub enum Command {
     ProgrammerClear,
     /// STORE: cria uma cena nova com os valores staged (o host aplica).
     #[serde(rename = "programmer.store")]
-    ProgrammerStore { name: String },
+    ProgrammerStore {
+        name: String,
+        /// Vínculo opcional à célula do console (issue 12).
+        #[serde(default)]
+        page: Option<u32>,
+        #[serde(default)]
+        slot: Option<u32>,
+    },
     /// Definições disponíveis (do `--fixtures`; para o diálogo de adicionar).
     #[serde(rename = "query.fixture_defs")]
     QueryFixtureDefs,
@@ -269,6 +298,7 @@ impl Command {
                 | Command::QueryFixtureDefs
                 | Command::QueryGroups
                 | Command::QueryPalettes
+                | Command::QueryConsole
                 | Command::QueryLocate
         )
     }
@@ -332,6 +362,8 @@ impl Command {
             Command::FixtureLocate { .. } => "fixture.locate",
             Command::QueryLocate => "query.locate",
             Command::QueryPalettes => "query.palettes",
+            Command::QueryConsole => "query.console",
+            Command::ConsoleSetCell { .. } => "console.set_cell",
             Command::ProgrammerSelect { .. } => "programmer.select",
             Command::ProgrammerClearSelection => "programmer.clear_selection",
             Command::ProgrammerSetValue { .. } => "programmer.set_value",
@@ -476,6 +508,9 @@ pub enum Event {
     /// Paletas do show (`<Palette>` do `.qxw`; pool CORES/POSIÇÕES).
     #[serde(rename = "palettes.list")]
     PalettesList { palettes: Vec<PaletteInfo> },
+    /// Páginas de playback do console (vínculo slot ↔ função; issue 12).
+    #[serde(rename = "console.list")]
+    ConsoleList { pages: Vec<ConsolePageInfo> },
     /// Programmer: seleção e valores staged (coalescido por comando).
     #[serde(rename = "programmer.state")]
     ProgrammerState {
@@ -589,6 +624,20 @@ pub struct PaletteInfo {
     pub palette_type: String,
     pub name: String,
     pub value: String,
+}
+
+/// Página de playback do console: slots numerados (0-based) vinculados a
+/// funções. Slots ausentes ficam vazios na grade (issue 12).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ConsolePageInfo {
+    pub id: u32,
+    pub cells: Vec<ConsoleCellInfo>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ConsoleCellInfo {
+    pub slot: u32,
+    pub function: u32,
 }
 
 /// Valor staged do programmer (canal relativo da fixture).

@@ -2,7 +2,7 @@
 
 Type: implement
 Status: needs-triage
-Blocked by: 12
+Blocked by: — (a 12 fechou; a semântica de célula ocupada é o que falta)
 
 ## Contexto
 

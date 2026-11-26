@@ -2,6 +2,7 @@
 //! engine. Sem framework — a App usa `useSyncExternalStore`.
 
 import type {
+  ConsolePageInfo,
   EngineMode,
   Event,
   FixtureDefInfo,
@@ -48,6 +49,8 @@ export interface AppState {
   fixtureDefs: FixtureDefInfo[];
   groups: GroupInfo[];
   palettes: PaletteInfo[];
+  /// Páginas de playback do console (issue 12). Vazio = grade sequencial.
+  consolePages: ConsolePageInfo[];
   /// Seleção e valores staged do programmer (E2b).
   programmer: { selection: number[]; values: ProgrammerValue[] };
   /// Fixtures com LOCATE/TESTAR ligado (issue 16).
@@ -81,6 +84,7 @@ export const initialState: AppState = {
   fixtureDefs: [],
   groups: [],
   palettes: [],
+  consolePages: [],
   programmer: { selection: [], values: [] },
   locate: [],
 };
@@ -212,6 +216,8 @@ export function reduce(state: AppState, event: Event): AppState {
       };
     case "palettes.list":
       return { ...state, palettes: event.palettes };
+    case "console.list":
+      return { ...state, consolePages: event.pages };
     case "programmer.state":
       return {
         ...state,

@@ -84,6 +84,12 @@ export interface PaletteInfo {
   value: string;
 }
 
+/// Página de playback do console (issue 12): slots 0-based → função.
+export interface ConsolePageInfo {
+  id: number;
+  cells: { slot: number; function: number }[];
+}
+
 export interface ProgrammerValue {
   fixture: number;
   channel: number;
@@ -153,6 +159,7 @@ export type Event =
   | { event: "group.master"; id: number; value: number }
   | { event: "locate.state"; fixtures: number[] }
   | { event: "palettes.list"; palettes: PaletteInfo[] }
+  | { event: "console.list"; pages: ConsolePageInfo[] }
   | { event: "programmer.state"; selection: number[]; values: ProgrammerValue[] }
   | { event: "patch.list"; universes: UniversePatchInfo[] }
   | { event: "fixture_defs.list"; defs: FixtureDefInfo[] }
@@ -199,6 +206,8 @@ export type Command =
   | { cmd: "query.fixture_defs" }
   | { cmd: "query.groups" }
   | { cmd: "query.palettes" }
+  | { cmd: "query.console" }
+  | { cmd: "console.set_cell"; page: number; slot: number; function: number | null }
   | { cmd: "programmer.select"; fixtures?: number[]; groups?: number[]; toggle?: boolean }
   | { cmd: "programmer.clear_selection" }
   | { cmd: "programmer.set_value"; fixture: number; channel: number; value: number }
@@ -208,7 +217,7 @@ export type Command =
   | { cmd: "programmer.set_color"; red: number; green: number; blue: number; white: number }
   | { cmd: "programmer.set_pan_tilt"; pan?: number; tilt?: number }
   | { cmd: "programmer.clear" }
-  | { cmd: "programmer.store"; name: string }
+  | { cmd: "programmer.store"; name: string; page?: number; slot?: number }
   | { cmd: "group.create"; name: string }
   | { cmd: "group.set_fixtures"; id: number; fixtures: number[] }
   | { cmd: "group.delete"; id: number }
@@ -220,7 +229,7 @@ export type Command =
   | { cmd: "fixture.delete"; id: number }
   | { cmd: "fixture.set_mode"; id: number; mode: string }
   | { cmd: "patch.set_output"; universe: number; output_ip?: string; output_uni?: number; transmit_mode?: string }
-  | { cmd: "scene.create"; name: string }
+  | { cmd: "scene.create"; name: string; page?: number; slot?: number }
   | { cmd: "scene.set_value"; id: number; fixture: number; channel: number; value: number }
   | { cmd: "scene.remove_value"; id: number; fixture: number; channel: number }
   | { cmd: "function.delete"; id: number }
@@ -234,7 +243,7 @@ export type Command =
   | { cmd: "vc.set_geometry"; id: number; x: number; y: number; width: number; height: number }
   | { cmd: "vc.set_caption"; id: number; caption: string }
   | { cmd: "vc.set_function"; id: number; function: number | null }
-  | { cmd: "dmxdump.to_scene"; name: string; nonzero_only: boolean; universe?: number };
+  | { cmd: "dmxdump.to_scene"; name: string; nonzero_only: boolean; universe?: number; page?: number; slot?: number };
 
 export interface ClientHandlers {
   onEvent: (event: Event) => void;

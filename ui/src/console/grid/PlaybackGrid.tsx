@@ -2,8 +2,12 @@
 //! projeto, em ordem. Vazias até 33 slots (3 linhas × 11 colunas), com `+`
 //! para criar cena. STORE armado grava o output atual numa célula vazia
 //! (`dmxdump.to_scene`); sem STORE, `+` cria cena vazia (`scene.create`).
+//!
+//! Com uma página de console (issue 12) o slot de cada função vem do `.qxw`;
+//! funções sem vínculo preenchem as lacunas, então nada some ao migrar um show
+//! sequencial. Cada célula criada vincula a cena ao slot (page/slot no comando).
 
-import type { EngineClient, FunctionInfo, SceneStateEvent } from "../../protocol";
+import type { ConsolePageInfo, EngineClient, FunctionInfo, SceneStateEvent } from "../../protocol";
 import { useState } from "react";
 import { kindTone, toneColor } from "../../lib/kinds";
 import { SectionHead } from "../SectionHead";
@@ -11,8 +15,39 @@ import { SectionHead } from "../SectionHead";
 const SLOTS = 33;
 const TOTAL = 48;
 
+/// Slot → função da página. Sem página, é o sequencial de hoje. Com página, os
+/// vinculados ficam no slot e as funções soltas preenchem as lacunas na ordem.
+function consoleSlots(
+  functions: FunctionInfo[],
+  page?: ConsolePageInfo,
+): (FunctionInfo | undefined)[] {
+  if (!page) {
+    const count = Math.max(SLOTS, functions.length);
+    return Array.from({ length: count }, (_, index) => functions[index]);
+  }
+  const byId = new Map(functions.map((fn) => [fn.id, fn]));
+  const bound = new Map<number, FunctionInfo>();
+  for (const cell of page.cells) {
+    const fn = byId.get(cell.function);
+    if (fn && cell.slot < TOTAL && !bound.has(cell.slot)) bound.set(cell.slot, fn);
+  }
+  const used = new Set([...bound.values()].map((fn) => fn.id));
+  let cursor = 0;
+  for (const fn of functions) {
+    if (used.has(fn.id)) continue;
+    while (bound.has(cursor)) cursor += 1;
+    if (cursor >= TOTAL) break;
+    bound.set(cursor, fn);
+    used.add(fn.id);
+    cursor += 1;
+  }
+  const count = Math.max(SLOTS, ...[...bound.keys()].map((slot) => slot + 1));
+  return Array.from({ length: Math.min(count, TOTAL) }, (_, index) => bound.get(index));
+}
+
 export function PlaybackGrid({
   functions,
+  pages,
   running,
   sceneStates,
   storeArmed,
@@ -21,6 +56,7 @@ export function PlaybackGrid({
   onEditFunction,
 }: {
   functions: FunctionInfo[];
+  pages: ConsolePageInfo[];
   running: Set<number>;
   sceneStates: Record<number, SceneStateEvent>;
   storeArmed: boolean;
@@ -29,14 +65,17 @@ export function PlaybackGrid({
   onEditFunction: () => void;
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number; fn: FunctionInfo } | null>(null);
-  const slots = Math.max(SLOTS, functions.length);
+  const page = pages[0];
+  const slots = consoleSlots(functions, page);
   return (
     <div className="flex min-h-0 flex-col px-4 pt-4">
-      <SectionHead label="PLAYBACK · PÁGINA 1" meta={`${functions.length}/${TOTAL} CENAS`} />
+      <SectionHead
+        label={`PLAYBACK · PÁGINA ${(page?.id ?? 0) + 1}`}
+        meta={`${functions.length}/${TOTAL} CENAS`}
+      />
       <div className="mt-3 grid grid-cols-11 items-start gap-x-[7.6px] auto-rows-[190px]">
-        {Array.from({ length: slots }, (_, index) => {
-          const fn = functions[index];
-          return fn ? (
+        {slots.map((fn, index) =>
+          fn ? (
             <SceneCell
               key={fn.id}
               index={index}
@@ -57,12 +96,13 @@ export function PlaybackGrid({
             <EmptyCell
               key={`empty-${index}`}
               index={index}
+              page={page?.id ?? 0}
               storeArmed={storeArmed}
               hasProgrammer={hasProgrammer}
               client={client}
             />
-          );
-        })}
+          ),
+        )}
       </div>
       {menu && (
         <>
@@ -152,11 +192,13 @@ function SceneCell({
 
 function EmptyCell({
   index,
+  page,
   storeArmed,
   hasProgrammer,
   client,
 }: {
   index: number;
+  page: number;
   storeArmed: boolean;
   hasProgrammer: boolean;
   client: EngineClient;
@@ -168,12 +210,19 @@ function EmptyCell({
   const submit = () => {
     const trimmed = name.trim();
     if (!trimmed) return;
+    // `page`/`slot` vinculam a cena criada a esta célula (issue 12).
     if (storeArmed && hasProgrammer) {
-      client.send({ cmd: "programmer.store", name: trimmed });
+      client.send({ cmd: "programmer.store", name: trimmed, page, slot: index });
     } else if (storeArmed) {
-      client.send({ cmd: "dmxdump.to_scene", name: trimmed, nonzero_only: true });
+      client.send({
+        cmd: "dmxdump.to_scene",
+        name: trimmed,
+        nonzero_only: true,
+        page,
+        slot: index,
+      });
     } else {
-      client.send({ cmd: "scene.create", name: trimmed });
+      client.send({ cmd: "scene.create", name: trimmed, page, slot: index });
     }
     setNaming(false);
   };

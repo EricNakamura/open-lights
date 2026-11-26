@@ -138,6 +138,7 @@ fn setup(
         input_output_map: workspace.engine.input_output_map.clone(),
         fixture_groups: workspace.engine.fixture_groups.clone(),
         palettes: workspace.engine.palettes.clone(),
+        console_pages: workspace.engine.console_pages.clone(),
         fixture_defs: fixture_def_infos(defs),
         ..Default::default()
     };
@@ -283,6 +284,7 @@ fn run_project_request(
                 context.input_output_map = workspace.engine.input_output_map.clone();
                 context.fixture_groups = workspace.engine.fixture_groups.clone();
                 context.palettes = workspace.engine.palettes.clone();
+                context.console_pages = workspace.engine.console_pages.clone();
                 *project = path.clone();
                 eprintln!("projeto carregado: {path}");
                 vec![Event::ProjectState { path, dirty: false }]
@@ -324,6 +326,7 @@ fn run_project_request(
                 context.input_output_map = workspace.engine.input_output_map.clone();
                 context.fixture_groups = workspace.engine.fixture_groups.clone();
                 context.palettes = workspace.engine.palettes.clone();
+                context.console_pages = workspace.engine.console_pages.clone();
                 return events;
             }
             events
@@ -348,12 +351,14 @@ fn apply_edit(
         }]
     };
     match edit {
-        EditRequest::SceneCreate { name } => {
+        EditRequest::SceneCreate { name, page, slot } => {
             let id = edit::scene_create(workspace, &name);
             let element = function_element(workspace, id);
             timer.reload_scene(&element);
+            // `+` de uma célula: a cena nasce vinculada ao slot (issue 12).
+            let bound = bind_console_cell(workspace, page, slot, id);
             timer.set_project_dirty(true);
-            vec![
+            let mut events = vec![
                 functions_list(timer),
                 Event::SceneState {
                     id,
@@ -363,7 +368,11 @@ fn apply_edit(
                     duration: 0,
                     values: Vec::new(),
                 },
-            ]
+            ];
+            if bound {
+                events.push(console_list(workspace));
+            }
+            events
         }
         EditRequest::SceneSetValue {
             scene,
@@ -394,7 +403,7 @@ fn apply_edit(
             Ok(()) => {
                 timer.forget_function(id);
                 timer.set_project_dirty(true);
-                vec![functions_list(timer)]
+                vec![functions_list(timer), console_list(workspace)]
             }
             Err(edit_error) => error(edit_error.to_string()),
         },
@@ -615,15 +624,36 @@ fn apply_edit(
             }
             Err(edit_error) => error(edit_error.to_string()),
         },
-        EditRequest::ProgrammerStore { name, values } => {
+        EditRequest::ConsoleSetCell {
+            page,
+            slot,
+            function,
+        } => match edit::console_set_cell(workspace, page, slot, function) {
+            Ok(()) => {
+                timer.set_project_dirty(true);
+                vec![console_list(workspace)]
+            }
+            Err(edit_error) => error(edit_error.to_string()),
+        },
+        EditRequest::ProgrammerStore {
+            name,
+            values,
+            page,
+            slot,
+        } => {
             let id = edit::scene_create(workspace, &name);
             for (fixture, channel, value) in values {
                 let _ = edit::scene_set_value(workspace, id, fixture, channel, value);
             }
+            let bound = bind_console_cell(workspace, page, slot, id);
             timer.reload_scene(&function_element(workspace, id));
             timer.programmer_clear_values();
             timer.set_project_dirty(true);
-            vec![functions_list(timer), scene_state(timer, id)]
+            let mut events = vec![functions_list(timer), scene_state(timer, id)];
+            if bound {
+                events.push(console_list(workspace));
+            }
+            events
         }
         EditRequest::PatchSetOutput {
             universe,
@@ -650,7 +680,9 @@ fn apply_edit(
             name,
             nonzero_only,
             universe,
-        } => dmx_dump(workspace, timer, &name, nonzero_only, universe),
+            page,
+            slot,
+        } => dmx_dump(workspace, timer, &name, nonzero_only, universe, page, slot),
     }
 }
 
@@ -688,6 +720,13 @@ fn groups_list(timer: &MasterTimer, workspace: &Workspace) -> Event {
     }
 }
 
+/// Páginas de console do workspace (a UI guarda os elementos crus, como grupos).
+fn console_list(workspace: &Workspace) -> Event {
+    Event::ConsoleList {
+        pages: openlights_protocol::dispatch::console_pages_info(&workspace.engine.console_pages),
+    }
+}
+
 fn fixtures_list(timer: &MasterTimer) -> Event {
     Event::FixturesList {
         fixtures: timer
@@ -716,6 +755,8 @@ fn dmx_dump(
     name: &str,
     nonzero_only: bool,
     universe: Option<u32>,
+    page: Option<u32>,
+    slot: Option<u32>,
 ) -> Vec<Event> {
     use openlights_engine::edit;
     let mut dump: Vec<(u32, u32, u8)> = Vec::new();
@@ -738,9 +779,30 @@ fn dmx_dump(
     for (fixture, channel, value) in dump {
         let _ = edit::scene_set_value(workspace, id, fixture, channel, value);
     }
+    let bound = bind_console_cell(workspace, page, slot, id);
     timer.reload_scene(&function_element(workspace, id));
     timer.set_project_dirty(true);
-    vec![functions_list(timer), scene_state(timer, id)]
+    let mut events = vec![functions_list(timer), scene_state(timer, id)];
+    if bound {
+        events.push(console_list(workspace));
+    }
+    events
+}
+
+/// Vincula a cena recém-criada à célula do console, quando o comando trouxe
+/// `page`+`slot` (issue 12). `false` = nada a reemitir.
+fn bind_console_cell(
+    workspace: &mut Workspace,
+    page: Option<u32>,
+    slot: Option<u32>,
+    function: u32,
+) -> bool {
+    match (page, slot) {
+        (Some(page), Some(slot)) => {
+            openlights_engine::edit::console_set_cell(workspace, page, slot, Some(function)).is_ok()
+        }
+        _ => false,
+    }
 }
 
 fn function_element(workspace: &Workspace, id: u32) -> openlights_engine::xml::Element {

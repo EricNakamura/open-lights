@@ -9,9 +9,10 @@ use openlights_engine::xml::Element;
 
 use crate::layout;
 use crate::schema::{
-    ColorInfo, Command, DialValue, EngineMode, Event, FixtureInfo, FrameValue, FunctionInfo,
-    FunctionStatus, GroupInfo, GroupSize, PaletteInfo, ProgrammerValue, ProjectInfo, PropertyInfo,
-    SceneValueInfo, SpeeddialAction, UniversePatchInfo, WidgetValue,
+    ColorInfo, Command, ConsoleCellInfo, ConsolePageInfo, DialValue, EngineMode, Event,
+    FixtureInfo, FrameValue, FunctionInfo, FunctionStatus, GroupInfo, GroupSize, PaletteInfo,
+    ProgrammerValue, ProjectInfo, PropertyInfo, SceneValueInfo, SpeeddialAction, UniversePatchInfo,
+    WidgetValue,
 };
 
 /// Contexto de projeto do despachante: os elementos crus (só a UI lê) e o caminho.
@@ -25,6 +26,8 @@ pub struct DispatchContext {
     pub fixture_groups: Vec<Element>,
     /// `<Palette>` crus do projeto (pools de cores/posições).
     pub palettes: Vec<Element>,
+    /// `<ConsolePage>` crus do projeto (páginas de playback do console).
+    pub console_pages: Vec<Element>,
     /// Definições de fixture do `--fixtures` (diálogo de adicionar).
     pub fixture_defs: Vec<crate::schema::FixtureDefInfo>,
     /// Pedido ao chamador (o loop do app/serve executa — precisa de filesystem).
@@ -46,6 +49,9 @@ pub enum ProjectRequest {
 pub enum EditRequest {
     SceneCreate {
         name: String,
+        /// Vínculo opcional à página/slot de console (issue 12).
+        page: Option<u32>,
+        slot: Option<u32>,
     },
     SceneSetValue {
         scene: u32,
@@ -121,10 +127,18 @@ pub enum EditRequest {
     GroupDelete {
         id: u32,
     },
+    /// Vincula/limpa um slot da página de console (issue 12).
+    ConsoleSetCell {
+        page: u32,
+        slot: u32,
+        function: Option<u32>,
+    },
     /// STORE do console: cria a cena com os valores staged do programmer.
     ProgrammerStore {
         name: String,
         values: Vec<(u32, u32, u8)>,
+        page: Option<u32>,
+        slot: Option<u32>,
     },
     PatchSetOutput {
         universe: u32,
@@ -152,6 +166,8 @@ pub enum EditRequest {
         name: String,
         nonzero_only: bool,
         universe: Option<u32>,
+        page: Option<u32>,
+        slot: Option<u32>,
     },
 }
 
@@ -469,9 +485,11 @@ pub fn apply_command_ctx(
         } => {
             events.push(channels_values(timer, *universe, *from, *count));
         }
-        Command::SceneCreate { name } => {
+        Command::SceneCreate { name, page, slot } => {
             context.request = Some(ProjectRequest::Edit(EditRequest::SceneCreate {
                 name: name.clone(),
+                page: *page,
+                slot: *slot,
             }));
         }
         Command::SceneSetValue {
@@ -671,11 +689,15 @@ pub fn apply_command_ctx(
             name,
             nonzero_only,
             universe,
+            page,
+            slot,
         } => {
             context.request = Some(ProjectRequest::Edit(EditRequest::DmxDump {
                 name: name.clone(),
                 nonzero_only: *nonzero_only,
                 universe: *universe,
+                page: *page,
+                slot: *slot,
             }));
         }
         Command::FixtureSetPatch {
@@ -811,6 +833,22 @@ pub fn apply_command_ctx(
                 context.request = Some(ProjectRequest::Edit(EditRequest::GroupDelete { id: *id }));
             }
         }
+        Command::QueryConsole => {
+            events.push(Event::ConsoleList {
+                pages: console_pages_info(&context.console_pages),
+            });
+        }
+        Command::ConsoleSetCell {
+            page,
+            slot,
+            function,
+        } => {
+            context.request = Some(ProjectRequest::Edit(EditRequest::ConsoleSetCell {
+                page: *page,
+                slot: *slot,
+                function: *function,
+            }));
+        }
         Command::QueryFixtureDefs => {
             events.push(Event::FixtureDefsList {
                 defs: context.fixture_defs.clone(),
@@ -904,7 +942,7 @@ pub fn apply_command_ctx(
             timer.programmer_set_pan_tilt(*pan, *tilt);
             events.push(programmer_state(timer));
         }
-        Command::ProgrammerStore { name } => {
+        Command::ProgrammerStore { name, page, slot } => {
             let values = timer.programmer_values();
             if values.is_empty() {
                 error(&mut events, "programmer vazio: nada para gravar".into());
@@ -912,6 +950,8 @@ pub fn apply_command_ctx(
                 context.request = Some(ProjectRequest::Edit(EditRequest::ProgrammerStore {
                     name: name.clone(),
                     values,
+                    page: *page,
+                    slot: *slot,
                 }));
             }
         }
@@ -979,6 +1019,27 @@ pub fn apply_command_ctx(
         }
     }
     events
+}
+
+/// `<ConsolePage>` crus → informação do protocolo (issue 12). Slots sem célula
+/// não aparecem — a grade os desenha vazios.
+pub fn console_pages_info(elements: &[Element]) -> Vec<ConsolePageInfo> {
+    elements
+        .iter()
+        .filter_map(|element| {
+            let id = element.attr("ID")?.parse().ok()?;
+            let cells = element
+                .children_named("Cell")
+                .filter_map(|cell| {
+                    Some(ConsoleCellInfo {
+                        slot: cell.attr("Slot")?.parse().ok()?,
+                        function: cell.attr("Function")?.parse().ok()?,
+                    })
+                })
+                .collect();
+            Some(ConsolePageInfo { id, cells })
+        })
+        .collect()
 }
 
 /// `(grupo do XML)` → evento/informação do protocolo: fixtures únicas na ordem
@@ -1342,6 +1403,103 @@ mod tests {
     }
 
     #[test]
+    fn console_query_set_cell_and_scene_create_binding() {
+        let mut timer = toggle_scene_timer();
+        let mut page = Element::new("ConsolePage");
+        page.attrs.push(("ID".into(), "0".into()));
+        let mut cell = Element::new("Cell");
+        cell.attrs.push(("Slot".into(), "4".into()));
+        cell.attrs.push(("Function".into(), "0".into()));
+        page.children
+            .push(openlights_engine::xml::Node::Element(cell));
+        let mut context = DispatchContext {
+            console_pages: vec![page],
+            ..Default::default()
+        };
+
+        // Query → página tipada (slots 0-based).
+        let events = apply_command_ctx(&Command::QueryConsole, &mut timer, &mut context, 0);
+        let pages = events
+            .iter()
+            .find_map(|event| match event {
+                Event::ConsoleList { pages } => Some(pages.clone()),
+                _ => None,
+            })
+            .expect("console.list");
+        assert_eq!(
+            pages,
+            vec![ConsolePageInfo {
+                id: 0,
+                cells: vec![ConsoleCellInfo {
+                    slot: 4,
+                    function: 0
+                }],
+            }]
+        );
+        assert!(Command::QueryConsole.is_read_only());
+
+        // set_cell → pedido tipado (None = limpar o slot).
+        apply_command_ctx(
+            &Command::ConsoleSetCell {
+                page: 0,
+                slot: 7,
+                function: Some(0),
+            },
+            &mut timer,
+            &mut context,
+            1,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::ConsoleSetCell {
+                page: 0,
+                slot: 7,
+                function: Some(0),
+            }))
+        );
+        context.request = None;
+        apply_command_ctx(
+            &Command::ConsoleSetCell {
+                page: 0,
+                slot: 7,
+                function: None,
+            },
+            &mut timer,
+            &mut context,
+            2,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::ConsoleSetCell {
+                page: 0,
+                slot: 7,
+                function: None,
+            }))
+        );
+
+        // `scene.create` com célula leva o vínculo no pedido.
+        context.request = None;
+        apply_command_ctx(
+            &Command::SceneCreate {
+                name: "Nova".into(),
+                page: Some(0),
+                slot: Some(2),
+            },
+            &mut timer,
+            &mut context,
+            3,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::SceneCreate {
+                name: "Nova".into(),
+                page: Some(0),
+                slot: Some(2),
+            }))
+        );
+    }
+
+    #[test]
     fn palettes_query_lists_project_palettes() {
         let mut timer = toggle_scene_timer();
         let mut palette = Element::new("Palette");
@@ -1457,6 +1615,8 @@ mod tests {
         apply_command_ctx(
             &Command::ProgrammerStore {
                 name: "Nova".into(),
+                page: None,
+                slot: None,
             },
             &mut timer,
             &mut context,
@@ -1467,6 +1627,8 @@ mod tests {
             Some(ProjectRequest::Edit(EditRequest::ProgrammerStore {
                 name: "Nova".into(),
                 values: vec![(0, 2, 255), (0, 3, 128), (0, 4, 0)],
+                page: None,
+                slot: None,
             }))
         );
 
@@ -1477,7 +1639,11 @@ mod tests {
         assert!(values.is_empty());
         context.request = None;
         let events = apply_command_ctx(
-            &Command::ProgrammerStore { name: "X".into() },
+            &Command::ProgrammerStore {
+                name: "X".into(),
+                page: None,
+                slot: None,
+            },
             &mut timer,
             &mut context,
             5,

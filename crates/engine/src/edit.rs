@@ -110,7 +110,8 @@ pub fn scene_create(workspace: &mut Workspace, name: &str) -> u32 {
 }
 
 /// Apaga a função (as referências em widgets ficam como estão — o fork também
-/// não limpa as referências na VC).
+/// não limpa as referências na VC). A célula do console, porém, aponta para a
+/// função: o slot fica vazio.
 pub fn function_delete(workspace: &mut Workspace, id: u32) -> Result<(), EditError> {
     let before = workspace.engine.functions.len();
     workspace
@@ -119,6 +120,11 @@ pub fn function_delete(workspace: &mut Workspace, id: u32) -> Result<(), EditErr
         .retain(|function| function.id() != id);
     if workspace.engine.functions.len() == before {
         return Err(EditError::FunctionNotFound(id));
+    }
+    for page in &mut workspace.engine.console_pages {
+        page.children.retain(|node| {
+            !matches!(node, Node::Element(cell) if cell.name == "Cell" && cell_function(cell) == Some(id))
+        });
     }
     Ok(())
 }
@@ -581,6 +587,85 @@ pub fn group_delete(workspace: &mut Workspace, id: u32) -> Result<(), EditError>
         .retain(|group| group_id(group) != Some(id));
     if workspace.engine.fixture_groups.len() == before {
         return Err(EditError::Invalid(format!("grupo {id} não existe")));
+    }
+    Ok(())
+}
+
+// ── Console (páginas de playback, issue 12) ────────────────────────────────
+
+/// Slots por página de console (o design mostra 48).
+pub const CONSOLE_SLOTS: u32 = 48;
+
+fn page_id(element: &Element) -> Option<u32> {
+    element.attr("ID").and_then(|value| value.parse().ok())
+}
+
+fn cell_slot(element: &Element) -> Option<u32> {
+    element.attr("Slot").and_then(|value| value.parse().ok())
+}
+
+fn cell_function(element: &Element) -> Option<u32> {
+    element
+        .attr("Function")
+        .and_then(|value| value.parse().ok())
+}
+
+/// Vincula (ou limpa, com `None`) um slot da página à função. Cria a página
+/// quando ela ainda não existe — o bloco `<ConsolePage>` é opcional no `.qxw`.
+pub fn console_set_cell(
+    workspace: &mut Workspace,
+    page: u32,
+    slot: u32,
+    function: Option<u32>,
+) -> Result<(), EditError> {
+    if slot >= CONSOLE_SLOTS {
+        return Err(EditError::Invalid(format!(
+            "slot {slot} fora da página (0–{})",
+            CONSOLE_SLOTS - 1
+        )));
+    }
+    if let Some(function) = function {
+        let known = workspace
+            .engine
+            .functions
+            .iter()
+            .any(|f| f.id() == function);
+        if !known {
+            return Err(EditError::Invalid(format!("função {function} não existe")));
+        }
+    }
+    let index = match workspace
+        .engine
+        .console_pages
+        .iter()
+        .position(|element| page_id(element) == Some(page))
+    {
+        Some(index) => index,
+        None => {
+            let mut element = Element::new("ConsolePage");
+            element.attrs.push(("ID".into(), page.to_string()));
+            workspace.engine.console_pages.push(element);
+            workspace.engine.console_pages.len() - 1
+        }
+    };
+    let element = &mut workspace.engine.console_pages[index];
+    element.children.retain(|node| {
+        !matches!(node, Node::Element(cell) if cell.name == "Cell" && cell_slot(cell) == Some(slot))
+    });
+    if let Some(function) = function {
+        let mut cell = Element::new("Cell");
+        cell.attrs.push(("Slot".into(), slot.to_string()));
+        cell.attrs.push(("Function".into(), function.to_string()));
+        // Ordem por slot: a escrita fica estável (R1).
+        let position = element
+            .children
+            .iter()
+            .position(|node| match node {
+                Node::Element(candidate) => cell_slot(candidate).is_some_and(|value| value > slot),
+                Node::Text(_) => false,
+            })
+            .unwrap_or(element.children.len());
+        element.children.insert(position, Node::Element(cell));
     }
     Ok(())
 }
@@ -1386,6 +1471,65 @@ mod tests {
                 .all(|group| group_id(group) != Some(id))
         );
         assert!(group_delete(&mut workspace, id).is_err());
+    }
+
+    #[test]
+    fn console_set_cell_binds_and_clears_slots() {
+        let mut workspace = legacy();
+        let first = workspace.engine.functions[0].id();
+        let second = workspace.engine.functions[1].id();
+
+        // Cria a página e vincula (o bloco é opcional no `.qxw`).
+        console_set_cell(&mut workspace, 0, 5, Some(first)).unwrap();
+        assert_eq!(workspace.engine.console_pages.len(), 1);
+        assert_eq!(cell_of(&workspace, 0, 5), Some(first));
+
+        // Re-vincular o mesmo slot troca a função (não duplica); limpar solta.
+        console_set_cell(&mut workspace, 0, 5, Some(second)).unwrap();
+        assert_eq!(cell_of(&workspace, 0, 5), Some(second));
+        assert_eq!(
+            workspace.engine.console_pages[0]
+                .children_named("Cell")
+                .count(),
+            1
+        );
+        console_set_cell(&mut workspace, 0, 5, None).unwrap();
+        assert_eq!(cell_of(&workspace, 0, 5), None);
+
+        // Ordem por slot (escrita estável) e round-trip byte-estável.
+        console_set_cell(&mut workspace, 0, 9, Some(first)).unwrap();
+        console_set_cell(&mut workspace, 0, 2, Some(second)).unwrap();
+        let slots: Vec<Option<u32>> = workspace.engine.console_pages[0]
+            .children_named("Cell")
+            .map(cell_slot)
+            .collect();
+        assert_eq!(slots, vec![Some(2), Some(9)]);
+        let saved = workspace.save();
+        assert_eq!(Workspace::load(&saved).unwrap().save(), saved);
+
+        // Slot fora da página e função inexistente são erro.
+        assert!(console_set_cell(&mut workspace, 0, CONSOLE_SLOTS, Some(first)).is_err());
+        assert!(console_set_cell(&mut workspace, 0, 0, Some(9999)).is_err());
+    }
+
+    #[test]
+    fn function_delete_clears_its_console_cell() {
+        let mut workspace = legacy();
+        let id = workspace.engine.functions[0].id();
+        console_set_cell(&mut workspace, 0, 3, Some(id)).unwrap();
+        function_delete(&mut workspace, id).unwrap();
+        assert_eq!(cell_of(&workspace, 0, 3), None);
+    }
+
+    fn cell_of(workspace: &Workspace, page: u32, slot: u32) -> Option<u32> {
+        workspace
+            .engine
+            .console_pages
+            .iter()
+            .find(|element| page_id(element) == Some(page))?
+            .children_named("Cell")
+            .find(|cell| cell_slot(cell) == Some(slot))
+            .and_then(cell_function)
     }
 
     fn find_widget(element: &Element, id: u32) -> Option<Element> {

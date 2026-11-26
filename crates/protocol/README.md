@@ -68,7 +68,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `programmer.set_color` | `red, green, blue, white` | RGBW da seleção (W só onde existe) |
 | `programmer.set_pan_tilt` | `pan?, tilt?` (graus) | Pan/Tilt da seleção (degrees→DMX pela def) |
 | `programmer.clear` | — | Limpa os valores staged (mantém a seleção) |
-| `programmer.store` | `name` | Cria uma `Scene` nova com os valores staged e limpa o programmer |
+| `programmer.store` | `name, page?, slot?` | Cria uma `Scene` nova com os valores staged e limpa o programmer; `page`+`slot` vinculam à célula do console |
 
 ### Grupos e patch
 
@@ -89,11 +89,11 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 
 | Comando | Campos | O que faz |
 |---|---|---|
-| `scene.create` | `name` | Cena nova vazia |
+| `scene.create` | `name, page?, slot?` | Cena nova vazia; `page`+`slot` vinculam à célula do console (issue 12) |
 | `scene.set_value` / `scene.remove_value` | `id, fixture, channel, value?` | Valores da cena |
 | `function.delete` / `function.rename` | `id, name?` | Apaga/renomeia qualquer função |
 | `function.set_speed` | `id, fade_in?, fade_out?, duration?` (ms) | Tempos da função |
-| `dmxdump.to_scene` | `name, nonzero_only, universe?` | Cena nova a partir do DMX atual (pre-GM) |
+| `dmxdump.to_scene` | `name, nonzero_only, universe?, page?, slot?` | Cena nova a partir do DMX atual (pre-GM); `page`+`slot` vinculam à célula do console |
 | `rgbmatrix.set_property` | `id, name, value` | Propriedade da matriz (ex.: `M1`, `Angle`) |
 | `rgbmatrix.set_color` | `id, index, argb?` | Cor do passo (null = remove) |
 | `rgbmatrix.set_speed_multiplier` | `id, multiplier` | Velocidade |
@@ -102,6 +102,12 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `vc.set_geometry` | `id, x, y, width, height` | Geometria do widget |
 | `vc.set_caption` | `id, caption` | Legenda |
 | `vc.set_function` | `id, function?` | Vincula/desvincula a função do widget |
+
+### Console (páginas de playback)
+
+| Comando | Campos | O que faz |
+|---|---|---|
+| `console.set_cell` | `page, slot, function?` | Vincula/limpa o slot da página à função (bloco `<ConsolePage>` do `.qxw`; issue 12) |
 
 ### Consultas (`is_read_only: true` — observadores podem)
 
@@ -115,6 +121,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `query.fixtures` / `query.patch` / `query.fixture_defs` | — | `fixtures.list` / `patch.list` / `fixture_defs.list` |
 | `query.groups` | — | `groups.list` |
 | `query.palettes` | — | `palettes.list` |
+| `query.console` | — | `console.list` |
 | `query.locate` | — | `locate.state` |
 
 ## Eventos (engine → UI)
@@ -158,6 +165,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `palettes.list` | `palettes[{id, type, name, value}]` (valor cru; `#rrggbb`/`#rrggbbwwaauv`) |
 | `programmer.state` | `selection[], values[{fixture, channel, value}]` |
 | `locate.state` | `fixtures[]` |
+| `console.list` | `pages[{id, cells[{slot, function}]}]` (slots 0-based; ausente = célula vazia) |
 
 ### Patch e monitor
 

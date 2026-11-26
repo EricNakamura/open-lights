@@ -27,6 +27,9 @@ pub struct Engine {
     pub channels_groups: Vec<Element>,
     pub palettes: Vec<Element>,
     pub functions: Vec<Function>,
+    /// Páginas de playback do console (issue 12) — opcional: arquivo antigo
+    /// carrega sem o bloco e a grade cai no sequencial.
+    pub console_pages: Vec<Element>,
     pub monitor: Option<Element>,
 }
 
@@ -162,6 +165,7 @@ impl Engine {
                         engine.functions.push(function);
                     }
                 }
+                "ConsolePage" => engine.console_pages.push(child.clone()),
                 "Monitor" => engine.monitor = Some(child.clone()),
                 _ => {}
             }
@@ -197,6 +201,9 @@ impl Engine {
             element
                 .children
                 .push(Node::Element(function.element.clone()));
+        }
+        for page in &self.console_pages {
+            element.children.push(Node::Element(page.clone()));
         }
         if let Some(monitor) = &self.monitor {
             element.children.push(Node::Element(monitor.clone()));
@@ -378,6 +385,26 @@ mod tests {
         let source = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine><Function ID=\"0\" Type=\"Bogus\" Name=\"x\"/></Engine></Workspace>";
         let workspace = Workspace::load(source).unwrap();
         assert!(workspace.engine.functions.is_empty());
+    }
+
+    #[test]
+    fn console_pages_round_trip_and_are_optional() {
+        // Arquivo antigo: sem bloco (a grade cai no sequencial).
+        assert!(
+            Workspace::load(LEGACY)
+                .unwrap()
+                .engine
+                .console_pages
+                .is_empty()
+        );
+
+        // Com bloco: preservado e a segunda escrita é byte-estável (R1).
+        let source = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine><ConsolePage ID=\"0\"><Cell Slot=\"4\" Function=\"2\"/></ConsolePage></Engine></Workspace>";
+        let workspace = Workspace::load(source).unwrap();
+        assert_eq!(workspace.engine.console_pages.len(), 1);
+        let saved = workspace.save();
+        assert!(saved.contains("<Cell Slot=\"4\" Function=\"2\"/>"));
+        assert_eq!(Workspace::load(&saved).unwrap().save(), saved);
     }
 
     #[test]

@@ -74,7 +74,8 @@ Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível ent
 ## Issues
 
 **Deste passe**: 01–10 (ver `issues/`).
-**Futuro (needs-triage)**: 11 fanning de paletas · 12 persistência da página de console (slots/páginas/vínculo no `.qxw`) · 13 UPDATE e STORE sobre célula ocupada · 14 assistente "gerar console automático" · 15 bancadas = master dimmer por grupo + FLASH real · 16 LOCATE/TESTAR, INV PAN/TILT, SWAP P/T, CURVA, lote de modo · 17 importar .GDTF/.QXF · 18 SAÍDAS: protocolo/status por universo (USB-DMX etc.) · 19 BPM/tap tempo global · 20 blind por-programmer · 21 posições/Shutter/Gobo/Zoom aplicáveis + edição de paletas na UI · 22 destino de Simple Desk/Monitor/VC clássica.
+**Futuro (needs-triage)**: 11 fanning de paletas · 13 UPDATE e STORE sobre célula ocupada (desbloqueada) · 14 assistente "gerar console automático" · 17 importar .GDTF/.QXF · 18 SAÍDAS: protocolo/status por universo (USB-DMX etc.) · 20 blind por-programmer · 21 posições/Shutter/Gobo/Zoom aplicáveis + edição de paletas na UI · 22 destino de Simple Desk/Monitor/VC clássica · 23 INV/SWAP/CURVA em lote.
+**Feitas depois do passe**: 15, 16, 19, 24 e 12.
 
 ## Comments
 
@@ -82,3 +83,5 @@ Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível ent
 - **22/nov/2026 — progresso**: fechados E1 (grupos), S0 (fundação), S1 (LIVE), E2a (paletas), E2b (programmer), E3 (blind) e S2 (EDIT + BLIND) — commits `46a4d49`, `3a5bc18`, `9871f84`, `79bf6ac`, `fe11c9c`, `bc88098`, `e679eb8`. O S3 (SETUP simples) foi implementado em paralelo e entrou no `fe11c9c`; S4 (técnico + modais) em andamento; S5 (limpeza/aceite) pendente. Bugs pré-existentes corrigidos no caminho: `function_info` desatualizado (create/rename/STORE não apareciam no `functions.list`) e colisão das classes legadas `.grid`/`.cell` com as utilities (a grade nova renderizava 16 colunas). Nomeação de cena saiu do `window.prompt` (não existe no WebView2) para input inline na célula.
 
 - **22/nov/2026 — fatias fechadas**: E1, S0, S1, E2a, E2b, E3, S2, S3 e S4 implementados e commitados; S5 (limpeza/aceite) fechado com aceite visual dos 6 quadros a 1920×1080 no app real. Restam as issues 11–22 (fanning, persistência de páginas, UPDATE, assistente, bancadas por grupo, locate/invert/curva, import, saídas por universo, BPM, blind por-programmer, paletas restantes, destino das telas clássicas). Os testes que gateiam o esforço: `cargo test --workspace` (193) e `npm --prefix ui test` (53).
+
+- **26/nov/2026 — issue 12 fechada** (página de console): bloco `<ConsolePage>` opcional no `<Engine>` (`<Cell Slot Function/>`), comandos `query.console`/`console.set_cell` e `page`/`slot` opcionais em `scene.create`/`programmer.store`/`dmxdump.to_scene`; a grade lê a página e funções soltas preenchem as lacunas (arquivo antigo abre sequencial). Decisões: página independente da VC; `12/48 CENAS` = ocupados/48. Destranca a issue 13. Testes: Rust 203, UI 60; QA headless validou create→bind→save.
