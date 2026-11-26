@@ -309,6 +309,17 @@ pub fn scene_remove_value(
     Ok(())
 }
 
+/// Zera os valores da cena (issue 13): o STORE sobre célula ocupada reescreve a
+/// cena vinculada sem criar outra — id, nome e `Speed` ficam.
+pub fn scene_clear_values(workspace: &mut Workspace, id: u32) -> Result<(), EditError> {
+    let function = function_mut(workspace, id, FunctionKind::Scene, "cena")?;
+    function
+        .element
+        .children
+        .retain(|node| !matches!(node, Node::Element(child) if child.name == "FixtureVal"));
+    Ok(())
+}
+
 // ── Fixtures (patch) ───────────────────────────────────────────────────────
 
 /// Adiciona uma fixture (ordem do arquivo define sobreposições: a primeira dona
@@ -668,6 +679,33 @@ pub fn console_set_cell(
         element.children.insert(position, Node::Element(cell));
     }
     Ok(())
+}
+
+/// Id da função vinculada a um slot da página, se houver (issue 13).
+pub fn console_cell_function(workspace: &Workspace, page: u32, slot: u32) -> Option<u32> {
+    workspace
+        .engine
+        .console_pages
+        .iter()
+        .find(|element| page_id(element) == Some(page))
+        .and_then(|element| {
+            element
+                .children_named("Cell")
+                .find(|cell| cell_slot(cell) == Some(slot))
+                .and_then(|cell| cell.attr("Function")?.parse().ok())
+        })
+}
+
+/// Id da **cena** vinculada ao slot (issue 13): o STORE sobre célula ocupada
+/// substitui essa cena. `None` se o slot está vazio ou a função não é cena.
+pub fn console_cell_scene(workspace: &Workspace, page: u32, slot: u32) -> Option<u32> {
+    let id = console_cell_function(workspace, page, slot)?;
+    workspace
+        .engine
+        .functions
+        .iter()
+        .any(|function| function.id() == id && function.kind == FunctionKind::Scene)
+        .then_some(id)
 }
 
 fn set_child_text(element: &mut Element, tag: &str, text: &str, position: Option<usize>) {
@@ -1519,6 +1557,40 @@ mod tests {
         console_set_cell(&mut workspace, 0, 3, Some(id)).unwrap();
         function_delete(&mut workspace, id).unwrap();
         assert_eq!(cell_of(&workspace, 0, 3), None);
+    }
+
+    #[test]
+    fn console_cell_scene_reports_scene_and_clear_values_keeps_speed() {
+        let mut workspace = legacy();
+        let scene = scene_create(&mut workspace, "Alvo");
+        scene_set_value(&mut workspace, scene, 0, 1, 200).unwrap();
+        scene_set_value(&mut workspace, scene, 0, 2, 100).unwrap();
+
+        // Slot vazio → None; vinculado a uma cena → Some.
+        assert_eq!(console_cell_scene(&workspace, 0, 3), None);
+        console_set_cell(&mut workspace, 0, 3, Some(scene)).unwrap();
+        assert_eq!(console_cell_scene(&workspace, 0, 3), Some(scene));
+
+        // Vinculado a uma matriz (id 4 no corpus): a função aparece, mas não é cena.
+        let matrix = workspace
+            .engine
+            .functions
+            .iter()
+            .find(|function| function.kind == FunctionKind::RgbMatrix)
+            .map(|function| function.id())
+            .expect("matriz no corpus");
+        console_set_cell(&mut workspace, 0, 4, Some(matrix)).unwrap();
+        assert_eq!(console_cell_function(&workspace, 0, 4), Some(matrix));
+        assert_eq!(console_cell_scene(&workspace, 0, 4), None);
+
+        // Limpar valores zera os `FixtureVal` e preserva o `Speed`.
+        scene_clear_values(&mut workspace, scene).unwrap();
+        let element = function_element(&workspace, scene);
+        assert_eq!(element.children_named("FixtureVal").count(), 0);
+        assert_eq!(element.children_named("Speed").count(), 1);
+
+        // Limpar uma função que não é cena é erro.
+        assert!(scene_clear_values(&mut workspace, matrix).is_err());
     }
 
     fn cell_of(workspace: &Workspace, page: u32, slot: u32) -> Option<u32> {

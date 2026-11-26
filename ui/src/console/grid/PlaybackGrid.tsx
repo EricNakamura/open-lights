@@ -82,6 +82,9 @@ export function PlaybackGrid({
               fn={fn}
               running={running.has(fn.id)}
               fadeIn={fn.kind === "Scene" ? sceneStates[fn.id]?.fade_in : undefined}
+              page={page?.id ?? 0}
+              storeArmed={storeArmed}
+              hasProgrammer={hasProgrammer}
               client={client}
               onContext={(event) => {
                 event.preventDefault();
@@ -141,6 +144,9 @@ function SceneCell({
   fn,
   running,
   fadeIn,
+  page,
+  storeArmed,
+  hasProgrammer,
   client,
   onContext,
 }: {
@@ -148,27 +154,36 @@ function SceneCell({
   fn: FunctionInfo;
   running: boolean;
   fadeIn?: number;
+  page: number;
+  storeArmed: boolean;
+  hasProgrammer: boolean;
   client: EngineClient;
   onContext: (event: React.MouseEvent) => void;
 }) {
   const tone = kindTone(fn.kind);
   const color = toneColor(tone);
   const number = String(index + 1).padStart(2, "0");
+  // STORE armado sobre uma cena ocupada reescreve a cena vinculada (issue 13).
+  const storeIntoCell = storeArmed && hasProgrammer && fn.kind === "Scene";
   return (
     <button
       data-tone={tone}
       data-kind={fn.kind}
       data-running={running}
       aria-label={`Cena ${number} ${fn.name}`}
-      title={`${fn.name} · ${fn.kind} · ${running ? "rodando" : "parada"}`}
+      title={`${fn.name} · ${fn.kind} · ${storeIntoCell ? "STORE" : running ? "rodando" : "parada"}`}
       onContextMenu={onContext}
-      onClick={() =>
+      onClick={() => {
+        if (storeIntoCell) {
+          client.send({ cmd: "programmer.store", name: fn.name, page, slot: index });
+          return;
+        }
         client.send({
           cmd: "function.set_status",
           id: fn.id,
           status: running ? "stopped" : "running",
-        })
-      }
+        });
+      }}
       style={{
         borderColor: color,
         backgroundColor: `color-mix(in srgb, ${color} ${running ? "20%" : "10%"}, transparent)`,

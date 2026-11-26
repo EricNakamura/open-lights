@@ -167,6 +167,26 @@ describe("SHOW · LIVE (S1)", () => {
     });
   });
 
+  it("STORE armado sobre célula ocupada grava na cena vinculada (issue 13)", () => {
+    const { container, sent, store } = setup();
+    // Programmer com valores → há o que gravar.
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [0],
+        values: [{ fixture: 0, channel: 1, value: 200 }],
+      }),
+    );
+    const storeButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Store",
+    )!;
+    act(() => storeButton.click());
+    act(() => (container.querySelector('[aria-label="Cena 01 ABERTURA"]') as HTMLElement).click());
+    expect(sent).toContainEqual({ cmd: "programmer.store", name: "ABERTURA", page: 0, slot: 0 });
+    // Com o STORE armado o clique não liga/desliga a função.
+    expect(sent).not.toContainEqual({ cmd: "function.set_status", id: 0, status: "running" });
+  });
+
   it("página de console: slots estáveis com lacunas (issue 12)", () => {
     const { container, store } = setup();
     // Sem bloco no `.qxw`: sequencial (ABERTURA 01, PISCO 02).

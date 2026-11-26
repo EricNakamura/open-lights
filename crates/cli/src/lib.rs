@@ -641,11 +641,22 @@ fn apply_edit(
             page,
             slot,
         } => {
-            let id = edit::scene_create(workspace, &name);
+            // STORE sobre célula ocupada (issue 13): reescreve a cena vinculada em
+            // vez de criar outra (sem órfãs). Célula vazia/outro tipo → cena nova.
+            let existing = page
+                .zip(slot)
+                .and_then(|(page, slot)| edit::console_cell_scene(workspace, page, slot));
+            let id = match existing {
+                Some(id) => {
+                    let _ = edit::scene_clear_values(workspace, id);
+                    id
+                }
+                None => edit::scene_create(workspace, &name),
+            };
             for (fixture, channel, value) in values {
                 let _ = edit::scene_set_value(workspace, id, fixture, channel, value);
             }
-            let bound = bind_console_cell(workspace, page, slot, id);
+            let bound = existing.is_none() && bind_console_cell(workspace, page, slot, id);
             timer.reload_scene(&function_element(workspace, id));
             timer.programmer_clear_values();
             timer.set_project_dirty(true);
@@ -1125,6 +1136,7 @@ pub fn log_artnet_plan(
 mod tests {
     use super::*;
     use openlights_artnet::controller::UdpSink;
+    use openlights_engine::edit;
 
     const PROJECT: &str = "../engine/testdata/Legacy.qxw";
 
@@ -1178,6 +1190,11 @@ mod tests {
             "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine><InputOutputMap><Universe Name=\"U1\" ID=\"0\">{output}</Universe></InputOutputMap></Engine></Workspace>"
         );
         Workspace::load(&xml).unwrap()
+    }
+
+    /// Corpus real (`Legacy.qxw`) como `Workspace` (fonte embutida, como o engine).
+    fn legacy_workspace() -> Workspace {
+        Workspace::load(include_str!("../../engine/testdata/Legacy.qxw")).unwrap()
     }
 
     fn destinations(sink: &RecordingSink) -> Vec<std::net::SocketAddr> {
@@ -1371,5 +1388,76 @@ mod tests {
             !destinations(controller.sink()).is_empty(),
             "sem blind transmite"
         );
+    }
+
+    /// Issue 13: STORE sobre célula ocupada reescreve a cena vinculada — sem órfã.
+    #[test]
+    fn programmer_store_over_occupied_cell_replaces_the_scene() {
+        let mut workspace = legacy_workspace();
+        let defs = FixtureDefCache::new();
+        let scripts = ScriptCache::default();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+
+        // Cena alvo vinculada ao slot 3, com um valor antigo.
+        let scene = edit::scene_create(&mut workspace, "Alvo");
+        edit::scene_set_value(&mut workspace, scene, 0, 1, 10).unwrap();
+        edit::console_set_cell(&mut workspace, 0, 3, Some(scene)).unwrap();
+        let before = workspace.engine.functions.len();
+
+        apply_edit(
+            EditRequest::ProgrammerStore {
+                name: "Outro nome".into(),
+                values: vec![(0, 1, 250), (0, 2, 30)],
+                page: Some(0),
+                slot: Some(3),
+            },
+            &mut workspace,
+            &mut timer,
+            &defs,
+            &scripts,
+        );
+
+        // Sem órfã: a contagem não muda e o slot continua na mesma cena.
+        assert_eq!(workspace.engine.functions.len(), before);
+        assert_eq!(edit::console_cell_scene(&workspace, 0, 3), Some(scene));
+        // Valores substituídos (o antigo canal 1=10 sumiu).
+        let element = workspace
+            .engine
+            .functions
+            .iter()
+            .find(|function| function.id() == scene)
+            .map(|function| function.element.clone())
+            .expect("cena");
+        let fixture_val = element
+            .children_named("FixtureVal")
+            .find(|node| node.attr("ID") == Some("0"))
+            .expect("FixtureVal");
+        assert_eq!(fixture_val.text(), "1,250,2,30");
+    }
+
+    /// Issue 13: STORE em célula vazia cria a cena e vincula.
+    #[test]
+    fn programmer_store_on_empty_cell_creates_and_binds() {
+        let mut workspace = legacy_workspace();
+        let defs = FixtureDefCache::new();
+        let scripts = ScriptCache::default();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+        let before = workspace.engine.functions.len();
+
+        apply_edit(
+            EditRequest::ProgrammerStore {
+                name: "Nova".into(),
+                values: vec![(0, 1, 200)],
+                page: Some(0),
+                slot: Some(2),
+            },
+            &mut workspace,
+            &mut timer,
+            &defs,
+            &scripts,
+        );
+
+        assert_eq!(workspace.engine.functions.len(), before + 1);
+        assert!(edit::console_cell_scene(&workspace, 0, 2).is_some());
     }
 }
