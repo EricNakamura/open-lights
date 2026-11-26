@@ -1,0 +1,126 @@
+{
+  "note": "gerado por docs/graph/generate.mjs — não editar à mão",
+  "nodes": [
+    {
+      "name": "openlights-app",
+      "manifest": "crates/app/Cargo.toml",
+      "modules": [
+        "main.rs"
+      ],
+      "deps": [
+        "openlights-cli"
+      ]
+    },
+    {
+      "name": "openlights-artnet",
+      "manifest": "crates/artnet/Cargo.toml",
+      "modules": [
+        "codec.rs",
+        "controller.rs",
+        "interface.rs",
+        "lib.rs"
+      ],
+      "deps": []
+    },
+    {
+      "name": "openlights-cli",
+      "manifest": "crates/cli/Cargo.toml",
+      "modules": [
+        "lib.rs",
+        "main.rs"
+      ],
+      "deps": [
+        "openlights-artnet",
+        "openlights-engine",
+        "openlights-protocol"
+      ]
+    },
+    {
+      "name": "openlights-conformance",
+      "manifest": "tools/conformance/Cargo.toml",
+      "modules": [
+        "lib.rs",
+        "main.rs"
+      ],
+      "deps": []
+    },
+    {
+      "name": "openlights-engine",
+      "manifest": "crates/engine/Cargo.toml",
+      "modules": [
+        "channel_preset.rs",
+        "chaser.rs",
+        "clock.rs",
+        "collection.rs",
+        "doc.rs",
+        "edit.rs",
+        "fadechannel.rs",
+        "fixture_def.rs",
+        "genericfader.rs",
+        "lib.rs",
+        "lua_script.rs",
+        "mastertimer.rs",
+        "palette.rs",
+        "programmer.rs",
+        "rgbmatrix.rs",
+        "scene.rs",
+        "universe.rs",
+        "vc.rs",
+        "workspace.rs",
+        "xml.rs"
+      ],
+      "deps": []
+    },
+    {
+      "name": "openlights-protocol",
+      "manifest": "crates/protocol/Cargo.toml",
+      "modules": [
+        "dispatch.rs",
+        "layout.rs",
+        "lib.rs",
+        "schema.rs",
+        "server.rs"
+      ],
+      "deps": [
+        "openlights-engine"
+      ]
+    },
+    {
+      "name": "openlights-viewer",
+      "manifest": "tools/artnet-viewer/Cargo.toml",
+      "modules": [
+        "main.rs",
+        "view.rs"
+      ],
+      "deps": [
+        "openlights-artnet"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "openlights-app",
+      "to": "openlights-cli"
+    },
+    {
+      "from": "openlights-cli",
+      "to": "openlights-artnet"
+    },
+    {
+      "from": "openlights-cli",
+      "to": "openlights-engine"
+    },
+    {
+      "from": "openlights-cli",
+      "to": "openlights-protocol"
+    },
+    {
+      "from": "openlights-protocol",
+      "to": "openlights-engine"
+    },
+    {
+      "from": "openlights-viewer",
+      "to": "openlights-artnet"
+    }
+  ]
+}
