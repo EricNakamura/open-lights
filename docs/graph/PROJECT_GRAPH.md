@@ -15,14 +15,14 @@ Mapa de alto nível do workspace: o que cada nó possui e de quem depende.
 | `openlights-protocol` | `engine` | Contrato UI↔engine: `schema`/`dispatch`/`server`/`layout` + `README.md` (referência única) | inline (inclui completude do README) |
 | `openlights-cli` | `artnet`, `engine`, `protocol` | Host: runner headless, servidor WS, carrega/roda `.qxw`, grava captura | inline |
 | `openlights-app` | `cli` (+ `tauri`) | Shell Tauri (`main.rs`): engine em thread dedicada, injeta token | inline |
+| `openlights-conformance` (`tools/conformance`) | — | Comparador do harness (oráculo de conformidade) | inline |
+| `openlights-viewer` (`tools/artnet-viewer`) | `artnet` | Visualizador Art-Net no fio (binário separado) | inline |
 
 ## Nós (fora do Cargo)
 
 | Nó | Depende de | Possui | Testes |
 |---|---|---|---|
-| `ui/` | protocolo (WS) | React+Vite+Tailwind v4: `protocol.ts` (cliente), `store.ts` (`reduce`), `console/` (SHOW/SETUP+programmer), `setup/`, `lib/` (dip/patch/tap) | vitest (`*.test.ts[x]`) |
-| `tools/conformance` | — | Comparador do harness (oráculo de conformidade) | inline |
-| `tools/artnet-viewer` | `artnet` | Visualizador Art-Net no fio (binário separado) | inline |
+| `ui/` | protocolo (WS) | React+Vite+Tailwind v4: `protocol.ts` (cliente), `store.ts` (`reduce`), `console/` (SHOW/SETUP+programmer), `setup/`, `lib/` (dip/patch/tap). O npm **não** entra como nó (lockfile, não código) | vitest (`*.test.ts[x]`) |
 
 ## Arestas
 

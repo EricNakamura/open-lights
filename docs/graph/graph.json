@@ -95,32 +95,107 @@
       "deps": [
         "openlights-artnet"
       ]
+    },
+    {
+      "name": "ui",
+      "manifest": "ui/package.json",
+      "modules": [
+        "App.tsx",
+        "ContextMenus/ContextMenuRenderer.tsx",
+        "ContextMenus/VCContextMenu.tsx",
+        "ContextMenus/contextMenusTypes.ts",
+        "ContextMenus/openContextMenu.tsx",
+        "console/ConsoleApp.tsx",
+        "console/ConsoleContext.tsx",
+        "console/SectionHead.tsx",
+        "console/Shell.tsx",
+        "console/ShowScreen.tsx",
+        "console/SideDock.tsx",
+        "console/StatusBar.tsx",
+        "console/TopBar.tsx",
+        "console/bank/Bank.tsx",
+        "console/console.test.tsx",
+        "console/drawer/ProgrammerDrawer.tsx",
+        "console/grid/PlaybackGrid.tsx",
+        "console/pools/Pools.tsx",
+        "console/show.test.tsx",
+        "legacy/LegacyApp.tsx",
+        "lib/dip.test.ts",
+        "lib/dip.ts",
+        "lib/kinds.ts",
+        "lib/patch.test.ts",
+        "lib/patch.ts",
+        "lib/tap.test.ts",
+        "lib/tap.ts",
+        "main.tsx",
+        "protocol.ts",
+        "screens/Editors.tsx",
+        "screens/Monitor.tsx",
+        "screens/SimpleDesk.tsx",
+        "screens/VirtualConsole.test.tsx",
+        "screens/VirtualConsole.tsx",
+        "screens/editors.test.tsx",
+        "screens/screens.test.tsx",
+        "setup/Library.tsx",
+        "setup/SetupHeader.tsx",
+        "setup/SetupScreen.tsx",
+        "setup/format.ts",
+        "setup/modals/AddFixtureModal.tsx",
+        "setup/modals/FirstRunModal.tsx",
+        "setup/modals/Modal.tsx",
+        "setup/modals/OutputsModal.tsx",
+        "setup/patch/ConflictAlert.tsx",
+        "setup/patch/FixtureCard.tsx",
+        "setup/patch/PatchArea.tsx",
+        "setup/patch/UniverseRuler.tsx",
+        "setup/setup-s4.test.tsx",
+        "setup/setup.test.tsx",
+        "setup/tech/BulkBar.tsx",
+        "setup/tech/TechTable.tsx",
+        "setup/tech/TechView.tsx",
+        "store.test.ts",
+        "store.ts",
+        "test-setup.ts",
+        "vite-env.d.ts"
+      ],
+      "deps": []
     }
   ],
   "edges": [
     {
       "from": "openlights-app",
-      "to": "openlights-cli"
+      "to": "openlights-cli",
+      "via": "path"
     },
     {
       "from": "openlights-cli",
-      "to": "openlights-artnet"
+      "to": "openlights-artnet",
+      "via": "path"
     },
     {
       "from": "openlights-cli",
-      "to": "openlights-engine"
+      "to": "openlights-engine",
+      "via": "path"
     },
     {
       "from": "openlights-cli",
-      "to": "openlights-protocol"
+      "to": "openlights-protocol",
+      "via": "path"
     },
     {
       "from": "openlights-protocol",
-      "to": "openlights-engine"
+      "to": "openlights-engine",
+      "via": "path"
     },
     {
       "from": "openlights-viewer",
-      "to": "openlights-artnet"
+      "to": "openlights-artnet",
+      "via": "path"
+    },
+    {
+      "from": "ui",
+      "to": "openlights-protocol",
+      "via": "websocket"
     }
   ]
 }
