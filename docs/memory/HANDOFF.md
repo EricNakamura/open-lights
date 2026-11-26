@@ -16,6 +16,7 @@
 - **Issue 13 fechada (UPDATE)**: carregar a cena no programmer (menu de contexto da célula → `programmer.load_scene`) e `programmer.update` gravando **só os canais alterados** desde o load; `programmer.state` ganhou `origin`; STORE/UPDATE reemitem o estado do programmer. Decisões com o Eric; origem paleta movida para a issue 21. Testes: engine 126, protocol 24, cli 10, UI 63; QA WS real (load → set → update → save → reload).
 - **Issue 22 fechada (corte do legado)**: rota dos Editores (F2) removida do app; `App`/`ConsoleApp`/`ShowScreen`/`PlaybackGrid` sem `onEditFunction`; `query.widgets` saiu do boot; menu da célula ganhou **Renomear…** (inline) e **Apagar** (confirmação em 2 toques — `prompt`/`confirm` não existem no WebView2). Telas clássicas em **quarentena**. Lacunas viraram issues 25 (velocidades da cena), 26 (editor de matriz), 27 (DESK no SETUP técnico). Grafo derivado inalterado (sem nova fronteira de crate/módulo).
 - **Issue 25 fechada (TEMPO do drawer)**: FADE/DELAY editam a cena carregada no programmer (origem do UPDATE) via `function.set_speed`, commit no blur/Enter; FADE = FadeIn, DELAY = FadeOut (assumido: o engine não tem delay). Testes: UI 64, tsc limpo.
+- **Issue 26 fechada (editor de matriz)**: "Editar matriz…" no menu da célula abre o editor em **modal do console** (tempos em segundos, velocidade, modo/ordem/blend/direção, cores, propriedades, preview animado a 120 ms). `SpeedInput` extraído para `ui/src/console/SpeedInput.tsx` e reusado pelo drawer e pelo modal. Testes: UI 65, tsc limpo.
 
 ## Tentativas descartadas / problemas
 

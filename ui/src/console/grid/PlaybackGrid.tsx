@@ -57,6 +57,7 @@ export function PlaybackGrid({
   storeArmed,
   hasProgrammer,
   client,
+  onEditMatrix,
 }: {
   functions: FunctionInfo[];
   pages: ConsolePageInfo[];
@@ -65,6 +66,7 @@ export function PlaybackGrid({
   storeArmed: boolean;
   hasProgrammer: boolean;
   client: EngineClient;
+  onEditMatrix: (id: number) => void;
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number; fn: FunctionInfo } | null>(null);
   const [editing, setEditing] = useState<{ id: number; mode: CellEdit } | null>(null);
@@ -141,6 +143,18 @@ export function PlaybackGrid({
                 className="w-full rounded px-2 py-1.5 text-left text-[11px] text-ink-label hover:bg-control"
               >
                 Carregar no programmer
+              </button>
+            )}
+            {menu.fn.kind === "RGBMatrix" && (
+              <button
+                role="menuitem"
+                onClick={() => {
+                  setMenu(null);
+                  onEditMatrix(menu.fn.id);
+                }}
+                className="w-full rounded px-2 py-1.5 text-left text-[11px] text-ink-label hover:bg-control"
+              >
+                Editar matriz…
               </button>
             )}
             <button

@@ -410,6 +410,60 @@ describe("SHOW · LIVE (S1)", () => {
     expect(sent).toContainEqual({ cmd: "function.set_speed", id: 0, fade_out: 1500 });
   });
 
+  it("menu da célula abre o editor de matriz no console (issue 26)", () => {
+    const { container, sent, store } = setup();
+    const cell = container.querySelector('[aria-label="Cena 02 PISCO A"]') as HTMLElement;
+    act(() =>
+      cell.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+    );
+    const item = [...container.querySelectorAll('[role="menuitem"]')].find(
+      (button) => button.textContent === "Editar matriz…",
+    ) as HTMLElement;
+    act(() => item.click());
+    expect(container.querySelector('[role="dialog"]')).toBeTruthy();
+    expect(sent).toContainEqual({ cmd: "query.rgbmatrix", id: 4 });
+
+    act(() =>
+      store.apply({
+        event: "rgbmatrix.state",
+        id: 4,
+        name: "PISCO A",
+        fade_in: 0,
+        fade_out: 0,
+        duration: 1000,
+        speed_multiplier: 1,
+        blend_mode: "normal",
+        control_mode: "rgb",
+        fixture_group: 0,
+        run_order: "loop",
+        backward: false,
+        colors: [{ index: 0, argb: 0xffff0000 }],
+        properties: [],
+      }),
+    );
+    const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.textContent).toContain("Matriz · PISCO A");
+    expect((dialog.querySelector('input[aria-label="Duração"]') as HTMLInputElement).value).toBe("1.0");
+    expect(dialog.querySelector('input[aria-label="Cor 0"]')).toBeTruthy();
+
+    // Ordem → rgbmatrix.set_option (nome do fork, capitalizado).
+    const order = dialog.querySelector('select[aria-label="Ordem"]') as HTMLSelectElement;
+    const selectSetter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
+    act(() => {
+      selectSetter.call(order, "ping_pong");
+      order.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(sent).toContainEqual({
+      cmd: "rgbmatrix.set_option",
+      id: 4,
+      tag: "RunOrder",
+      value: "PingPong",
+    });
+
+    act(() => (dialog.querySelector('button[aria-label="Fechar"]') as HTMLElement).click());
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   it("menu da célula: renomear inline e apagar com confirmação (issue 22)", () => {
     const { container, sent } = setup();
     const cell = () =>

@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { EngineClient } from "../../protocol";
 import { AppStore } from "../../store";
 import { tapBpm } from "../../lib/tap";
+import { SpeedInput } from "../SpeedInput";
 import { useConsole } from "../ConsoleContext";
 
 export function ProgrammerDrawer({
@@ -315,58 +316,6 @@ export function ProgrammerDrawer({
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
     <span className="text-[10px] tracking-[0.1em] text-muted uppercase">{children}</span>
-  );
-}
-
-/// Tempo da cena em segundos (1 casa; ms no protocolo), commit no blur/Enter —
-/// digitar não dispara comando a cada tecla. Sem `value` fica desabilitado
-/// (nenhuma cena carregada).
-function SpeedInput({
-  label,
-  title,
-  value,
-  onCommit,
-}: {
-  label: string;
-  title: string;
-  value?: number;
-  onCommit: (ms: number) => void;
-}) {
-  const [local, setLocal] = useState("0.0");
-  const disabled = value === undefined;
-  useEffect(() => {
-    if (value !== undefined) setLocal((value / 1000).toFixed(1));
-  }, [value]);
-  const commit = () => {
-    if (value === undefined) return;
-    const ms = Math.round(Math.max(0, Number(local) || 0) * 1000);
-    if (ms !== value) onCommit(ms);
-    else setLocal((value / 1000).toFixed(1));
-  };
-  return (
-    <label className="flex items-center gap-1 text-[9px] text-dim">
-      {label}
-      <span className="flex items-center gap-0.5">
-        <input
-          aria-label={label}
-          title={title}
-          type="number"
-          min={0}
-          step={0.1}
-          disabled={disabled}
-          value={local}
-          onChange={(event) => setLocal(event.target.value)}
-          onBlur={commit}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") commit();
-          }}
-          className={`h-6 w-[52px] rounded border border-line bg-field px-1 text-right font-mono text-[10px] ${
-            disabled ? "text-dim" : "text-ink"
-          }`}
-        />
-        <span className="font-mono text-[9px]">s</span>
-      </span>
-    </label>
   );
 }
 

@@ -12,6 +12,7 @@ import { Bank } from "./bank/Bank";
 import { useConsole, type ConsoleMode } from "./ConsoleContext";
 import { ProgrammerDrawer } from "./drawer/ProgrammerDrawer";
 import { PlaybackGrid } from "./grid/PlaybackGrid";
+import { MatrixEditor } from "./modals/MatrixEditor";
 import { Pools } from "./pools/Pools";
 import { StatusBar } from "./StatusBar";
 
@@ -43,6 +44,7 @@ export function ShowScreen({
   const { mode, storeArmed } = useConsole();
   const blind = state.blind;
   const [bankHeight, setBankHeight] = useState(() => storedBankHeight(mode));
+  const [matrixEditor, setMatrixEditor] = useState<number | null>(null);
   const drag = useRef<{ y: number; start: number } | null>(null);
 
   // Cada modo lembra a própria altura (o EDIT começa menor).
@@ -97,6 +99,7 @@ export function ShowScreen({
             storeArmed={storeArmed}
             hasProgrammer={state.programmer.values.length > 0}
             client={client}
+            onEditMatrix={setMatrixEditor}
           />
         </div>
         <div
@@ -157,6 +160,14 @@ export function ShowScreen({
           />
         )}
       </section>
+      {matrixEditor !== null && (
+        <MatrixEditor
+          id={matrixEditor}
+          store={store}
+          client={client}
+          onClose={() => setMatrixEditor(null)}
+        />
+      )}
     </div>
   );
 }
