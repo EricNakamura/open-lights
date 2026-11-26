@@ -37,7 +37,7 @@ ui ──(WS: crates/protocol/README.md)──▶ protocol
 
 ## Fluxos que cruzam nós
 
-- **Comando/evento UI↔engine** → skill `protocolo` (`schema`→`dispatch`→`README`→`ui/protocol.ts`→`ui/store.ts`→testes).
-- **Edição no `.qxw`** → skill `qxw-edicao` (`engine/edit.rs`→`workspace`/`doc`→`dispatch`→host→round-trip).
+- **Comando/evento UI↔engine** → skill `protocolo` (`schema`→`dispatch`→`README`→`ui/src/protocol.ts`→`ui/src/store.ts`→testes).
+- **Edição no `.qxw`** → skill `qxw-edicao` (`crates/engine/src/edit.rs`→`workspace`/`doc`→`dispatch`→host→round-trip).
 - **Tela do console** → skill `console-ui` (`ui/src/console|setup`).
 - **Núcleo semântico** (fades/prioridades/ordem de tick) → gate do oráculo em `.scratch/construcao/notes/gate-*/run-gate.sh` + ADR-0002/0004.
