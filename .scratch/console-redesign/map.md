@@ -13,7 +13,7 @@ Handoff: este mapa + `research/01-referencia.md` (tokens, copy, estrutura do `.f
 - **Semântica com o fork** (`/Users/ericbafa/www/qlcplus-LEGACY`): `QLCPalette` (`engine/src/qlcpalette.{h,cpp}`) é a base das paletas (tipos, XML, `valuesFromFixtures`); `FixtureGroup`/`ChannelsGroup` são os pools de grupos. **O console (pools/programmer/blind) não existe no C++** — o design é a fonte; precedente já registrado no esforço `.scratch/virtual-console` ("M2/M3 adotados no Open Lights antes de existirem no C++"). Sem oráculo ⇒ testes próprios + comparação visual.
 - **Estilo**: Tailwind v4 em tudo (`@theme` para tokens); fontes empacotadas no app offline — Inter + JetBrains Mono (OFL) em `ui/public/fonts` com `@font-face`. Sem CSS por classe novo; o CSS antigo só sobrevive enquanto existir tela antiga montada.
 - **Aceite**: comparação tela a tela com os renders da referência (regeneráveis pelo pipeline do `research/01-referencia.md`); sem pixel-diff.
-- **Trabalho não commitado**: há mudanças pendentes (VC + ContextMenus, `ui_ux/`, `openlight_ui.figcraft`). Antes de qualquer mudança: commit único para não perder nada. A VC-canvas fica **desmontada** do nav (issue 22 decide o destino).
+- **Trabalho não commitado**: há mudanças pendentes (VC + ContextMenus, `ui_ux/`, `openlight_ui.figcraft`). Antes de qualquer mudança: commit único para não perder nada. As telas clássicas (VC/Simple Desk/Monitor/Editores) e os ContextMenus ficaram em **quarentena** (issue 22 fechada) — fora do app, no repo.
 - **Fora de escopo deste esforço**: entradas externas, i18n, touch, temas opt-in, paridade de escrita `.qxw` do redesenho (só leitura + campos opcionais).
 
 ## Decisões fechadas (22/nov/2026)
@@ -74,8 +74,8 @@ Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível ent
 ## Issues
 
 **Deste passe**: 01–10 (ver `issues/`).
-**Futuro (needs-triage)**: 11 fanning de paletas · 14 assistente "gerar console automático" · 17 importar .GDTF/.QXF · 18 SAÍDAS: protocolo/status por universo (USB-DMX etc.) · 20 blind por-programmer · 21 posições/Shutter/Gobo/Zoom aplicáveis + edição de paletas na UI (recebeu o STORE/UPDATE com origem paleta da 13) · 22 destino de Simple Desk/Monitor/VC clássica · 23 INV/SWAP/CURVA em lote.
-**Feitas depois do passe**: 15, 16, 19, 24, 12 e 13.
+**Futuro (needs-triage)**: 11 fanning de paletas · 14 assistente "gerar console automático" · 17 importar .GDTF/.QXF · 18 SAÍDAS: protocolo/status por universo (USB-DMX etc.) · 20 blind por-programmer · 21 posições/Shutter/Gobo/Zoom aplicáveis + edição de paletas na UI (recebeu o STORE/UPDATE com origem paleta da 13) · 23 INV/SWAP/CURVA em lote · 25 velocidades da cena (FadeIn/Out/Duration no drawer) · 26 editor de matriz RGBMatrix no console · 27 DESK (override por canal) no SETUP técnico.
+**Feitas depois do passe**: 15, 16, 19, 24, 12, 13 e 22 (corte do legado + quarentena).
 
 ## Comments
 
@@ -89,3 +89,5 @@ Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível ent
 - **26/nov/2026 — issue 13 (parte)**: STORE sobre célula ocupada reescreve a cena vinculada (mesmo id/nome) em vez de criar outra — antes a cena anterior ficava órfã e reaparecia preenchendo outra célula. Engine `console_cell_scene`/`scene_clear_values`; host `ProgrammerStore` substitui quando o slot tem cena; UI grava com STORE armado sobre célula de cena. Falta o UPDATE (exige rastrear a cena carregada no programmer) e STORE de paleta. Testes: engine 124, UI 61.
 
 - **26/nov/2026 — issue 13 fechada (UPDATE)**: carregar a cena no programmer (menu de contexto da célula) e UPDATE gravando só os canais alterados desde o load; `programmer.state` ganhou `origin`; STORE/UPDATE reemitem o estado do programmer (a UI ficava velha depois do STORE). Decisões com o Eric: sem diálogo de confirmação; só alterados; origem paleta movida para a 21. QA WS real: 32 valores, só o alterado mudou, persistiu no reload. Testes: Rust 126+24+10, UI 63.
+
+- **26/nov/2026 — issue 22 fechada (corte do legado)**: a rota interna dos Editores (F2) morreu; `App`/`ConsoleApp`/`ShowScreen`/`PlaybackGrid` sem legado; o menu da célula virou a casa das ações (Carregar no programmer/Renomear inline/Apagar em 2 toques — sem `prompt`/`confirm`, que não existem no WebView2); `query.widgets` saiu do boot. VC/SimpleDesk/Monitor/Editores + ContextMenus em **quarentena** (fora do app, código e testes no repo). Lacunas viraram issues **25** (velocidades), **26** (editor de matriz) e **27** (DESK no SETUP técnico). Testes: UI 63, tsc limpo.

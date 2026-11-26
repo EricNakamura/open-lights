@@ -1,6 +1,5 @@
 //! Rota do console: SHOW (LIVE/EDIT) ⇄ SETUP. As telas clássicas saíram da
-//! navegação (issue 22); os editores abrem numa rota interna pelo menu de
-//! contexto da célula.
+//! navegação e do app (issue 22 — quarentena em `ui/src/screens`).
 
 import { useState } from "react";
 import type { EngineClient } from "../protocol";
@@ -12,11 +11,9 @@ import { ShowScreen } from "./ShowScreen";
 export function ConsoleApp({
   store,
   client,
-  onEditFunction,
 }: {
   store: AppStore;
   client: EngineClient;
-  onEditFunction: () => void;
 }) {
   const [view, setView] = useState<"show" | "setup">("show");
   if (view === "setup") {
@@ -24,7 +21,7 @@ export function ConsoleApp({
   }
   return (
     <Shell store={store} client={client} onSetup={() => setView("setup")}>
-      <ShowScreen store={store} client={client} onEditFunction={onEditFunction} />
+      <ShowScreen store={store} client={client} />
     </Shell>
   );
 }

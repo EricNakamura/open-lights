@@ -1,5 +1,9 @@
 //! Editores (F2): cenas (valores/velocidades/dump), matrizes (opções, cores,
 //! propriedades e preview por fase) e visão de patch. Tudo pelo protocolo.
+//!
+//! **Quarentena (issue 22)**: fora do app; renomear/apagar foram migrados para
+//! o menu da célula. As lacunas viraram as issues 25 (velocidades) e 26
+//! (editor de matriz).
 
 import { useEffect, useRef, useState } from "react";
 import type { EngineClient } from "../protocol";

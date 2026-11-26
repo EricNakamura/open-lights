@@ -2,7 +2,7 @@
 //! os critérios da issue 03 (kind/estado das células, toggle, criação/storage,
 //! fader e metas).
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Command, EngineClient, WidgetInfo } from "../protocol";
@@ -103,9 +103,8 @@ function setup() {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  const onEditFunction = vi.fn();
-  act(() => root.render(<ConsoleApp store={store} client={client} onEditFunction={onEditFunction} />));
-  return { container, sent, store, root, onEditFunction };
+  act(() => root.render(<ConsoleApp store={store} client={client} />));
+  return { container, sent, store, root };
 }
 
 /// Abre a nomeação inline de uma célula vazia e confirma.
@@ -370,20 +369,59 @@ describe("SHOW · LIVE (S1)", () => {
     expect(bank().style.height).toBe("176px");
   });
 
-  it("menu de contexto da célula abre o editor (rota interna)", () => {
-    const { container, onEditFunction } = setup();
-    const cell = container.querySelector('[aria-label="Cena 01 ABERTURA"]') as HTMLElement;
+  it("menu da célula: renomear inline e apagar com confirmação (issue 22)", () => {
+    const { container, sent } = setup();
+    const cell = () =>
+      container.querySelector('[aria-label="Cena 01 ABERTURA"]') as HTMLElement;
+    const openMenu = () =>
+      act(() =>
+        cell().dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        ),
+      );
+    const menuItem = (label: string) =>
+      [...container.querySelectorAll('[role="menuitem"]')].find(
+        (button) => button.textContent === label,
+      ) as HTMLElement;
+
+    // A rota dos editores clássicos não existe mais (issue 22).
+    openMenu();
+    expect(menuItem("Editar cena (F2)")).toBeUndefined();
+    act(() => container.querySelector(".fixed.inset-0")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+
+    // Renomear: input inline com o nome atual → function.rename.
+    openMenu();
+    act(() => menuItem("Renomear…").click());
+    const input = container.querySelector('input[aria-label="Nome da função"]') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(input, "NOVA ABERTURA");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     act(() =>
-      cell.dispatchEvent(
-        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      (container.querySelector('form[aria-label^="Renomear"]') as HTMLFormElement).dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
       ),
     );
-    const item = [...container.querySelectorAll('[role="menuitem"]')].find((button) =>
-      button.textContent?.includes("Editar cena"),
-    )!;
-    expect(item).toBeTruthy();
-    act(() => item.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    expect(onEditFunction).toHaveBeenCalled();
+    expect(sent).toContainEqual({ cmd: "function.rename", id: 0, name: "NOVA ABERTURA" });
+
+    // Apagar pede um segundo toque: Cancelar não apaga…
+    openMenu();
+    act(() => menuItem("Apagar").click());
+    const confirm = () =>
+      container.querySelector('[aria-label="Apagar ABERTURA"]') as HTMLElement;
+    act(() => (confirm().querySelector('[aria-label="Cancelar"]') as HTMLElement).click());
+    expect(sent).not.toContainEqual({ cmd: "function.delete", id: 0 });
+
+    // …e o "Apagar" da confirmação dispara.
+    openMenu();
+    act(() => menuItem("Apagar").click());
+    act(() =>
+      ([...confirm().querySelectorAll("button")].find(
+        (button) => button.textContent === "Apagar",
+      ) as HTMLElement).click(),
+    );
+    expect(sent).toContainEqual({ cmd: "function.delete", id: 0 });
   });
 
   it("bancada: master do grupo, drag e FLASH; pool alterna seleção", () => {

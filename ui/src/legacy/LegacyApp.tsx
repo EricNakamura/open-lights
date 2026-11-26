@@ -1,6 +1,8 @@
 //! Telas clássicas (VC / Simple Desk / Monitor / Editores) com o shell antigo
-//! — Design/Operate, Blackout, Panic e GM. Fora da navegação até a issue 22;
-//! o console não as substitui ainda.
+//! — Design/Operate, Blackout, Panic e GM.
+//!
+//! **Quarentena (issue 22)**: fora do app — nada monta isto desde o corte da
+//! rota interna; não religar sem decisão nova no esforço console-redesign.
 
 import { useState } from "react";
 import type { EngineClient } from "../protocol";

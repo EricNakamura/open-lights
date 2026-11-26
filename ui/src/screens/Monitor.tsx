@@ -1,5 +1,8 @@
 //! Monitor (v1): valores DMX (pós-GM) por universo, em bancos de 64 canais,
 //! atualizados pelo stream a 25 Hz.
+//!
+//! **Quarentena (issue 22)**: fora do app — a régua do SETUP e o DMX OUT do
+//! drawer cobrem o papel.
 
 import { useEffect } from "react";
 import { useState } from "react";

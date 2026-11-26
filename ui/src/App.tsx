@@ -1,12 +1,12 @@
-//! App: conexão com o engine + rota principal (console ⇄ telas clássicas). O
-//! token vem do shell (query string na v1; o Tauri injeta depois).
+//! App: conexão com o engine + rota principal (console SHOW/SETUP). As telas
+//! clássicas foram desativadas na issue 22 (quarentena em `ui/src/screens` e
+//! `ui/src/legacy`) — nada no app as monta. O token vem do shell (query string
+//! na v1; o Tauri injeta depois).
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo } from "react";
 import { EngineClient } from "./protocol";
 import { AppStore } from "./store";
 import { ConsoleApp } from "./console/ConsoleApp";
-import { LegacyApp, type LegacyScreen } from "./legacy/LegacyApp";
-import ContextMenuRenderer from "./ContextMenus/ContextMenuRenderer";
 
 /// O shell (Tauri) injeta `window.__OPENLIGHTS__` antes da página; no dev o
 /// token/porta vêm da query string.
@@ -30,13 +30,10 @@ function connectionParams() {
 export function App() {
   const { url, token } = useMemo(connectionParams, []);
   const store = useMemo(() => new AppStore(), []);
-  const [legacy, setLegacy] = useState<LegacyScreen | null>(null);
-  const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const client = useMemo(() => new EngineClient(url, token, { onEvent: (event) => {
     store.apply(event);
     if (event.event === "welcome") {
       client.send({ cmd: "query.state" });
-      client.send({ cmd: "query.widgets" });
       client.send({ cmd: "query.functions" });
       client.send({ cmd: "query.fixtures" });
       client.send({ cmd: "query.patch" });
@@ -53,20 +50,5 @@ export function App() {
     return () => client.close();
   }, [client]);
 
-  return (
-    <>
-      {legacy !== null ? (
-        <LegacyApp
-          store={store}
-          client={client}
-          state={state}
-          onBack={() => setLegacy(null)}
-          only={legacy}
-        />
-      ) : (
-        <ConsoleApp store={store} client={client} onEditFunction={() => setLegacy("editors")} />
-      )}
-      <ContextMenuRenderer client={client} />
-    </>
-  );
+  return <ConsoleApp store={store} client={client} />;
 }

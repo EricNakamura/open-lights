@@ -6,6 +6,10 @@
 //! Com uma página de console (issue 12) o slot de cada função vem do `.qxw`;
 //! funções sem vínculo preenchem as lacunas, então nada some ao migrar um show
 //! sequencial. Cada célula criada vincula a cena ao slot (page/slot no comando).
+//!
+//! O menu da célula é a casa das ações por função (issue 22): carregar no
+//! programmer (UPDATE), renomear e apagar — sem `prompt`/`confirm` (não existem
+//! no WebView2): renomear é input inline e apagar pede um segundo toque.
 
 import type { ConsolePageInfo, EngineClient, FunctionInfo, SceneStateEvent } from "../../protocol";
 import { useState } from "react";
@@ -53,7 +57,6 @@ export function PlaybackGrid({
   storeArmed,
   hasProgrammer,
   client,
-  onEditFunction,
 }: {
   functions: FunctionInfo[];
   pages: ConsolePageInfo[];
@@ -62,11 +65,15 @@ export function PlaybackGrid({
   storeArmed: boolean;
   hasProgrammer: boolean;
   client: EngineClient;
-  onEditFunction: () => void;
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number; fn: FunctionInfo } | null>(null);
+  const [editing, setEditing] = useState<{ id: number; mode: CellEdit } | null>(null);
   const page = pages[0];
   const slots = consoleSlots(functions, page);
+  const openEdit = (fn: FunctionInfo, mode: CellEdit) => {
+    setMenu(null);
+    setEditing({ id: fn.id, mode });
+  };
   return (
     <div className="flex min-h-0 flex-col px-4 pt-4">
       <SectionHead
@@ -86,6 +93,8 @@ export function PlaybackGrid({
               storeArmed={storeArmed}
               hasProgrammer={hasProgrammer}
               client={client}
+              editing={editing?.id === fn.id ? editing.mode : null}
+              onEdit={(mode) => (mode ? openEdit(fn, mode) : setEditing(null))}
               onContext={(event) => {
                 event.preventDefault();
                 setMenu({
@@ -136,13 +145,17 @@ export function PlaybackGrid({
             )}
             <button
               role="menuitem"
-              onClick={() => {
-                setMenu(null);
-                onEditFunction();
-              }}
+              onClick={() => openEdit(menu.fn, "rename")}
               className="w-full rounded px-2 py-1.5 text-left text-[11px] text-ink-label hover:bg-control"
             >
-              {menu.fn.kind === "RGBMatrix" ? "Editar matriz (F2)" : "Editar cena (F2)"}
+              Renomear…
+            </button>
+            <button
+              role="menuitem"
+              onClick={() => openEdit(menu.fn, "delete")}
+              className="w-full rounded px-2 py-1.5 text-left text-[11px] text-danger hover:bg-control"
+            >
+              Apagar
             </button>
           </div>
         </>
@@ -150,6 +163,8 @@ export function PlaybackGrid({
     </div>
   );
 }
+
+type CellEdit = "rename" | "delete";
 
 function SceneCell({
   index,
@@ -160,6 +175,8 @@ function SceneCell({
   storeArmed,
   hasProgrammer,
   client,
+  editing,
+  onEdit,
   onContext,
 }: {
   index: number;
@@ -170,6 +187,8 @@ function SceneCell({
   storeArmed: boolean;
   hasProgrammer: boolean;
   client: EngineClient;
+  editing: CellEdit | null;
+  onEdit: (mode: CellEdit | null) => void;
   onContext: (event: React.MouseEvent) => void;
 }) {
   const tone = kindTone(fn.kind);
@@ -177,6 +196,13 @@ function SceneCell({
   const number = String(index + 1).padStart(2, "0");
   // STORE armado sobre uma cena ocupada reescreve a cena vinculada (issue 13).
   const storeIntoCell = storeArmed && hasProgrammer && fn.kind === "Scene";
+
+  if (editing === "rename") {
+    return <RenameForm fn={fn} client={client} onClose={() => onEdit(null)} />;
+  }
+  if (editing === "delete") {
+    return <DeleteConfirm fn={fn} client={client} onClose={() => onEdit(null)} />;
+  }
   return (
     <button
       data-tone={tone}
@@ -214,6 +240,103 @@ function SceneCell({
         )}
       </span>
     </button>
+  );
+}
+
+/// Renomear inline (issue 22): o WebView2 não tem `prompt`; o input entra na
+/// própria célula, como a nomeação das células vazias.
+function RenameForm({
+  fn,
+  client,
+  onClose,
+}: {
+  fn: FunctionInfo;
+  client: EngineClient;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(fn.name);
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const trimmed = name.trim();
+        if (!trimmed) return;
+        client.send({ cmd: "function.rename", id: fn.id, name: trimmed });
+        onClose();
+      }}
+      aria-label={`Renomear ${fn.name}`}
+      className="flex h-20 w-full flex-col justify-between rounded-lg border border-edit bg-field p-1.5"
+    >
+      <input
+        autoFocus
+        value={name}
+        aria-label="Nome da função"
+        onChange={(event) => setName(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") onClose();
+        }}
+        className="w-full rounded border border-line bg-control px-1 py-0.5 text-[10px] text-ink"
+      />
+      <div className="flex gap-1">
+        <button
+          type="submit"
+          className="h-5 flex-1 rounded bg-edit text-[9px] font-medium text-app uppercase"
+        >
+          Renomear
+        </button>
+        <button
+          type="button"
+          aria-label="Cancelar"
+          onClick={onClose}
+          className="h-5 w-6 rounded border border-line bg-control text-[9px] text-dim"
+        >
+          ✕
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/// Apagar com confirmação em dois toques (issue 22) — sem `confirm` do
+/// WebView2; substitui o apagar direto dos editores clássicos.
+function DeleteConfirm({
+  fn,
+  client,
+  onClose,
+}: {
+  fn: FunctionInfo;
+  client: EngineClient;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      aria-label={`Apagar ${fn.name}`}
+      className="flex h-20 w-full flex-col justify-between rounded-lg border border-danger bg-field p-1.5"
+    >
+      <span className="min-w-0 truncate text-[10px] text-danger">
+        apagar «{fn.name}»?
+      </span>
+      <div className="flex gap-1">
+        <button
+          type="button"
+          onClick={() => {
+            client.send({ cmd: "function.delete", id: fn.id });
+            onClose();
+          }}
+          className="h-5 flex-1 rounded bg-danger text-[9px] font-medium text-app uppercase"
+        >
+          Apagar
+        </button>
+        <button
+          type="button"
+          aria-label="Cancelar"
+          onClick={onClose}
+          className="h-5 w-6 rounded border border-line bg-control text-[9px] text-dim"
+        >
+          ✕
+        </button>
+      </div>
+    </div>
   );
 }
 

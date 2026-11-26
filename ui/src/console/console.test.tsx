@@ -1,7 +1,7 @@
 //! Smoke do shell do console (S0): header, dock, status e os comandos que já
 //! existem (MASTER/BLACKOUT). O conteúdo do SHOW/SETUP chega nas fatias S1–S4.
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Command, EngineClient } from "../protocol";
@@ -31,9 +31,8 @@ function setup() {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  const onEditFunction = vi.fn();
-  act(() => root.render(<ConsoleApp store={store} client={client} onEditFunction={onEditFunction} />));
-  return { container, sent, root, store, onEditFunction };
+  act(() => root.render(<ConsoleApp store={store} client={client} />));
+  return { container, sent, root, store };
 }
 
 describe("console (shell S0)", () => {

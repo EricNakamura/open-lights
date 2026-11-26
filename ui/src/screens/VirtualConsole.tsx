@@ -1,5 +1,8 @@
 //! Tela da VC: renderiza o layout (geometria do .qxw) escalado para a janela e
 //! opera por `widget.press`/`set_value`/`preset`.
+//!
+//! **Quarentena (issue 22)**: fora do app; o destino da edição de layout é do
+//! esforço `.scratch/virtual-console` (ver issues/22 do console-redesign).
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { EngineClient, WidgetInfo } from "../protocol";

@@ -35,11 +35,9 @@ function storedBankHeight(mode: ConsoleMode): number {
 export function ShowScreen({
   store,
   client,
-  onEditFunction,
 }: {
   store: AppStore;
   client: EngineClient;
-  onEditFunction: () => void;
 }) {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const { mode, storeArmed } = useConsole();
@@ -99,7 +97,6 @@ export function ShowScreen({
             storeArmed={storeArmed}
             hasProgrammer={state.programmer.values.length > 0}
             client={client}
-            onEditFunction={onEditFunction}
           />
         </div>
         <div

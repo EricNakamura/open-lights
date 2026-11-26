@@ -1,6 +1,9 @@
 //! Simple Desk (v1): override por canal do universo selecionado, em bancos de
 //! 64 canais. Lê os valores DMX do stream do Monitor e escreve por
 //! `simpledesk.set_channel` (o engine aplica na prioridade máxima).
+//!
+//! **Quarentena (issue 22)**: fora do app; o destino do desk é a issue 27
+//! (DESK no SETUP técnico).
 
 import { useEffect, useState } from "react";
 import type { EngineClient } from "../protocol";
