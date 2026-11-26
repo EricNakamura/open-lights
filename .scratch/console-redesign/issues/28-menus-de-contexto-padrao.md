@@ -26,3 +26,7 @@ O `react-contexify` só é usado em `ui/src/ContextMenus/` — o menu da VC clá
 
 - A VC clássica perde o menu de contexto (quase tudo era `disabled`); continua em quarentena, fora do app.
 - Sem registry/provider global: menus seguem locais ao gatilho — o padrão é o lugar previsível (`console/menus/`) + renderer compartilhado.
+
+## Comments
+
+- 26/nov/2026: renderer extraído para a lib local `ui/packages/context-menu/` — ver issue 29.

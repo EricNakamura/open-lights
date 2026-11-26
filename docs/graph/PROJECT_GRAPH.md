@@ -22,7 +22,7 @@ Mapa de alto nível do workspace: o que cada nó possui e de quem depende.
 
 | Nó | Depende de | Possui | Testes |
 |---|---|---|---|
-| `ui/` | protocolo (WS) | React+Vite+Tailwind v4: `protocol.ts` (cliente), `store.ts` (`reduce`), `console/` (SHOW/SETUP+programmer), `setup/`, `lib/` (dip/patch/tap). O npm **não** entra como nó (lockfile, não código) | vitest (`*.test.ts[x]`) |
+| `ui/` | protocolo (WS) | React+Vite+Tailwind v4: `protocol.ts` (cliente), `store.ts` (`reduce`), `console/` (SHOW/SETUP+programmer), `setup/`, `lib/` (dip/patch/tap), `packages/` (libs locais em fonte TS, ex. `context-menu/`). O npm **não** entra como nó (lockfile, não código) | vitest (`*.test.ts[x]`) |
 
 ## Arestas
 

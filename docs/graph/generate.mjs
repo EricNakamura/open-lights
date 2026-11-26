@@ -54,7 +54,12 @@ if (existsSync(join(uiDir, "package.json"))) {
   nodes.push({
     name: "ui",
     manifest: "ui/package.json",
-    modules: listFiles(join(uiDir, "src"), [".ts", ".tsx"]),
+    // `src/` (app) + `packages/` (libs locais em fonte TS, ex. context-menu).
+    modules: ["src", "packages"]
+      .flatMap((dir) =>
+        listFiles(join(uiDir, dir), [".ts", ".tsx"]).map((file) => `${dir}/${file}`),
+      )
+      .sort(),
     deps: [],
   });
 }

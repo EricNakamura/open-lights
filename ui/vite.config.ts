@@ -1,12 +1,21 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import tailwindcss from '@tailwindcss/vite'
+import { fileURLToPath } from "node:url";
 
 const host = process.env.TAURI_DEV_HOST
 
 export default defineConfig({
   clearScreen: false,
   plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      // Lib local em fonte TS (sem build) — ver ui/packages/context-menu/README.md.
+      "@openlights/context-menu": fileURLToPath(
+        new URL("./packages/context-menu/src/index.ts", import.meta.url),
+      ),
+    },
+  },
   server: {
     port: 5174,
     strictPort: true,

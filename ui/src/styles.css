@@ -223,3 +223,14 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .monitor-cell.mid .cell-value { color: #d8dbe2; }
 .monitor-cell.high { background: #223328; border-color: var(--active); }
 .monitor-cell.high .cell-value { color: #8fe0b0; font-weight: 600; }
+
+/* Menu de contexto (@openlights/context-menu) — vars mapeadas nos tokens do console */
+:root {
+  --cm-bg: var(--color-surface);
+  --cm-fg: var(--color-ink-label);
+  --cm-border: var(--color-line);
+  --cm-hover: var(--color-control);
+  --cm-danger: var(--color-danger);
+  --cm-font-size: 11px;
+  --cm-min-width: 180px;
+}

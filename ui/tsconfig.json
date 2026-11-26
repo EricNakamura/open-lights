@@ -13,7 +13,10 @@
     "isolatedModules": true,
     "resolveJsonModule": true,
     "verbatimModuleSyntax": true,
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "@openlights/context-menu": ["./packages/context-menu/src/index.ts"]
+    }
   },
   "include": ["src"]
 }

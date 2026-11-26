@@ -1,10 +1,12 @@
-//! Menu de contexto da célula da grade PLAYBACK (issue 28) — aberto pelo
-//! `onContextMenu` de `grid/PlaybackGrid.tsx`; os itens variam com o tipo da
-//! função. Renomear/Apagar só trocam a célula para o modo inline (`prompt` e
-//! `confirm` não existem no WebView2).
+//! Menu de contexto da célula da grade PLAYBACK — a definição do menu (issues
+//! 28/29): itens e ações por tipo da função. O renderer vem da lib local
+//! `@openlights/context-menu` (`ui/packages/context-menu/`); aberto pelo
+//! `onContextMenu` de `grid/PlaybackGrid.tsx`.
+//! Renomear/Apagar só trocam a célula para o modo inline (`prompt` e `confirm`
+//! não existem no WebView2).
 
 import type { EngineClient, FunctionInfo } from "../../protocol";
-import { ContextMenu, type MenuItem } from "./ContextMenu";
+import { ContextMenu, type MenuItem } from "@openlights/context-menu";
 
 export function CellMenu({
   x,
@@ -37,5 +39,13 @@ export function CellMenu({
   }
   items.push({ label: "Renomear…", onSelect: onRename });
   items.push({ label: "Apagar", onSelect: onDelete, danger: true });
-  return <ContextMenu x={x} y={y} items={items} onClose={onClose} />;
+  return (
+    <ContextMenu
+      x={x}
+      y={y}
+      items={items}
+      label={`Ações de «${fn.name}»`}
+      onClose={onClose}
+    />
+  );
 }

@@ -10,10 +10,12 @@
 //! O menu da célula é a casa das ações por função (issue 22): carregar no
 //! programmer (UPDATE), renomear e apagar — sem `prompt`/`confirm` (não existem
 //! no WebView2): renomear é input inline e apagar pede um segundo toque.
-//! O menu em si vive padronizado em `../menus/` (issue 28).
+//! A definição do menu vive em `../menus/CellMenu.tsx`; o renderer vem da lib
+//! `@openlights/context-menu` (issue 29).
 
 import type { ConsolePageInfo, EngineClient, FunctionInfo, SceneStateEvent } from "../../protocol";
 import { useState } from "react";
+import { useContextMenu } from "@openlights/context-menu";
 import { kindTone, toneColor } from "../../lib/kinds";
 import { SectionHead } from "../SectionHead";
 import { CellMenu } from "../menus/CellMenu";
@@ -70,7 +72,7 @@ export function PlaybackGrid({
   client: EngineClient;
   onEditMatrix: (id: number) => void;
 }) {
-  const [menu, setMenu] = useState<{ x: number; y: number; fn: FunctionInfo } | null>(null);
+  const [menu, openMenu, closeMenu] = useContextMenu<FunctionInfo>();
   const [editing, setEditing] = useState<{ id: number; mode: CellEdit } | null>(null);
   const page = pages[0];
   const slots = consoleSlots(functions, page);
@@ -95,10 +97,7 @@ export function PlaybackGrid({
               client={client}
               editing={editing?.id === fn.id ? editing.mode : null}
               onEdit={(mode) => setEditing(mode ? { id: fn.id, mode } : null)}
-              onContext={(event) => {
-                event.preventDefault();
-                setMenu({ x: event.clientX, y: event.clientY, fn });
-              }}
+              onContext={(event) => openMenu(event, fn)}
             />
           ) : (
             <EmptyCell
@@ -114,14 +113,14 @@ export function PlaybackGrid({
       </div>
       {menu && (
         <CellMenu
-          x={menu.x}
-          y={menu.y}
-          fn={menu.fn}
+          x={menu.point.x}
+          y={menu.point.y}
+          fn={menu.payload}
           client={client}
-          onEditMatrix={() => onEditMatrix(menu.fn.id)}
-          onRename={() => setEditing({ id: menu.fn.id, mode: "rename" })}
-          onDelete={() => setEditing({ id: menu.fn.id, mode: "delete" })}
-          onClose={() => setMenu(null)}
+          onEditMatrix={() => onEditMatrix(menu.payload.id)}
+          onRename={() => setEditing({ id: menu.payload.id, mode: "rename" })}
+          onDelete={() => setEditing({ id: menu.payload.id, mode: "delete" })}
+          onClose={closeMenu}
         />
       )}
     </div>

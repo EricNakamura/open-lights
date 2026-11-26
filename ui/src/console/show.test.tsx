@@ -516,7 +516,11 @@ describe("SHOW · LIVE (S1)", () => {
     // A rota dos editores clássicos não existe mais (issue 22).
     openMenu();
     expect(menuItem("Editar cena (F2)")).toBeUndefined();
-    act(() => container.querySelector(".fixed.inset-0")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    act(() =>
+      container
+        .querySelector("[data-context-menu-backdrop]")!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true })),
+    );
 
     // Renomear: input inline com o nome atual → function.rename.
     openMenu();

@@ -25,7 +25,7 @@ Trabalho na UI do console (redesenho): SHOW/SETUP, pools, grade, bancadas, progr
 - Semântica do console (pools/programmer/blind) não existe no C++ → testes próprios + comparação visual (sem oráculo).
 - Fontes empacotadas offline (Inter/JetBrains Mono em `ui/public/fonts`).
 - Não reintroduza telas clássicas no nav (destino = issue 22).
-- **Menu de contexto** — renderer único em `ui/src/console/menus/ContextMenu.tsx`; cada menu é um `<Área>Menu.tsx` na mesma pasta (`CellMenu.tsx` é a referência). A tela só guarda `{ x, y, payload }` no `onContextMenu` e renderiza o menu — nada de markup de menu inline (issue 28).
+- **Menu de contexto** — renderer da lib local `@openlights/context-menu` (`ui/packages/context-menu/`, import por alias); cada menu é um `<Área>Menu.tsx` em `ui/src/console/menus/` (`CellMenu.tsx` é a referência) e a tela só chama `useContextMenu` no gatilho — nada de markup de menu inline (issues 28/29).
 
 ## Verificação
 

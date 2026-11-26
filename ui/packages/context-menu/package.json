@@ -1,0 +1,19 @@
+{
+  "name": "@openlights/context-menu",
+  "version": "0.1.0",
+  "description": "Menu de contexto React (fonte TS, zero runtime deps): posição clampada, teclado acessível, temas por CSS vars e cleanup sem vazamentos.",
+  "type": "module",
+  "sideEffects": false,
+  "license": "Apache-2.0",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "files": ["src", "README.md"],
+  "peerDependencies": {
+    "react": ">=18"
+  }
+}
