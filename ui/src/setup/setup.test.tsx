@@ -137,9 +137,12 @@ describe("SETUP · SIMPLES (S3)", () => {
     act(() => button(container, "← Voltar ao show").click());
     expect(onBack).toHaveBeenCalled();
 
+    // O importar está ativo (`.qxf` via seletor de arquivo — issue 17).
     const importButton = buttonContaining(container, "Importar .GDTF / .QXF");
-    expect(importButton.hasAttribute("disabled")).toBe(true);
-    expect(importButton.title).toBe("TODO issue 17");
+    expect(importButton.hasAttribute("disabled")).toBe(false);
+    expect(
+      container.querySelector('input[aria-label="Importar definição .qxf"]'),
+    ).toBeTruthy();
 
     const outputs = buttonContaining(container, "Saídas DMX / Rede");
     expect(outputs.hasAttribute("disabled")).toBe(false);
@@ -357,5 +360,22 @@ describe("SETUP · SIMPLES (S3)", () => {
     // Volta para SIMPLES e a régua/grade voltam.
     act(() => button(container, "Simples").click());
     expect(container.textContent).toContain("APARELHOS PATCHADOS");
+  });
+
+  it("importa .qxf pela Library (issue 17)", async () => {
+    const { container, sent } = setup();
+    const file = new File(["<FixtureDefinition/>"], "Nova.qxf", { type: "text/xml" });
+    const input = container.querySelector(
+      'input[aria-label="Importar definição .qxf"]',
+    ) as HTMLInputElement;
+    Object.defineProperty(input, "files", { value: [file] });
+    await act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(sent).toContainEqual({
+      cmd: "fixture_def.import",
+      filename: "Nova.qxf",
+      content: "<FixtureDefinition/>",
+    });
   });
 });

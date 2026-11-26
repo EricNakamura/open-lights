@@ -74,7 +74,7 @@ Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível ent
 ## Issues
 
 **Deste passe**: 01–10 (ver `issues/`).
-**Futuro (needs-triage)**: 17 importar .GDTF/.QXF · 18 SAÍDAS: protocolo/status por universo (USB-DMX etc.) · 20 blind por-programmer · 21 posições/Shutter/Gobo/Zoom aplicáveis + edição de paletas na UI (recebeu o STORE/UPDATE com origem paleta da 13) · 23 INV/SWAP/CURVA em lote.
+**Futuro (needs-triage)**: 17 importar .GDTF (o `.QXF` já entrou) · 18 SAÍDAS: protocolo/status por universo (USB-DMX etc.) · 20 blind por-programmer · 21 posições/Shutter/Gobo/Zoom aplicáveis + edição de paletas na UI (recebeu o STORE/UPDATE com origem paleta da 13) · 23 INV/SWAP/CURVA em lote.
 **Feitas depois do passe**: 15, 16, 19, 24, 12, 13, 22, 25 (TEMPO do drawer), 26 (editor de matriz), 27 (DESK no SETUP), 11 (fanning) e 14 (assistente "gerar console"). **A migração do legado está fechada** (nada clássico no app; quarentena no repo).
 
 ## Comments
@@ -101,3 +101,5 @@ Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível ent
 - **26/nov/2026 — issue 11 fechada (fanning)**: `values_from_fixtures` aplica fanning (Linear/Sine/Square/Saw portados fielmente; dimmer/color/pan/tilt/pan-tilt) e as posições vêm do `<Monitor><FxItem>` (Doc). Sem UI no v1 (decisão). Testes: engine 131 (5 novos).
 
 - **26/nov/2026 — issue 14 fechada (assistente)**: `console.generate` cria grupos por nome (Palco/Frente/Aéreo/Piso), 4 cenas prontas (3 cores via paletas temporárias + Strobo Rápido nos canais Shutter) e vincula nos primeiros slots vazios da página 0. O assistente agora abre com **palco patchado + console vazio** (uma vez por sessão). Testes: cli 12, protocol 24, UI 66.
+
+- **26/nov/2026 — issue 17 (parte: `.QXF`)**: `fixture_def.import` grava a def no diretório de definições, recarrega o catálogo e re-instancia o runtime; a Library abre um file picker `.qxf` (sem drag-and-drop). `.GDTF` segue pendente (container zip + tabela de atributos). Testes: cli 13, protocol 24, UI 67.

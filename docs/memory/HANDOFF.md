@@ -20,6 +20,7 @@
 - **Issue 27 fechada (DESK no SETUP)** e **migração do legado concluída**: modo DESK no header do SETUP (universo/banco de 64 canais, stream 25 Hz, soltar canal, Reset universo) — `ui/src/setup/desk/DeskView.tsx`. Nada clássico é montado no app; quarentena no repo. Testes: UI 66, tsc limpo.
 - **Issue 11 fechada (fanning de paletas)**: `Palette::values_from_fixtures` com `valueFactor` (Flat/Linear/Sine/Square/Saw), ordenação por posição (X/Y/Z asc/desc/centered) e `FanValue` por tipo; posições do `<Monitor><FxItem>` parseadas no `Doc` (`fixture_position`). UI fora do v1. Testes: engine 131.
 - **Issue 14 fechada (assistente)**: `console.generate` (grupos por nome com acento dobrado, 4 cenas — 3 cores + Strobo nos canais Shutter — e vínculo nos slots vazios da página 0) + assistente abrindo com palco patchado e console vazio. Testes: cli 12, protocol 24, UI 66.
+- **Issue 17 (parte `.QXF`)**: `fixture_def.import { filename, content }` — host valida (`FixtureDef::load`), grava no dir de definições, recarrega o cache e re-instancia o runtime; Library com file picker `.qxf` (sem drag-and-drop). `apply_edit`/`run_loop` agora levam `&mut FixtureDefCache` + `fixtures_dir`. **GDTF pendente** (container zip + tabela de atributos). Testes: cli 13, protocol 24, UI 67.
 
 ## Tentativas descartadas / problemas
 

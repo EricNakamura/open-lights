@@ -1,8 +1,18 @@
 # Importar .GDTF / .QXF
 
 Type: implement
-Status: needs-triage
+Status: in progress (`.QXF` feito; `.GDTF` pendente)
 Blocked by: —
+
+## Relatório — 26/nov/2026 (`.QXF`)
+
+- **Mudou**: comando `fixture_def.import { filename, content }` — o host valida com `FixtureDef::load`, grava no diretório de definições (`--fixtures`; só o basename, extensão `.qxf`, fallback `"Fabricante - Modelo.qxf"`), recarrega o catálogo (`load_defs`) e re-instancia o runtime (`reload_timer` — uma def nova passa a resolver fixtures antes sem def); emite `fixture_defs.list` + `fixtures.list`. UI: o dropzone da Library agora abre um `<input type="file" accept=".qxf">` (funciona no browser e no WebView; **drag-and-drop não entrou**, decisão) e manda o conteúdo pelo protocolo.
+- **Decisão**: o conteúdo viaja como string no JSON do WS (`.qxf` é XML texto pequeno); a UI lê com `File.text()` — sem plugin de dialog do Tauri.
+- **Arquivos**: `crates/protocol/src/{schema,dispatch}.rs`, `crates/protocol/README.md`, `crates/cli/src/lib.rs` (`fixture_def_import`; `apply_edit`/`run_project_request`/`run_loop` passaram a levar `&mut FixtureDefCache` + `fixtures_dir`), `ui/src/setup/Library.tsx`, `ui/src/protocol.ts` (+ testes).
+- **Verificação**: `cargo test --workspace` → cli 13 (1 novo: grava basename, recarrega o cache, erros de conteúdo/dir), protocol 24; `npm --prefix ui test` → 67 (1 novo: o input manda `fixture_def.import`); `tsc -b` limpo.
+- **Gotchas**: sem `--fixtures` o import responde erro claro; o SUBTITLE do dropzone deixou de ser o do design ("ou arraste arquivos aqui" → "toque para escolher") porque não há drag-and-drop.
+- **Pendente nesta issue (`.GDTF`)**: parser do container zip (`description.xml` → canais/modos) + tabela de atributos (referência: `plugins/gdtf` do fork), conversão para `FixtureDef` e gravação como `.qxf`; precisa de leitor de zip (dependência nova ou leitor mínimo).
+- **Próximo**: `.GDTF` (issue segue aberta).
 
 ## Contexto
 

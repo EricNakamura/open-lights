@@ -283,6 +283,10 @@ pub enum Command {
     /// Definições disponíveis (do `--fixtures`; para o diálogo de adicionar).
     #[serde(rename = "query.fixture_defs")]
     QueryFixtureDefs,
+    /// Importa uma definição `.qxf` (conteúdo cru; o host grava no diretório de
+    /// definições e recarrega o catálogo — issue 17).
+    #[serde(rename = "fixture_def.import")]
+    FixtureDefImport { filename: String, content: String },
     #[serde(rename = "query.scene")]
     QueryScene { id: u32 },
     #[serde(rename = "query.rgbmatrix")]
@@ -362,6 +366,7 @@ impl Command {
             Command::FixtureDelete { .. } => "fixture.delete",
             Command::FixtureSetMode { .. } => "fixture.set_mode",
             Command::QueryFixtureDefs => "query.fixture_defs",
+            Command::FixtureDefImport { .. } => "fixture_def.import",
             Command::QueryScene { .. } => "query.scene",
             Command::QueryRgbMatrix { .. } => "query.rgbmatrix",
             Command::QueryFixtures => "query.fixtures",

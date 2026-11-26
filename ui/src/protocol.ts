@@ -204,6 +204,7 @@ export type Command =
   | { cmd: "query.fixtures" }
   | { cmd: "query.patch" }
   | { cmd: "query.fixture_defs" }
+  | { cmd: "fixture_def.import"; filename: string; content: string }
   | { cmd: "query.groups" }
   | { cmd: "query.palettes" }
   | { cmd: "query.console" }

@@ -1,9 +1,10 @@
 //! Library do SETUP (referência quadro 04): busca client-side, importação
-//! (issue 17) e os genéricos rápidos filtrados pelas definições disponíveis.
+//! (issue 17: `.qxf` pelo seletor de arquivo; GDTF pendente) e os genéricos
+//! rápidos filtrados pelas definições disponíveis.
 //! O `+` abre o popover de adicionar da issue 09.
 
-import { useMemo, useState } from "react";
-import type { FixtureDefInfo, FixtureInfo } from "../protocol";
+import { useMemo, useRef, useState } from "react";
+import type { EngineClient, FixtureDefInfo, FixtureInfo } from "../protocol";
 import { SectionHead } from "../console/SectionHead";
 
 interface GenericRow {
@@ -119,13 +120,16 @@ function libraryRows(fixtures: FixtureInfo[]): LibraryRow[] {
 export function Library({
   fixtures,
   defs,
+  client,
   onAdd,
 }: {
   fixtures: FixtureInfo[];
   defs: FixtureDefInfo[];
+  client: EngineClient;
   onAdd: (target: AddTarget) => void;
 }) {
   const [query, setQuery] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
   const search = query.trim().toLowerCase();
   const allGenerics = useMemo(() => genericRows(defs), [defs]);
   const allLibrary = useMemo(() => libraryRows(fixtures), [fixtures]);
@@ -156,15 +160,29 @@ export function Library({
 
       <button
         type="button"
-        disabled
-        title="TODO issue 17"
-        className="flex cursor-not-allowed flex-col items-center gap-1 rounded-lg border border-dashed border-track px-3 py-3"
+        onClick={() => fileInput.current?.click()}
+        title="Importa um `.qxf` para o catálogo (o host grava e recarrega); GDTF pendente (issue 17)"
+        className="flex cursor-pointer flex-col items-center gap-1 rounded-lg border border-dashed border-track px-3 py-3 hover:border-edit"
       >
         <span className="text-[10.5px] font-medium tracking-[0.08em] text-ink-label uppercase">
           + Importar .GDTF / .QXF
         </span>
-        <span className="text-[10px] text-dim">ou arraste arquivos aqui</span>
+        <span className="text-[10px] text-dim">toque para escolher um arquivo .qxf</span>
       </button>
+      <input
+        ref={fileInput}
+        type="file"
+        accept=".qxf"
+        aria-label="Importar definição .qxf"
+        className="hidden"
+        onChange={async (event) => {
+          const file = event.target.files?.[0];
+          if (!file) return;
+          const content = await file.text();
+          client.send({ cmd: "fixture_def.import", filename: file.name, content });
+          event.target.value = "";
+        }}
+      />
 
       <section className="flex flex-col gap-2">
         <SectionHead label="GENÉRICOS RÁPIDOS" meta={`${generics.length}`} />

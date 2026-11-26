@@ -83,7 +83,7 @@ pub fn spawn_host(config: HostConfig) -> Result<HostHandle, String> {
 
 fn engine_thread(config: HostConfig, server: ProtocolServer, stop: Arc<AtomicBool>) {
     let mut project = config.project.clone();
-    let defs = load_defs(config.fixtures_dir.as_deref());
+    let mut defs = load_defs(config.fixtures_dir.as_deref());
     let scripts = load_scripts(config.scripts_dir.as_deref());
     let (workspace, timer, context) = match setup(&project, &defs, &scripts, config.operate) {
         Ok(setup) => setup,
@@ -104,7 +104,7 @@ fn engine_thread(config: HostConfig, server: ProtocolServer, stop: Arc<AtomicBoo
     };
     run_loop(
         &mut project,
-        &defs,
+        &mut defs,
         &scripts,
         workspace,
         timer,
@@ -113,6 +113,7 @@ fn engine_thread(config: HostConfig, server: ProtocolServer, stop: Arc<AtomicBoo
         &mut command_log,
         &stop,
         &config.artnet,
+        config.fixtures_dir.as_deref(),
     );
 }
 
@@ -170,7 +171,7 @@ fn fixture_def_infos(defs: &FixtureDefCache) -> Vec<openlights_protocol::schema:
 #[allow(clippy::too_many_arguments)]
 fn run_loop(
     project: &mut String,
-    defs: &FixtureDefCache,
+    defs: &mut FixtureDefCache,
     scripts: &ScriptCache,
     mut workspace: Workspace,
     mut timer: MasterTimer,
@@ -179,6 +180,7 @@ fn run_loop(
     command_log: &mut CommandLog,
     stop: &AtomicBool,
     artnet: &ArtNetOptions,
+    fixtures_dir: Option<&str>,
 ) {
     // Saída Art-Net do patch (o app/venue precisa; o harness captura no 6454).
     let socket = match std::net::UdpSocket::bind("0.0.0.0:0") {
@@ -213,6 +215,7 @@ fn run_loop(
                 defs,
                 scripts,
                 project,
+                fixtures_dir,
             ));
             server.broadcast(&events);
         }
@@ -266,9 +269,10 @@ fn run_project_request(
     workspace: &mut Workspace,
     timer: &mut MasterTimer,
     context: &mut DispatchContext,
-    defs: &FixtureDefCache,
+    defs: &mut FixtureDefCache,
     scripts: &ScriptCache,
     project: &mut String,
+    fixtures_dir: Option<&str>,
 ) -> Vec<Event> {
     match request {
         Some(ProjectRequest::Load(path)) => match reload_project(&path, defs, scripts) {
@@ -315,7 +319,7 @@ fn run_project_request(
             }
         }
         Some(ProjectRequest::Edit(edit)) => {
-            let events = apply_edit(edit, workspace, timer, defs, scripts);
+            let events = apply_edit(edit, workspace, timer, defs, scripts, fixtures_dir);
             if timer.project_dirty() {
                 let mut events = events;
                 events.push(Event::ProjectState {
@@ -340,8 +344,9 @@ fn apply_edit(
     edit: EditRequest,
     workspace: &mut Workspace,
     timer: &mut MasterTimer,
-    defs: &FixtureDefCache,
+    defs: &mut FixtureDefCache,
     scripts: &ScriptCache,
+    fixtures_dir: Option<&str>,
 ) -> Vec<Event> {
     use openlights_engine::edit;
     let error = |reason: String| {
@@ -713,6 +718,10 @@ fn apply_edit(
             slot,
         } => dmx_dump(workspace, timer, &name, nonzero_only, universe, page, slot),
         EditRequest::ConsoleGenerate => console_generate(workspace, timer),
+        EditRequest::FixtureDefImport {
+            filename,
+            content,
+        } => fixture_def_import(workspace, timer, defs, scripts, fixtures_dir, &filename, &content),
     }
 }
 
@@ -964,6 +973,63 @@ fn group_id_by_name(workspace: &Workspace, name: &str) -> Option<u32> {
         .iter()
         .find(|element| element.child("Name").map(|child| child.text()).as_deref() == Some(name))
         .and_then(|element| element.attr("ID")?.parse().ok())
+}
+
+/// Importa uma definição `.qxf` (issue 17): valida o conteúdo, grava no
+/// diretório de definições (`--fixtures`), recarrega o catálogo e re-instancia
+/// o runtime (uma def recém-chegada passa a resolver fixtures sem def).
+fn fixture_def_import(
+    workspace: &mut Workspace,
+    timer: &mut MasterTimer,
+    defs: &mut FixtureDefCache,
+    scripts: &ScriptCache,
+    fixtures_dir: Option<&str>,
+    filename: &str,
+    content: &str,
+) -> Vec<Event> {
+    use openlights_engine::fixture_def::FixtureDef;
+
+    let error = |reason: String| {
+        vec![Event::Error {
+            command: "fixture_def.import".into(),
+            reason,
+        }]
+    };
+    let Some(dir) = fixtures_dir else {
+        return error("sem diretório de definições: rode o engine com --fixtures".into());
+    };
+    let def = match FixtureDef::load(content) {
+        Ok(def) => def,
+        Err(load_error) => return error(format!("definição inválida: {load_error}")),
+    };
+    // Nome seguro: só o basename (sem diretórios), extensão `.qxf`; sem nome
+    // útil vira "<fabricante> - <modelo>.qxf".
+    let mut name = std::path::Path::new(filename)
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default();
+    if !name.to_ascii_lowercase().ends_with(".qxf") {
+        name.push_str(".qxf");
+    }
+    if std::path::Path::new(&name)
+        .file_stem()
+        .is_none_or(|stem| stem.is_empty())
+    {
+        name = format!("{} - {}.qxf", def.manufacturer, def.model);
+    }
+    let path = std::path::Path::new(dir).join(&name);
+    if let Err(fs_error) = std::fs::write(&path, content) {
+        return error(format!("não consegui gravar {}: {fs_error}", path.display()));
+    }
+    *defs = load_defs(Some(dir));
+    reload_timer(workspace, defs, scripts, timer);
+    timer.set_project_dirty(true);
+    vec![
+        Event::FixtureDefsList {
+            defs: fixture_def_infos(defs),
+        },
+        fixtures_list(timer),
+    ]
 }
 
 /// Vincula a cena recém-criada à célula do console, quando o comando trouxe
@@ -1560,7 +1626,7 @@ mod tests {
     #[test]
     fn programmer_store_over_occupied_cell_replaces_the_scene() {
         let mut workspace = legacy_workspace();
-        let defs = FixtureDefCache::new();
+        let mut defs = FixtureDefCache::new();
         let scripts = ScriptCache::default();
         let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
 
@@ -1579,8 +1645,9 @@ mod tests {
             },
             &mut workspace,
             &mut timer,
-            &defs,
+            &mut defs,
             &scripts,
+            None,
         );
 
         // O STORE esvazia o programmer: a UI recebe o estado novo (senão ficava
@@ -1612,7 +1679,7 @@ mod tests {
     #[test]
     fn programmer_store_on_empty_cell_creates_and_binds() {
         let mut workspace = legacy_workspace();
-        let defs = FixtureDefCache::new();
+        let mut defs = FixtureDefCache::new();
         let scripts = ScriptCache::default();
         let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
         let before = workspace.engine.functions.len();
@@ -1626,8 +1693,9 @@ mod tests {
             },
             &mut workspace,
             &mut timer,
-            &defs,
+            &mut defs,
             &scripts,
+            None,
         );
 
         assert_eq!(workspace.engine.functions.len(), before + 1);
@@ -1638,7 +1706,7 @@ mod tests {
     #[test]
     fn programmer_update_writes_changed_values_and_keeps_origin() {
         let mut workspace = legacy_workspace();
-        let defs = FixtureDefCache::new();
+        let mut defs = FixtureDefCache::new();
         let scripts = ScriptCache::default();
         let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
 
@@ -1657,8 +1725,9 @@ mod tests {
             },
             &mut workspace,
             &mut timer,
-            &defs,
+            &mut defs,
             &scripts,
+            None,
         );
 
         // O canal 2 da cena ficou intacto; o 1 virou 250.
@@ -1706,8 +1775,9 @@ mod tests {
             EditRequest::ConsoleGenerate,
             &mut workspace,
             &mut timer,
-            &defs,
+            &mut defs,
             &scripts,
+            None,
         );
 
         // Grupos por nome (o sem palavra-chave cai em Palco).
@@ -1790,18 +1860,89 @@ mod tests {
             "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine/></Workspace>",
         )
         .unwrap();
-        let defs = FixtureDefCache::new();
+        let mut defs = FixtureDefCache::new();
         let scripts = ScriptCache::default();
         let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
         let events = apply_edit(
             EditRequest::ConsoleGenerate,
             &mut workspace,
             &mut timer,
-            &defs,
+            &mut defs,
             &scripts,
+            None,
         );
         assert!(events
             .iter()
             .any(|event| matches!(event, Event::Error { .. })));
+    }
+
+    /// Issue 17: importa um `.qxf` para o diretório de definições e recarrega.
+    #[test]
+    fn fixture_def_import_writes_and_reloads() {
+        let mut workspace = legacy_workspace();
+        let mut defs = FixtureDefCache::new();
+        let scripts = ScriptCache::default();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+
+        // Diretório próprio do teste (paralelo entre testes não colide).
+        let dir = std::env::temp_dir().join(format!("openlights-import-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir_string = dir.to_string_lossy().to_string();
+        let content = include_str!("../../engine/testdata/Generic-MiniLED.qxf");
+
+        let events = apply_edit(
+            EditRequest::FixtureDefImport {
+                // Só o basename do que veio vale (sem diretórios).
+                filename: "../qualquer/MiniLED.qxf".into(),
+                content: content.into(),
+            },
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            Some(&dir_string),
+        );
+
+        assert!(dir.join("MiniLED.qxf").exists());
+        assert!(defs.contains_key(&("Generic".to_string(), "MiniLED".to_string())));
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::FixtureDefsList { .. })));
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::FixturesList { .. })));
+
+        // Conteúdo inválido e falta de diretório são erros.
+        let events = apply_edit(
+            EditRequest::FixtureDefImport {
+                filename: "x.qxf".into(),
+                content: "não é uma def".into(),
+            },
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            Some(&dir_string),
+        );
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::Error { .. })));
+        let events = apply_edit(
+            EditRequest::FixtureDefImport {
+                filename: "x.qxf".into(),
+                content: content.into(),
+            },
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::Error { .. })));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

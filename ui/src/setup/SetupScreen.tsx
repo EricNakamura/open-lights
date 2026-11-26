@@ -86,7 +86,7 @@ export function SetupScreen({
       />
 
       <div className="flex min-h-0 flex-1">
-        <Library fixtures={state.fixtures} defs={state.fixtureDefs} onAdd={setAddTarget} />
+        <Library fixtures={state.fixtures} defs={state.fixtureDefs} client={client} onAdd={setAddTarget} />
         <div className="flex min-w-0 flex-1 flex-col">
           {mode === "tecnico" ? (
             <TechView

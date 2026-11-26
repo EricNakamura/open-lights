@@ -136,6 +136,12 @@ pub enum EditRequest {
     /// Console automático (issue 14): cria grupos/cenas/página a partir das
     /// fixtures patchadas (o host infere e aplica).
     ConsoleGenerate,
+    /// Importa um `.qxf` (issue 17): o host valida, grava no diretório de
+    /// definições (`--fixtures`) e recarrega o catálogo.
+    FixtureDefImport {
+        filename: String,
+        content: String,
+    },
     /// STORE do console: cria a cena com os valores staged do programmer.
     ProgrammerStore {
         name: String,
@@ -859,6 +865,12 @@ pub fn apply_command_ctx(
         }
         Command::ConsoleGenerate => {
             context.request = Some(ProjectRequest::Edit(EditRequest::ConsoleGenerate));
+        }
+        Command::FixtureDefImport { filename, content } => {
+            context.request = Some(ProjectRequest::Edit(EditRequest::FixtureDefImport {
+                filename: filename.clone(),
+                content: content.clone(),
+            }));
         }
         Command::QueryFixtureDefs => {
             events.push(Event::FixtureDefsList {

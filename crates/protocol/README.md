@@ -85,6 +85,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `fixture.delete` | `id` | Apaga a fixture (limpa cenas e heads) |
 | `fixture.set_patch` | `id, universe?, address?, name?` | Patch/nome (endereço 0-based; sobreposição é permitida) |
 | `fixture.set_mode` | `id, mode` | Troca o modo da definição |
+| `fixture_def.import` | `filename, content` | Importa um `.qxf` (conteúdo cru; grava no diretório de definições e recarrega o catálogo — issue 17) |
 | `patch.set_output` | `universe, output_ip?, output_uni?, transmit_mode?` | Patch de saída Art-Net do universo |
 
 ### Funções, cenas e VC (edição de documento)
