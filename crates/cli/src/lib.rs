@@ -16,7 +16,7 @@ use openlights_engine::fixture_def::FixtureDef;
 use openlights_engine::mastertimer::{MasterTimer, Mode};
 use openlights_engine::rgbmatrix::ScriptCache;
 use openlights_engine::workspace::Workspace;
-use openlights_protocol::dispatch::EditRequest;
+use openlights_protocol::dispatch::{EditRequest, programmer_state};
 use openlights_protocol::{
     CommandLog, DispatchContext, Event, ProjectRequest, ProtocolServer, apply_command_ctx,
 };
@@ -664,7 +664,25 @@ fn apply_edit(
             if bound {
                 events.push(console_list(workspace));
             }
+            // O STORE esvazia o programmer: a UI precisa do estado novo (antes
+            // ela ficava com os valores velhos até o próximo comando).
+            events.push(programmer_state(timer));
             events
+        }
+        // UPDATE do console (issue 13): grava na cena carregada só os canais
+        // alterados; a cena segue carregada (nova base) e o programmer esvazia.
+        EditRequest::ProgrammerUpdate { scene, values } => {
+            for &(fixture, channel, value) in &values {
+                let _ = edit::scene_set_value(workspace, scene, fixture, channel, value);
+            }
+            timer.reload_scene(&function_element(workspace, scene));
+            timer.programmer_commit(&values);
+            timer.set_project_dirty(true);
+            vec![
+                functions_list(timer),
+                scene_state(timer, scene),
+                programmer_state(timer),
+            ]
         }
         EditRequest::PatchSetOutput {
             universe,
@@ -1404,7 +1422,7 @@ mod tests {
         edit::console_set_cell(&mut workspace, 0, 3, Some(scene)).unwrap();
         let before = workspace.engine.functions.len();
 
-        apply_edit(
+        let events = apply_edit(
             EditRequest::ProgrammerStore {
                 name: "Outro nome".into(),
                 values: vec![(0, 1, 250), (0, 2, 30)],
@@ -1416,6 +1434,13 @@ mod tests {
             &defs,
             &scripts,
         );
+
+        // O STORE esvazia o programmer: a UI recebe o estado novo (senão ficava
+        // com os valores velhos e um clique seguinte re-gravava o que não existe).
+        assert!(events.iter().any(|event| matches!(
+            event,
+            Event::ProgrammerState { values, origin: None, .. } if values.is_empty()
+        )));
 
         // Sem órfã: a contagem não muda e o slot continua na mesma cena.
         assert_eq!(workspace.engine.functions.len(), before);
@@ -1459,5 +1484,54 @@ mod tests {
 
         assert_eq!(workspace.engine.functions.len(), before + 1);
         assert!(edit::console_cell_scene(&workspace, 0, 2).is_some());
+    }
+
+    /// Issue 13: UPDATE grava só os canais alterados e mantém a cena carregada.
+    #[test]
+    fn programmer_update_writes_changed_values_and_keeps_origin() {
+        let mut workspace = legacy_workspace();
+        let defs = FixtureDefCache::new();
+        let scripts = ScriptCache::default();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+
+        let scene = edit::scene_create(&mut workspace, "Alvo");
+        edit::scene_set_value(&mut workspace, scene, 0, 1, 10).unwrap();
+        edit::scene_set_value(&mut workspace, scene, 0, 2, 20).unwrap();
+        timer.reload_scene(&function_element(&workspace, scene));
+
+        timer.programmer_load_scene(scene).unwrap();
+        timer.programmer_set_value(0, 1, 250).unwrap();
+
+        let events = apply_edit(
+            EditRequest::ProgrammerUpdate {
+                scene,
+                values: vec![(0, 1, 250)],
+            },
+            &mut workspace,
+            &mut timer,
+            &defs,
+            &scripts,
+        );
+
+        // O canal 2 da cena ficou intacto; o 1 virou 250.
+        let element = function_element(&workspace, scene);
+        let fixture_val = element
+            .children_named("FixtureVal")
+            .find(|node| node.attr("ID") == Some("0"))
+            .expect("FixtureVal");
+        assert_eq!(fixture_val.text(), "1,250,2,20");
+
+        // Programmer esvaziou; a cena segue carregada com a base nova.
+        assert!(timer.programmer_values().is_empty());
+        assert_eq!(timer.programmer().origin(), Some(scene));
+        assert!(timer.programmer_update().is_err());
+        // A UI recebe o estado do programmer e o da cena editada.
+        assert!(events.iter().any(|event| matches!(
+            event,
+            Event::ProgrammerState { values, origin: Some(id), .. } if values.is_empty() && *id == scene
+        )));
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::SceneState { id, .. } if *id == scene)));
     }
 }

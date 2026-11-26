@@ -272,6 +272,20 @@ export function ProgrammerDrawer({
 
       <div className="flex-1" />
 
+      {!storeArmed && state.programmer.origin !== null && (
+        <div className="flex h-[76px] w-[200px] shrink-0 flex-col justify-center gap-1 rounded-lg border border-edit bg-edit/10 px-3">
+          <span className="text-[10px] font-medium tracking-[0.08em] text-edit uppercase">
+            Editando «
+            {state.functions.find((fn) => fn.id === state.programmer.origin)?.name ??
+              `cena ${state.programmer.origin}`}
+            »
+          </span>
+          <span className="text-[10px] leading-tight text-edit/80">
+            UPDATE grava só os canais alterados
+          </span>
+        </div>
+      )}
+
       {storeArmed && (
         <div className="flex h-[76px] w-[200px] shrink-0 flex-col justify-center gap-1 rounded-lg border border-edit bg-edit/10 px-3">
           <span className="text-[10px] font-medium tracking-[0.08em] text-edit uppercase">

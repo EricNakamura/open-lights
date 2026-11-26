@@ -268,6 +268,14 @@ pub enum Command {
         #[serde(default)]
         slot: Option<u32>,
     },
+    /// Carrega a cena no programmer para edição (issue 13): valores staged,
+    /// seleção = fixtures da cena e a origem fica rastreada para o UPDATE.
+    #[serde(rename = "programmer.load_scene")]
+    ProgrammerLoadScene { id: u32 },
+    /// UPDATE: grava na cena carregada só os canais alterados desde o load
+    /// (o host aplica; sem nada carregado/alterado é `error`).
+    #[serde(rename = "programmer.update")]
+    ProgrammerUpdate,
     /// Definições disponíveis (do `--fixtures`; para o diálogo de adicionar).
     #[serde(rename = "query.fixture_defs")]
     QueryFixtureDefs,
@@ -374,6 +382,8 @@ impl Command {
             Command::ProgrammerSetPanTilt { .. } => "programmer.set_pan_tilt",
             Command::ProgrammerClear => "programmer.clear",
             Command::ProgrammerStore { .. } => "programmer.store",
+            Command::ProgrammerLoadScene { .. } => "programmer.load_scene",
+            Command::ProgrammerUpdate => "programmer.update",
         }
     }
 }
@@ -511,11 +521,13 @@ pub enum Event {
     /// Páginas de playback do console (vínculo slot ↔ função; issue 12).
     #[serde(rename = "console.list")]
     ConsoleList { pages: Vec<ConsolePageInfo> },
-    /// Programmer: seleção e valores staged (coalescido por comando).
+    /// Programmer: seleção e valores staged (coalescido por comando); a cena
+    /// carregada para edição, se houver (issue 13).
     #[serde(rename = "programmer.state")]
     ProgrammerState {
         selection: Vec<u32>,
         values: Vec<ProgrammerValue>,
+        origin: Option<u32>,
     },
     /// Patch de saída por universo (F2).
     #[serde(rename = "patch.list")]

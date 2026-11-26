@@ -32,7 +32,14 @@ export function Shell({
         <TopBar state={state} client={client} onSetup={onSetup} />
         <div className="flex min-h-0 flex-1">
           <main className="min-h-0 min-w-0 flex-1">{children}</main>
-          <SideDock client={client} blind={state.blind} />
+          <SideDock
+            client={client}
+            blind={state.blind}
+            origin={state.programmer.origin}
+            originName={
+              state.functions.find((fn) => fn.id === state.programmer.origin)?.name
+            }
+          />
         </div>
       </div>
     </ConsoleContext.Provider>

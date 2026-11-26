@@ -16,7 +16,7 @@ A E2a resolve Dimmer e Color (e Pan/Tilt se os ranges entrarem); Shutter/Gobo/Zo
 
 ## Em aberto
 
-- No design não há UI de edição de paleta — conversar com o Eric onde ela vive (provável: STORE com origem "paleta" — `issues/13`).
+- No design não há UI de edição de paleta — conversar com o Eric onde ela vive. **Migrado da 13 (fechada)**: UPDATE/STORE com **origem paleta** (carregar a paleta no programmer e gravar de volta) depende dessa decisão. Provável caminho: STORE do programmer com a paleta armada como destino.
 
 Refs: `issues/04-e2a-paletas.md`, `qlcpalette.cpp` (Shutter/Gobo/Zoom).
 

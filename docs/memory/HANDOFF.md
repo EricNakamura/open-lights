@@ -12,9 +12,8 @@
 
 ## Feito nesta sessão
 
-- Protocolo de trabalho do repo: `AGENTS.md` (início de sessão, forma de trabalhar, grafo/memória, skills), `docs/memory/HANDOFF.md`, `docs/graph/PROJECT_GRAPH.md` + `docs/graph/generate.mjs`, skills em `.opencode/skills/{protocolo,feature-padrao,qxw-edicao,console-ui}`.
-- Removidos os placeholders vazios `docs/memory/decisions.md` e `docs/memory/graph.json` (decisões ficam nos ADRs).
-- **Issue 13 (parte) — STORE sobre célula ocupada**: reescreve a cena vinculada em vez de criar outra (antes ficava órfã). `edit.rs` (`console_cell_scene`, `scene_clear_values`) + host `ProgrammerStore` + UI (`PlaybackGrid`). Testes: engine 124, cli 9, UI 61; `cargo test --workspace` verde. Grafo derivado inalterado (sem nova fronteira de crate/módulo) e conferido contra `cargo metadata`.
+- Commits do trabalho pendente da sessão anterior (protocolo de sessão + skills; issue 13 parte STORE) — a árvore estava suja.
+- **Issue 13 fechada (UPDATE)**: carregar a cena no programmer (menu de contexto da célula → `programmer.load_scene`) e `programmer.update` gravando **só os canais alterados** desde o load; `programmer.state` ganhou `origin`; STORE/UPDATE reemitem o estado do programmer (corrige a UI que ficava com valores velhos depois do STORE). Decisões com o Eric; origem paleta movida para a issue 21. QA WS real: load «MiniLED BLUE» (32 valores) → alterar 1 canal → UPDATE → só ele mudou → save → reload persistiu. Testes: engine 126, protocol 24, cli 10, UI 63; `tsc -b` limpo. Grafo derivado inalterado (sem nova fronteira de crate/módulo).
 
 ## Tentativas descartadas / problemas
 
@@ -22,8 +21,9 @@
 - `docs/skills/<nome>/SKILL.md` — descartado: não é descoberto pelo OpenCode; skills moram em `.opencode/skills/`.
 - Skill `gate-oraculo` e `funcao-engine` — adiadas (regra dos 2×); criar quando o fluxo repetir.
 - No teste do host, `Workspace::load(PROJECT)` falhou: `load` recebe **XML**, não caminho — usar `include_str!` (como o engine).
+- UPDATE com "só alterados" é merge: canal solto no programmer volta ao valor da cena (não remove o canal da cena) — aceito na v1.
 
 ## Próximo passo exato
 
-- Issue 13 (resto): UPDATE do dock — exige rastrear a "cena carregada no programmer" e decidir "só alterados vs. todos"; depois STORE de paleta.
-- Ou seguir para outra aberta em `.scratch/console-redesign/issues/` (11, 14, 17, 18, 20–23 — todas `needs-triage`).
+- Issue 21 (paletas restantes + edição de paleta na UI): tem **decisão em aberto com o Eric** (onde vive a edição de paleta; agora também o STORE/UPDATE com origem paleta) — triar antes de codar.
+- Ou seguir para outra aberta em `.scratch/console-redesign/issues/` (11, 14, 17, 18, 20, 22, 23 — todas `needs-triage`).

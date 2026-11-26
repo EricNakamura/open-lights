@@ -1,11 +1,21 @@
 //! Dock direito do console (STORE/UPDATE/CLEAR/BLIND). STORE arma a gravação;
-//! CLEAR limpa o programmer; BLIND liga o blind do engine; UPDATE espera a
-//! issue 13.
+//! CLEAR limpa o programmer; BLIND liga o blind do engine; UPDATE grava as
+//! alterações na cena carregada (issue 13 — habilitado só com origem).
 
 import type { EngineClient } from "../protocol";
 import { useConsole } from "./ConsoleContext";
 
-export function SideDock({ client, blind }: { client: EngineClient; blind: boolean }) {
+export function SideDock({
+  client,
+  blind,
+  origin,
+  originName,
+}: {
+  client: EngineClient;
+  blind: boolean;
+  origin: number | null;
+  originName?: string;
+}) {
   const { storeArmed, setStoreArmed } = useConsole();
   return (
     <aside className="flex w-[80px] shrink-0 flex-col items-center gap-2 bg-surface pt-3">
@@ -17,7 +27,16 @@ export function SideDock({ client, blind }: { client: EngineClient; blind: boole
       >
         <StoreIcon />
       </DockButton>
-      <DockButton label="Update" disabled title="TODO issue 13 (UPDATE de célula)">
+      <DockButton
+        label="Update"
+        disabled={origin === null}
+        title={
+          origin === null
+            ? "UPDATE: carregue uma cena no programmer (menu da célula)"
+            : `UPDATE: gravar as alterações em «${originName ?? `cena ${origin}`}»`
+        }
+        onClick={() => client.send({ cmd: "programmer.update" })}
+      >
         <UpdateIcon />
       </DockButton>
       <DockButton

@@ -55,7 +55,7 @@ Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível ent
 | Bancadas (8 faders + FLASH/GO/TOGGLE) | sliders da VC (`widget.set_value`, `slider_mode`); grupo-master = issue 15 | ✅ parcial |
 | Header MASTER / BLACKOUT / SETUP | `grandmaster.set` / `engine.blackout` / rota | ✅ |
 | Header BPM / TEMPO (tap) | — | issue 19 |
-| Dock STORE/UPDATE/CLEAR/BLIND | CLEAR/STORE = programmer (05); UPDATE = issue 13; BLIND = E3 | ✅ parcial |
+| Dock STORE/UPDATE/CLEAR/BLIND | CLEAR/STORE = programmer (05); UPDATE com origem = issue 13; BLIND = E3 | ✅ |
 | Drawer DIMMER/PAN/TILT/COLOR/TEMPO | programmer (05); DMX OUT = `query.channels` | ✅ parcial |
 | SETUP aparelhos/DIP/régua/conflito/reendereçar/excluir/adicionar | `query.fixtures/patch/fixture_defs`, `fixture.add/set_patch/set_mode/delete`; DIP/ocupação/conflito = cliente | ✅ |
 | SETUP SAÍDAS DMX/REDE | `patch.set_output` (só Art-Net; status por universo = issue 18) | ✅ parcial |
@@ -74,8 +74,8 @@ Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível ent
 ## Issues
 
 **Deste passe**: 01–10 (ver `issues/`).
-**Futuro (needs-triage)**: 11 fanning de paletas · 13 UPDATE e STORE sobre célula ocupada (desbloqueada) · 14 assistente "gerar console automático" · 17 importar .GDTF/.QXF · 18 SAÍDAS: protocolo/status por universo (USB-DMX etc.) · 20 blind por-programmer · 21 posições/Shutter/Gobo/Zoom aplicáveis + edição de paletas na UI · 22 destino de Simple Desk/Monitor/VC clássica · 23 INV/SWAP/CURVA em lote.
-**Feitas depois do passe**: 15, 16, 19, 24 e 12.
+**Futuro (needs-triage)**: 11 fanning de paletas · 14 assistente "gerar console automático" · 17 importar .GDTF/.QXF · 18 SAÍDAS: protocolo/status por universo (USB-DMX etc.) · 20 blind por-programmer · 21 posições/Shutter/Gobo/Zoom aplicáveis + edição de paletas na UI (recebeu o STORE/UPDATE com origem paleta da 13) · 22 destino de Simple Desk/Monitor/VC clássica · 23 INV/SWAP/CURVA em lote.
+**Feitas depois do passe**: 15, 16, 19, 24, 12 e 13.
 
 ## Comments
 
@@ -87,3 +87,5 @@ Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível ent
 - **26/nov/2026 — issue 12 fechada** (página de console): bloco `<ConsolePage>` opcional no `<Engine>` (`<Cell Slot Function/>`), comandos `query.console`/`console.set_cell` e `page`/`slot` opcionais em `scene.create`/`programmer.store`/`dmxdump.to_scene`; a grade lê a página e funções soltas preenchem as lacunas (arquivo antigo abre sequencial). Decisões: página independente da VC; `12/48 CENAS` = ocupados/48. Destranca a issue 13. Testes: Rust 203, UI 60; QA headless validou create→bind→save.
 
 - **26/nov/2026 — issue 13 (parte)**: STORE sobre célula ocupada reescreve a cena vinculada (mesmo id/nome) em vez de criar outra — antes a cena anterior ficava órfã e reaparecia preenchendo outra célula. Engine `console_cell_scene`/`scene_clear_values`; host `ProgrammerStore` substitui quando o slot tem cena; UI grava com STORE armado sobre célula de cena. Falta o UPDATE (exige rastrear a cena carregada no programmer) e STORE de paleta. Testes: engine 124, UI 61.
+
+- **26/nov/2026 — issue 13 fechada (UPDATE)**: carregar a cena no programmer (menu de contexto da célula) e UPDATE gravando só os canais alterados desde o load; `programmer.state` ganhou `origin`; STORE/UPDATE reemitem o estado do programmer (a UI ficava velha depois do STORE). Decisões com o Eric: sem diálogo de confirmação; só alterados; origem paleta movida para a 21. QA WS real: 32 valores, só o alterado mudou, persistiu no reload. Testes: Rust 126+24+10, UI 63.

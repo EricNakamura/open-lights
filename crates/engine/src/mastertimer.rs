@@ -451,6 +451,52 @@ impl MasterTimer {
         self.programmer_changed = true;
     }
 
+    /// Carrega a cena no programmer para edição (issue 13): os valores viram
+    /// staged, a seleção vira as fixtures da cena e o UPDATE passa a ter origem.
+    pub fn programmer_load_scene(&mut self, id: u32) -> Result<(), String> {
+        let Some(scene) = self.scene_template(id) else {
+            return Err(format!("cena {id} não existe"));
+        };
+        let values: Vec<(u32, u32, u8)> = scene
+            .values()
+            .iter()
+            .map(|value| (value.fixture, value.channel, value.value))
+            .collect();
+        let mut fixtures: Vec<u32> = Vec::new();
+        for &(fixture, _, _) in &values {
+            if !fixtures.contains(&fixture) {
+                fixtures.push(fixture);
+            }
+        }
+        self.programmer.load(id, &values);
+        self.programmer.clear_selection();
+        self.programmer.select(&fixtures, false);
+        self.programmer_changed = true;
+        Ok(())
+    }
+
+    /// UPDATE: a cena carregada + os canais alterados desde o load (só eles —
+    /// a decisão da issue 13). A cena sumiu? Erro (a origem fica até um CLEAR).
+    pub fn programmer_update(&mut self) -> Result<(u32, Vec<(u32, u32, u8)>), String> {
+        let Some(scene) = self.programmer.origin() else {
+            return Err("nenhuma cena carregada no programmer".into());
+        };
+        if self.scene_template(scene).is_none() {
+            return Err(format!("cena {scene} não existe"));
+        }
+        let changed = self.programmer.changed_values();
+        if changed.is_empty() {
+            return Err("nenhum canal alterado".into());
+        }
+        Ok((scene, changed))
+    }
+
+    /// UPDATE aplicado pelo host: a cena continua carregada com a nova base.
+    pub fn programmer_commit(&mut self, values: &[(u32, u32, u8)]) {
+        self.programmer.commit(values);
+        self.programmer_changed = true;
+    }
+
     /// DIMMER do drawer: aplica o nível nos dimmers das fixtures selecionadas
     /// (master + heads) — o front não conhece o índice dos canais.
     pub fn programmer_set_dimmer(&mut self, value: u8) {
@@ -2067,6 +2113,38 @@ mod tests {
         assert!(timer.programmer_set_value(99, 0, 1).is_err());
         assert!(timer.programmer_set_value(0, 99, 1).is_err());
         assert!(timer.programmer_select(&[99], &[], false).is_err());
+    }
+
+    /// Issue 13: carregar a cena no programmer e o UPDATE devolver só o alterado.
+    #[test]
+    fn programmer_load_scene_and_update_diff() {
+        let mut timer = make_timer(
+            "<Function ID=\"0\" Type=\"Scene\" Name=\"A\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,200,1,50</FixtureVal></Function>",
+            "",
+        );
+        assert!(timer.programmer_update().is_err()); // sem origem
+        assert!(timer.programmer_load_scene(99).is_err());
+
+        timer.programmer_load_scene(0).unwrap();
+        assert_eq!(timer.programmer().origin(), Some(0));
+        assert_eq!(timer.programmer_values(), vec![(0, 0, 200), (0, 1, 50)]);
+        assert_eq!(timer.programmer().selection(), &[0]); // fixtures da cena
+        assert!(timer.programmer_update().is_err()); // nada alterado
+
+        timer.programmer_set_value(0, 0, 120).unwrap();
+        let (scene, changed) = timer.programmer_update().unwrap();
+        assert_eq!(scene, 0);
+        assert_eq!(changed, vec![(0, 0, 120)]);
+
+        timer.programmer_commit(&changed);
+        assert!(timer.programmer_values().is_empty());
+        assert_eq!(timer.programmer().origin(), Some(0)); // segue carregada
+        assert!(timer.programmer_update().is_err()); // base já é a nova
+        timer.programmer_set_value(0, 0, 120).unwrap();
+        assert!(timer.programmer_update().is_err()); // igual à base: não é alteração
+
+        timer.programmer_clear_values();
+        assert_eq!(timer.programmer().origin(), None); // CLEAR solta a cena
     }
 
     /// DIMMER/COLOR semânticos: aplicam nos canais certos da seleção.

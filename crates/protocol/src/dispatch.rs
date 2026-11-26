@@ -140,6 +140,11 @@ pub enum EditRequest {
         page: Option<u32>,
         slot: Option<u32>,
     },
+    /// UPDATE do console (issue 13): grava os canais alterados na cena carregada.
+    ProgrammerUpdate {
+        scene: u32,
+        values: Vec<(u32, u32, u8)>,
+    },
     PatchSetOutput {
         universe: u32,
         output_ip: Option<String>,
@@ -955,6 +960,19 @@ pub fn apply_command_ctx(
                 }));
             }
         }
+        Command::ProgrammerLoadScene { id } => match timer.programmer_load_scene(*id) {
+            Ok(()) => events.push(programmer_state(timer)),
+            Err(reason) => error(&mut events, reason),
+        },
+        Command::ProgrammerUpdate => match timer.programmer_update() {
+            Ok((scene, values)) => {
+                context.request = Some(ProjectRequest::Edit(EditRequest::ProgrammerUpdate {
+                    scene,
+                    values,
+                }));
+            }
+            Err(reason) => error(&mut events, reason),
+        },
         Command::QueryScene { id } => match timer.scene_template(*id) {
             Some(scene) => events.push(scene_state(scene)),
             None => error(&mut events, format!("cena {id} não existe")),
@@ -1071,7 +1089,9 @@ fn group_has_id(element: &Element, id: u32) -> bool {
         == Some(id)
 }
 
-fn programmer_state(timer: &MasterTimer) -> Event {
+/// Estado do programmer para o evento `programmer.state` (também usado pelo
+/// host quando uma edição mexe no programmer — STORE/UPDATE).
+pub fn programmer_state(timer: &MasterTimer) -> Event {
     Event::ProgrammerState {
         selection: timer.programmer().selection().to_vec(),
         values: timer
@@ -1083,6 +1103,7 @@ fn programmer_state(timer: &MasterTimer) -> Event {
                 value,
             })
             .collect(),
+        origin: timer.programmer().origin(),
     }
 }
 
@@ -1530,13 +1551,15 @@ mod tests {
     fn programmer_commands_emit_state_store_and_apply_palette() {
         let mut timer = toggle_scene_timer();
         let mut context = DispatchContext::default();
-        let mut last_state = |events: &[Event]| {
+        let last_state = |events: &[Event]| {
             events
                 .iter()
                 .find_map(|event| match event {
-                    Event::ProgrammerState { selection, values } => {
-                        Some((selection.clone(), values.clone()))
-                    }
+                    Event::ProgrammerState {
+                        selection,
+                        values,
+                        origin,
+                    } => Some((selection.clone(), values.clone(), *origin)),
                     _ => None,
                 })
                 .expect("programmer.state")
@@ -1552,9 +1575,10 @@ mod tests {
             &mut context,
             0,
         );
-        let (selection, values) = last_state(&events);
+        let (selection, values, origin) = last_state(&events);
         assert_eq!(selection, vec![0]);
         assert!(values.is_empty());
+        assert_eq!(origin, None);
 
         let events = apply_command_ctx(
             &Command::ProgrammerSetValue {
@@ -1566,7 +1590,7 @@ mod tests {
             &mut context,
             1,
         );
-        let (_, values) = last_state(&events);
+        let (_, values, _) = last_state(&events);
         assert_eq!(
             values,
             vec![ProgrammerValue {
@@ -1589,7 +1613,7 @@ mod tests {
             &mut context,
             2,
         );
-        let (_, values) = last_state(&events);
+        let (_, values, _) = last_state(&events);
         assert_eq!(
             values,
             vec![
@@ -1634,9 +1658,10 @@ mod tests {
 
         // CLEAR limpa valores e mantém a seleção; store vazio é erro.
         let events = apply_command_ctx(&Command::ProgrammerClear, &mut timer, &mut context, 4);
-        let (selection, values) = last_state(&events);
+        let (selection, values, origin) = last_state(&events);
         assert_eq!(selection, vec![0]);
         assert!(values.is_empty());
+        assert_eq!(origin, None);
         context.request = None;
         let events = apply_command_ctx(
             &Command::ProgrammerStore {
@@ -1665,6 +1690,96 @@ mod tests {
             &mut timer,
             &mut context,
             6,
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
+    }
+
+    #[test]
+    fn programmer_load_scene_and_update_request_only_changed() {
+        let mut timer = toggle_scene_timer();
+        let mut context = DispatchContext::default();
+        let state = |events: &[Event]| {
+            events
+                .iter()
+                .find_map(|event| match event {
+                    Event::ProgrammerState {
+                        selection,
+                        values,
+                        origin,
+                    } => Some((selection.clone(), values.clone(), *origin)),
+                    _ => None,
+                })
+                .expect("programmer.state")
+        };
+
+        // UPDATE sem cena carregada → error.
+        let events = apply_command_ctx(&Command::ProgrammerUpdate, &mut timer, &mut context, 0);
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
+        assert_eq!(context.request, None);
+
+        // Load: valores staged, seleção vira as fixtures da cena, origem rastreada.
+        let events = apply_command_ctx(
+            &Command::ProgrammerLoadScene { id: 0 },
+            &mut timer,
+            &mut context,
+            1,
+        );
+        let (selection, values, origin) = state(&events);
+        assert_eq!(origin, Some(0));
+        assert_eq!(selection, vec![0]);
+        assert_eq!(
+            values,
+            vec![ProgrammerValue {
+                fixture: 0,
+                channel: 5,
+                value: 200
+            }]
+        );
+        assert_eq!(context.request, None); // load não mexe no documento
+
+        // Nada alterado → error (não vira pedido de edição).
+        let events = apply_command_ctx(&Command::ProgrammerUpdate, &mut timer, &mut context, 2);
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
+        assert_eq!(context.request, None);
+
+        // Altera um canal → o UPDATE vira pedido tipado com só o alterado.
+        apply_command_ctx(
+            &Command::ProgrammerSetValue {
+                fixture: 0,
+                channel: 5,
+                value: 255,
+            },
+            &mut timer,
+            &mut context,
+            3,
+        );
+        apply_command_ctx(&Command::ProgrammerUpdate, &mut timer, &mut context, 4);
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::ProgrammerUpdate {
+                scene: 0,
+                values: vec![(0, 5, 255)],
+            }))
+        );
+
+        // Cena inexistente no load → error.
+        let events = apply_command_ctx(
+            &Command::ProgrammerLoadScene { id: 9 },
+            &mut timer,
+            &mut context,
+            5,
         );
         assert!(
             events

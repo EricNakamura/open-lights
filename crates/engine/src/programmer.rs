@@ -1,9 +1,18 @@
 //! Programmer do console (E2b): seleção de fixtures e valores staged por canal
 //! de fixture. A saída é uma camada de override no `MasterTimer` (prioridade
 //! `Override` + flag `OVERRIDE`): funções perdem; Flash e Simple Desk vencem.
-//! Sem fanning e sem UPDATE (issues 11/13).
+//! Sem fanning (issue 11). O UPDATE (issue 13) rastreia a cena carregada
+//! (`origin`) e compara contra os valores dela no momento do load.
 
 use std::collections::HashMap;
+
+/// Cena carregada para edição: id + valores da cena no momento do load (base
+/// do "só alterados" do UPDATE).
+#[derive(Debug, Clone, PartialEq)]
+struct Origin {
+    scene: u32,
+    base: HashMap<(u32, u32), u8>,
+}
 
 /// Seleção + valores staged. Puro (sem doc): a validação e o mapeamento para
 /// endereços absolutos ficam no `MasterTimer`.
@@ -11,6 +20,7 @@ use std::collections::HashMap;
 pub struct Programmer {
     selection: Vec<u32>,
     values: HashMap<(u32, u32), u8>,
+    origin: Option<Origin>,
 }
 
 impl Programmer {
@@ -60,8 +70,57 @@ impl Programmer {
         }
     }
 
-    /// Limpa os valores staged (mantém a seleção — como o CLEAR do console).
+    /// Limpa os valores staged (mantém a seleção — como o CLEAR do console) e
+    /// abandona a cena carregada (o UPDATE perde a origem).
     pub fn clear(&mut self) {
+        self.values.clear();
+        self.origin = None;
+    }
+
+    /// Cena carregada no programmer (issue 13), se houver.
+    pub fn origin(&self) -> Option<u32> {
+        self.origin.as_ref().map(|origin| origin.scene)
+    }
+
+    /// Substitui os valores staged pelos da cena carregada e passa a rastreá-la
+    /// (o UPDATE grava só o que diferir destes valores).
+    pub fn load(&mut self, scene: u32, values: &[(u32, u32, u8)]) {
+        self.values = values
+            .iter()
+            .map(|&(fixture, channel, value)| ((fixture, channel), value))
+            .collect();
+        self.origin = Some(Origin {
+            scene,
+            base: self.values.clone(),
+        });
+    }
+
+    /// Canais staged que diferem da cena carregada (novos ou alterados) — o
+    /// que o UPDATE grava. Canais soltos voltam ao valor da cena (merge).
+    pub fn changed_values(&self) -> Vec<(u32, u32, u8)> {
+        let Some(origin) = &self.origin else {
+            return Vec::new();
+        };
+        let mut changed: Vec<(u32, u32, u8)> = self
+            .values
+            .iter()
+            .filter(|((fixture, channel), value)| {
+                origin.base.get(&(*fixture, *channel)) != Some(value)
+            })
+            .map(|((fixture, channel), value)| (*fixture, *channel, *value))
+            .collect();
+        changed.sort_unstable();
+        changed
+    }
+
+    /// UPDATE aplicado: os valores gravados viram a nova base e os staged
+    /// esvaziam (a cena continua carregada).
+    pub fn commit(&mut self, values: &[(u32, u32, u8)]) {
+        if let Some(origin) = &mut self.origin {
+            for &(fixture, channel, value) in values {
+                origin.base.insert((fixture, channel), value);
+            }
+        }
         self.values.clear();
     }
 }
@@ -95,5 +154,35 @@ mod tests {
         assert_eq!(programmer.values(), vec![(1, 0, 7)]);
         programmer.clear();
         assert!(programmer.values().is_empty());
+    }
+
+    #[test]
+    fn update_tracks_origin_and_only_changed_values() {
+        let mut programmer = Programmer::default();
+        programmer.load(7, &[(1, 0, 100), (1, 1, 200)]);
+        assert_eq!(programmer.origin(), Some(7));
+        assert_eq!(programmer.values(), vec![(1, 0, 100), (1, 1, 200)]);
+        assert!(programmer.changed_values().is_empty());
+
+        // Só o canal alterado entra; um canal solto volta ao valor da cena.
+        programmer.set_value(1, 0, 150);
+        assert_eq!(programmer.changed_values(), vec![(1, 0, 150)]);
+        programmer.reset_value(1, Some(1));
+        assert_eq!(programmer.changed_values(), vec![(1, 0, 150)]);
+        programmer.set_value(2, 3, 9); // canal novo (fora da cena) também é alterado
+        assert_eq!(programmer.changed_values(), vec![(1, 0, 150), (2, 3, 9)]);
+
+        // Commit: grava a diferença, zera os staged e o UPDATE seguinte parte da nova base.
+        programmer.commit(&programmer.changed_values());
+        assert!(programmer.values().is_empty());
+        assert_eq!(programmer.origin(), Some(7));
+        assert!(programmer.changed_values().is_empty());
+        programmer.set_value(1, 0, 150);
+        assert!(programmer.changed_values().is_empty());
+
+        // CLEAR abandona a cena carregada.
+        programmer.clear();
+        assert_eq!(programmer.origin(), None);
+        assert!(programmer.changed_values().is_empty());
     }
 }

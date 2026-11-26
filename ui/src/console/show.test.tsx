@@ -175,6 +175,7 @@ describe("SHOW · LIVE (S1)", () => {
         event: "programmer.state",
         selection: [0],
         values: [{ fixture: 0, channel: 1, value: 200 }],
+        origin: null,
       }),
     );
     const storeButton = [...container.querySelectorAll("button")].find(
@@ -315,6 +316,7 @@ describe("SHOW · LIVE (S1)", () => {
         event: "programmer.state",
         selection: [0],
         values: [{ fixture: 0, channel: 2, value: 99 }],
+        origin: null,
       }),
     );
     const storeButton = [...container.querySelectorAll("button")].find(
@@ -413,7 +415,52 @@ describe("SHOW · LIVE (S1)", () => {
     )!;
     act(() => grupo.click());
     expect(sent).toContainEqual({ cmd: "programmer.select", groups: [0], toggle: true });
-    act(() => store.apply({ event: "programmer.state", selection: [0, 1], values: [] }));
+    act(() =>
+      store.apply({ event: "programmer.state", selection: [0, 1], values: [], origin: null }),
+    );
     expect(grupo.className).toContain("border-edit");
+  });
+
+  it("menu da célula carrega a cena no programmer (issue 13)", () => {
+    const { container, sent } = setup();
+    const cell = container.querySelector('[aria-label="Cena 01 ABERTURA"]') as HTMLElement;
+    act(() =>
+      cell.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+    );
+    const item = [...container.querySelectorAll('[role="menuitem"]')].find(
+      (button) => button.textContent === "Carregar no programmer",
+    )!;
+    expect(item).toBeTruthy();
+    act(() => item.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(sent).toContainEqual({ cmd: "programmer.load_scene", id: 0 });
+  });
+
+  it("UPDATE só com cena carregada; o drawer mostra a origem (issue 13)", () => {
+    const { container, sent, store } = setup();
+    const update = () =>
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Update",
+      ) as HTMLButtonElement;
+    expect(update().disabled).toBe(true); // sem origem, desabilitado
+
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [0],
+        values: [{ fixture: 0, channel: 1, value: 200 }],
+        origin: 0,
+      }),
+    );
+    expect(update().disabled).toBe(false);
+    act(() => update().click());
+    expect(sent).toContainEqual({ cmd: "programmer.update" });
+
+    // O chip da cena carregada aparece no drawer do EDIT.
+    act(() =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Edit")!
+        .click(),
+    );
+    expect(container.textContent).toContain("Editando «ABERTURA»");
   });
 });

@@ -122,6 +122,18 @@ export function PlaybackGrid({
             className="fixed z-50 min-w-[180px] rounded-lg border border-line bg-surface p-1 shadow-lg"
             style={{ left: menu.x, top: menu.y }}
           >
+            {menu.fn.kind === "Scene" && (
+              <button
+                role="menuitem"
+                onClick={() => {
+                  setMenu(null);
+                  client.send({ cmd: "programmer.load_scene", id: menu.fn.id });
+                }}
+                className="w-full rounded px-2 py-1.5 text-left text-[11px] text-ink-label hover:bg-control"
+              >
+                Carregar no programmer
+              </button>
+            )}
             <button
               role="menuitem"
               onClick={() => {
