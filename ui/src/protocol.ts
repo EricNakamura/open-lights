@@ -160,6 +160,7 @@ export type Event =
   | { event: "locate.state"; fixtures: number[] }
   | { event: "palettes.list"; palettes: PaletteInfo[] }
   | { event: "console.list"; pages: ConsolePageInfo[] }
+  | { event: "output.state"; outputs: { universe: number; transmitting: boolean; hz: number }[] }
   | { event: "programmer.state"; selection: number[]; values: ProgrammerValue[]; origin: number | null; blind: boolean }
   | { event: "patch.list"; universes: UniversePatchInfo[] }
   | { event: "fixture_defs.list"; defs: FixtureDefInfo[] }

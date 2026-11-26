@@ -202,6 +202,10 @@ fn run_loop(
 
     let mut clock = RealClock::new();
     let mut tick_index: u64 = 0;
+    // Status real das saídas (issue 18): contadores de ArtDmx por universo.
+    let mut tx_previous: Vec<(u32, u64)> = Vec::new();
+    let mut tx_last_seen: std::collections::HashMap<u32, u64> = std::collections::HashMap::new();
+    let mut tx_instant = std::time::Instant::now();
     while !stop.load(Ordering::SeqCst) {
         // Comandos aplicados na borda do tick (spec 06 §2).
         while let Some(command) = server.try_next_command() {
@@ -224,6 +228,40 @@ fn run_loop(
         tick_index += 1;
         // DMX no fio (o patch do .qxw manda no universo); blind congela.
         transmit(&timer, &patched, &changed, &mut controller);
+
+        // Status por universo a ~1 Hz: Hz medidos entre janelas; "transmitindo"
+        // segura por 3 s para o refresh do modo Standard não piscar (issue 18).
+        if tick_index % 50 == 0 {
+            let stats = controller.output_frames();
+            let elapsed = tx_instant.elapsed().as_secs_f64().max(0.001);
+            let outputs: Vec<openlights_protocol::schema::OutputStatusInfo> = stats
+                .iter()
+                .map(|(universe, frames)| {
+                    let delta = frames.saturating_sub(
+                        tx_previous
+                            .iter()
+                            .find(|(id, _)| id == universe)
+                            .map(|(_, frames)| *frames)
+                            .unwrap_or(0),
+                    );
+                    if delta > 0 {
+                        tx_last_seen.insert(*universe, tick_index);
+                    }
+                    let transmitting = tx_last_seen
+                        .get(universe)
+                        .map(|seen| tick_index.saturating_sub(*seen) < 150)
+                        .unwrap_or(false);
+                    openlights_protocol::schema::OutputStatusInfo {
+                        universe: *universe,
+                        transmitting,
+                        hz: delta as f64 / elapsed,
+                    }
+                })
+                .collect();
+            tx_previous = stats;
+            tx_instant = std::time::Instant::now();
+            server.broadcast(&[Event::OutputState { outputs }]);
+        }
 
         // Monitor: stream dos universos assinados (spec 06 §3; default 25 Hz).
         let subscribed = server.subscription();

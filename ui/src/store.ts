@@ -61,6 +61,8 @@ export interface AppState {
   };
   /// Fixtures com LOCATE/TESTAR ligado (issue 16).
   locate: number[];
+  /// Status real das saídas por universo (issue 18).
+  outputStates: Record<number, { transmitting: boolean; hz: number }>;
 }
 export const initialState: AppState = {
   status: "connecting",
@@ -93,6 +95,7 @@ export const initialState: AppState = {
   consolePages: [],
   programmer: { selection: [], values: [], origin: null, blind: false },
   locate: [],
+  outputStates: {},
 };
 
 export class AppStore {
@@ -240,6 +243,13 @@ export function reduce(state: AppState, event: Event): AppState {
       return { ...state, patch: event.universes };
     case "fixture_defs.list":
       return { ...state, fixtureDefs: event.defs };
+    case "output.state": {
+      const outputStates = { ...state.outputStates };
+      for (const output of event.outputs) {
+        outputStates[output.universe] = { transmitting: output.transmitting, hz: output.hz };
+      }
+      return { ...state, outputStates };
+    }
     case "ack":
     case "error":
       return state;

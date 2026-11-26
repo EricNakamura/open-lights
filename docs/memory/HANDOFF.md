@@ -22,6 +22,7 @@
 - **Issue 14 fechada (assistente)**: `console.generate` (grupos por nome com acento dobrado, 4 cenas — 3 cores + Strobo nos canais Shutter — e vínculo nos slots vazios da página 0) + assistente abrindo com palco patchado e console vazio. Testes: cli 12, protocol 24, UI 66.
 - **Issue 17 (parte `.QXF`)**: `fixture_def.import { filename, content }` — host valida (`FixtureDef::load`), grava no dir de definições, recarrega o cache e re-instancia o runtime; Library com file picker `.qxf` (sem drag-and-drop). `apply_edit`/`run_loop` agora levam `&mut FixtureDefCache` + `fixtures_dir`. **GDTF pendente** (container zip + tabela de atributos). Testes: cli 13, protocol 24, UI 67.
 - **Issue 20 fechada (blind por-programmer)**: `programmer.blind { on }` — a camada do programmer sai do cálculo sem perder os staged (cenas/sliders seguem); no dock, LIVE = freeze (`engine.blind`), EDIT = blind de edição; `programmer.state` ganhou `blind`. Testes: engine 132, protocol 24, UI 68.
+- **Issue 18 fechada (status das saídas)**: contador ArtDmx por saída (`LineController::output_frames`) + `output.state {universe, transmitting, hz}` (~1 Hz, janela de 1 s; transmitting segura 3 s pelo refresh do Standard); modal SAÍDAS e chip do header usam o dado real. QA WS: 49,8 Hz no universo 0. Testes: artnet 32, cli 13, UI 68.
 
 ## Tentativas descartadas / problemas
 

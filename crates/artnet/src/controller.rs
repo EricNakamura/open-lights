@@ -63,6 +63,8 @@ pub struct UniverseOutput {
     destination: SocketAddr,
     sequence: u8,
     last_payload: Vec<u8>,
+    /// ArtDmx efetivamente enviados (status real por universo — issue 18).
+    frames: u64,
 }
 
 impl UniverseOutput {
@@ -158,6 +160,7 @@ impl<S: UdpSink> LineController<S> {
             destination,
             sequence: if artnet_universe <= 3 { 1 } else { 0 },
             last_payload: Vec::new(),
+            frames: 0,
         });
     }
 
@@ -229,11 +232,20 @@ impl<S: UdpSink> LineController<S> {
         let destination = output.destination;
         // Falha de envio: logar e seguir — nunca bloquear nem repetir (spec §2.5).
         let _ = self.sink.send_to(&packet, destination);
+        output.frames += 1;
         output.sequence = if output.sequence >= 255 {
             1
         } else {
             output.sequence + 1
         };
+    }
+
+    /// Contadores de ArtDmx por universo (status real — issue 18).
+    pub fn output_frames(&self) -> Vec<(u32, u64)> {
+        self.outputs
+            .iter()
+            .map(|output| (output.qxw_universe, output.frames))
+            .collect()
     }
 
     /// Drena um datagrama recebido: PollReply novo vira nó descoberto (regra 2).

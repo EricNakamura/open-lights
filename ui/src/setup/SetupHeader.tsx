@@ -8,6 +8,7 @@ export function SetupHeader({
   projectName,
   dirty,
   mode,
+  online,
   onMode,
   onBack,
   onOutputs,
@@ -15,6 +16,7 @@ export function SetupHeader({
   projectName: string;
   dirty: boolean;
   mode: SetupMode;
+  online: boolean;
   onMode: (mode: SetupMode) => void;
   onBack: () => void;
   onOutputs: () => void;
@@ -52,7 +54,16 @@ export function SetupHeader({
         </ModePill>
       </div>
 
-      <div className="flex flex-1 items-center justify-end">
+      <div className="flex flex-1 items-center justify-end gap-3">
+        <span
+          title="Status real das saídas (output.state — issue 18)"
+          className={`flex items-center gap-1.5 text-[9px] tracking-[0.1em] uppercase ${
+            online ? "text-accent" : "text-dim"
+          }`}
+        >
+          <span aria-hidden>{online ? "●" : "○"}</span>
+          {online ? "Saída ativa" : "Sem saída"}
+        </span>
         <button
           onClick={onOutputs}
           className="flex h-[34px] cursor-pointer items-center gap-2 rounded-md border border-accent/60 bg-accent/10 px-4 text-[10.5px] font-medium tracking-[0.08em] text-accent uppercase hover:bg-accent/20"

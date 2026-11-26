@@ -1,5 +1,6 @@
 //! Modal SAÍDAS DMX / REDE (referência quadro 06): uma linha por universo do
-//! `patch.list`. Na v1 só Art-Net está habilitado (issue 18).
+//! `patch.list`; o STATUS usa o `output.state` real (issue 18). Na v1 só
+//! Art-Net está habilitado.
 
 import { useState } from "react";
 import type { EngineClient, UniversePatchInfo } from "../../protocol";
@@ -27,12 +28,12 @@ function initialDrafts(patch: UniversePatchInfo[]): Record<number, Draft> {
 
 export function OutputsModal({
   patch,
-  status,
+  outputs,
   client,
   onClose,
 }: {
   patch: UniversePatchInfo[];
-  status: AppState["status"];
+  outputs: AppState["outputStates"];
   client: EngineClient;
   onClose: () => void;
 }) {
@@ -103,7 +104,8 @@ export function OutputsModal({
           </div>
           {patch.map((row) => {
             const draft = drafts[row.universe];
-            const transmitting = status === "open" && (row.plugin !== null || row.output_ip !== null);
+            const live = outputs[row.universe];
+            const transmitting = live?.transmitting ?? false;
             const protocol = row.plugin === "ArtNet" ? "ArtNet" : (row.plugin ?? "");
             const unknown = protocol !== "" && !["ArtNet", "Auto USB-DMX", "Enttec Open DMX"].includes(protocol);
             return (
@@ -177,7 +179,9 @@ export function OutputsModal({
                   }`}
                 >
                   <span aria-hidden>{transmitting ? "●" : "○"}</span>
-                  {transmitting ? "Transmitindo" : "Offline"}
+                  {transmitting
+                    ? `Transmitindo ${Math.max(1, Math.round(live?.hz ?? 0))}Hz`
+                    : "Offline"}
                 </span>
               </div>
             );

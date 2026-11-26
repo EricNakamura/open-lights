@@ -171,6 +171,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `programmer.state` | `selection[], values[{fixture, channel, value}], origin` (id da cena carregada ou `null`), `blind` (issue 20) |
 | `locate.state` | `fixtures[]` |
 | `console.list` | `pages[{id, cells[{slot, function}]}]` (slots 0-based; ausente = célula vazia) |
+| `output.state` | `outputs[{universe, transmitting, hz}]` (status real das saídas, ~1 Hz — issue 18) |
 
 ### Patch e monitor
 

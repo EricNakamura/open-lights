@@ -536,6 +536,10 @@ pub enum Event {
     /// Páginas de playback do console (vínculo slot ↔ função; issue 12).
     #[serde(rename = "console.list")]
     ConsoleList { pages: Vec<ConsolePageInfo> },
+    /// Status real das saídas por universo (issue 18): frames ArtDmx medidos
+    /// no host (Hz) e se está transmitindo agora.
+    #[serde(rename = "output.state")]
+    OutputState { outputs: Vec<OutputStatusInfo> },
     /// Programmer: seleção e valores staged (coalescido por comando); a cena
     /// carregada para edição, se houver (issue 13); e o blind de edição.
     #[serde(rename = "programmer.state")]
@@ -652,6 +656,14 @@ pub struct PaletteInfo {
     pub palette_type: String,
     pub name: String,
     pub value: String,
+}
+
+/// Status real das saídas por universo (issue 18): Hz medidos no host.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct OutputStatusInfo {
+    pub universe: u32,
+    pub transmitting: bool,
+    pub hz: f64,
 }
 
 /// Página de playback do console: slots numerados (0-based) vinculados a

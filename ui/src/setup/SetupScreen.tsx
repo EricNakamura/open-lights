@@ -80,6 +80,7 @@ export function SetupScreen({
         projectName={projectName(state.projectPath)}
         dirty={state.projectDirty}
         mode={mode}
+        online={Object.values(state.outputStates).some((output) => output.transmitting)}
         onMode={setMode}
         onBack={onBack}
         onOutputs={() => setOutputsOpen(true)}
@@ -126,7 +127,7 @@ export function SetupScreen({
       {outputsOpen && (
         <OutputsModal
           patch={state.patch}
-          status={state.status}
+          outputs={state.outputStates}
           client={client}
           onClose={() => setOutputsOpen(false)}
         />

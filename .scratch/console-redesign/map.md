@@ -74,8 +74,8 @@ Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível ent
 ## Issues
 
 **Deste passe**: 01–10 (ver `issues/`).
-**Futuro (needs-triage)**: 17 importar .GDTF (o `.QXF` já entrou) · 18 SAÍDAS: protocolo/status por universo (USB-DMX etc.) · 21 posições/Shutter/Gobo/Zoom aplicáveis + edição de paletas na UI (recebeu o STORE/UPDATE com origem paleta da 13) · 23 INV/SWAP/CURVA em lote.
-**Feitas depois do passe**: 15, 16, 19, 24, 12, 13, 22, 25, 26, 27, 11 (fanning), 14 (assistente) e 20 (blind por-programmer). **A migração do legado está fechada** (nada clássico no app; quarentena no repo).
+**Futuro (needs-triage)**: 17 importar .GDTF (o `.QXF` já entrou) · 21 posições/Shutter/Gobo/Zoom aplicáveis + edição de paletas na UI (recebeu o STORE/UPDATE com origem paleta da 13) · 23 INV/SWAP/CURVA em lote.
+**Feitas depois do passe**: 15, 16, 19, 24, 12, 13, 22, 25, 26, 27, 11 (fanning), 14 (assistente), 20 (blind) e 18 (status real das saídas). **A migração do legado está fechada** (nada clássico no app; quarentena no repo).
 
 ## Comments
 
@@ -105,3 +105,5 @@ Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível ent
 - **26/nov/2026 — issue 17 (parte: `.QXF`)**: `fixture_def.import` grava a def no diretório de definições, recarrega o catálogo e re-instancia o runtime; a Library abre um file picker `.qxf` (sem drag-and-drop). `.GDTF` segue pendente (container zip + tabela de atributos). Testes: cli 13, protocol 24, UI 67.
 
 - **26/nov/2026 — issue 20 fechada (blind por-programmer)**: `programmer.blind` tira só a camada do programmer do cálculo (staged fica; show segue no fio) e o dock resolve pelo modo — LIVE congela (`engine.blind`), EDIT fica invisível. `programmer.state` ganhou `blind`. Testes: engine 132, protocol 24, UI 68.
+
+- **26/nov/2026 — issue 18 fechada (status das saídas)**: contador de ArtDmx por saída no `LineController` + evento `output.state { universe, transmitting, hz }` a ~1 Hz; modal SAÍDAS com `● Transmitindo NHz`/`○ Offline` reais e chip `SEM SAÍDA` no header. USB-DMX/Enttec seguem desabilitados (rig é Art-Net). QA WS real: `hz=49.8`. Testes: artnet 32, cli 13, UI 68.

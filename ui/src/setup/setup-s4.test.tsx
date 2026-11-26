@@ -302,14 +302,27 @@ describe("SETUP · TÉCNICO + modais (S4)", () => {
   });
 
   it("modal de saídas deriva status e aplica patch.set_output", () => {
-    const { container, sent } = setup({ universes: 2 });
+    const { container, sent, store } = setup({ universes: 2 });
     act(() => buttonContaining(container, "Saídas DMX / Rede").click());
     const dialog = container.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(dialog.textContent).toContain(
       "Cada universo interno do show é enviado para uma saída física ou de rede.",
     );
-    expect(dialog.textContent).toContain("Transmitindo");
+    // No header, sem status ainda: "Sem saída" (issue 18).
+    expect(container.textContent).toContain("Sem saída");
+    // O status real vem do `output.state` (Hz medidos no host).
+    act(() =>
+      store.apply({
+        event: "output.state",
+        outputs: [
+          { universe: 0, transmitting: true, hz: 40.2 },
+          { universe: 1, transmitting: false, hz: 0 },
+        ],
+      }),
+    );
+    expect(dialog.textContent).toContain("Transmitindo 40Hz");
     expect(dialog.textContent).toContain("Offline");
+    expect(container.textContent).toContain("Saída ativa");
     const protocol = dialog.querySelector<HTMLSelectElement>(
       '[aria-label="Protocolo do universo 1"]',
     )!;
