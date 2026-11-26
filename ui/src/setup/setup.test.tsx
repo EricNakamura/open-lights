@@ -313,4 +313,49 @@ describe("SETUP · SIMPLES (S3)", () => {
     expect(container.textContent).toContain("Universo 2");
     expect(buttonContaining(container, "+ Novo universo").hasAttribute("disabled")).toBe(true);
   });
+
+  it("DESK: canais por universo/banco, escreve e solta (issue 27)", () => {
+    const { container, sent, store } = setup();
+    act(() => button(container, "Desk").click());
+    expect(sent).toContainEqual({ cmd: "subscribe", channels: [0], channels_hz: 25 });
+    const slider = container.querySelector('input[aria-label="Canal 0"]') as HTMLInputElement;
+    expect(slider).toBeTruthy();
+
+    // O stream do monitor alimenta o valor mostrado.
+    act(() => store.apply({ event: "channels.values", universe: 0, from: 0, values: [200] }));
+    expect(slider.value).toBe("200");
+
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(slider, "77");
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(sent).toContainEqual({
+      cmd: "simpledesk.set_channel",
+      universe: 0,
+      channel: 0,
+      value: 77,
+    });
+
+    act(() =>
+      (container.querySelector('button[aria-label="Soltar canal 0"]') as HTMLElement).click(),
+    );
+    expect(sent).toContainEqual({ cmd: "simpledesk.reset", universe: 0, channel: 0 });
+
+    act(() => button(container, "Reset universo").click());
+    expect(sent).toContainEqual({ cmd: "simpledesk.reset", universe: 0 });
+
+    // Banco de 64 canais: o banco 4 começa no canal 256.
+    const bank = container.querySelector('select[aria-label="Banco"]') as HTMLSelectElement;
+    const selectSetter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
+    act(() => {
+      selectSetter.call(bank, "4");
+      bank.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(container.querySelector('input[aria-label="Canal 256"]')).toBeTruthy();
+
+    // Volta para SIMPLES e a régua/grade voltam.
+    act(() => button(container, "Simples").click());
+    expect(container.textContent).toContain("APARELHOS PATCHADOS");
+  });
 });

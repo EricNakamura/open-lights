@@ -74,8 +74,8 @@ Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível ent
 ## Issues
 
 **Deste passe**: 01–10 (ver `issues/`).
-**Futuro (needs-triage)**: 11 fanning de paletas · 14 assistente "gerar console automático" · 17 importar .GDTF/.QXF · 18 SAÍDAS: protocolo/status por universo (USB-DMX etc.) · 20 blind por-programmer · 21 posições/Shutter/Gobo/Zoom aplicáveis + edição de paletas na UI (recebeu o STORE/UPDATE com origem paleta da 13) · 23 INV/SWAP/CURVA em lote · 27 DESK (override por canal) no SETUP técnico.
-**Feitas depois do passe**: 15, 16, 19, 24, 12, 13, 22, 25 (TEMPO do drawer) e 26 (editor de matriz no console).
+**Futuro (needs-triage)**: 11 fanning de paletas · 14 assistente "gerar console automático" · 17 importar .GDTF/.QXF · 18 SAÍDAS: protocolo/status por universo (USB-DMX etc.) · 20 blind por-programmer · 21 posições/Shutter/Gobo/Zoom aplicáveis + edição de paletas na UI (recebeu o STORE/UPDATE com origem paleta da 13) · 23 INV/SWAP/CURVA em lote.
+**Feitas depois do passe**: 15, 16, 19, 24, 12, 13, 22, 25 (TEMPO do drawer), 26 (editor de matriz) e 27 (DESK no SETUP). **A migração do legado está fechada** (nada clássico no app; quarentena no repo).
 
 ## Comments
 
@@ -95,3 +95,5 @@ Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível ent
 - **26/nov/2026 — issue 25 fechada (TEMPO do drawer)**: FADE/DELAY editam a cena carregada no programmer (origem do UPDATE) via `function.set_speed`; commit no blur/Enter; sem origem ficam desabilitados. Mapeamento assumido: FADE = FadeIn, DELAY = FadeOut (o engine não tem delay; Duration fica de fora). Testes: UI 64.
 
 - **26/nov/2026 — issue 26 fechada (editor de matriz)**: "Editar matriz…" no menu da célula abre o editor em **modal do console** (Duração/Fade/FadeOut em segundos, velocidade, modo/ordem/blend/direção, cores, propriedades e preview animado). `SpeedInput` foi extraído do drawer e é reusado. Testes: UI 65, tsc limpo.
+
+- **26/nov/2026 — issue 27 fechada (DESK no SETUP)**: o header do SETUP ganhou o modo **DESK** (Simples | Técnico | Desk) com o porte do Simple Desk para Tailwind: universo + banco de 64 canais, stream a 25 Hz, soltar canal e Reset universo. **Migração do legado fechada**: nada clássico montado no app. Testes: UI 66, tsc limpo.

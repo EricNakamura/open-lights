@@ -7,6 +7,7 @@ import { AppStore } from "../store";
 import { overlaps, patchCards, resequence } from "../lib/patch";
 import { Library, type AddTarget } from "./Library";
 import { SetupHeader, type SetupMode } from "./SetupHeader";
+import { DeskView } from "./desk/DeskView";
 import { AddFixtureModal } from "./modals/AddFixtureModal";
 import { FirstRunModal } from "./modals/FirstRunModal";
 import { OutputsModal } from "./modals/OutputsModal";
@@ -89,6 +90,8 @@ export function SetupScreen({
               escEnabled={!modalOpen}
               locate={state.locate}
             />
+          ) : mode === "desk" ? (
+            <DeskView client={client} state={state} />
           ) : (
             <PatchArea
               cards={cards}
@@ -100,13 +103,15 @@ export function SetupScreen({
               client={client}
             />
           )}
-          <UniverseRuler
-            fixtures={displayFixtures}
-            cards={cards}
-            conflicts={conflicts}
-            groups={state.groups}
-            universes={state.universes}
-          />
+          {mode !== "desk" && (
+            <UniverseRuler
+              fixtures={displayFixtures}
+              cards={cards}
+              conflicts={conflicts}
+              groups={state.groups}
+              universes={state.universes}
+            />
+          )}
         </div>
       </div>
 

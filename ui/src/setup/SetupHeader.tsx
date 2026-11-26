@@ -1,7 +1,8 @@
 //! Header do SETUP (referência quadro 04): VOLTAR AO SHOW, chip do projeto,
-//! toggle SIMPLES/TÉCNICO e SAÍDAS DMX/REDE. As saídas abrem o modal da issue 09.
+//! toggle SIMPLES/TÉCNICO/DESK e SAÍDAS DMX/REDE. O DESK é o override por
+//! canal do SETUP (issue 27).
 
-export type SetupMode = "simples" | "tecnico";
+export type SetupMode = "simples" | "tecnico" | "desk";
 
 export function SetupHeader({
   projectName,
@@ -45,6 +46,9 @@ export function SetupHeader({
         </ModePill>
         <ModePill active={mode === "tecnico"} onClick={() => onMode("tecnico")} tone="edit">
           Técnico
+        </ModePill>
+        <ModePill active={mode === "desk"} onClick={() => onMode("desk")} tone="edit">
+          Desk
         </ModePill>
       </div>
 
