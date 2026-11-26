@@ -1,8 +1,16 @@
 # Blind por-programmer (edição invisível)
 
 Type: implement
-Status: needs-triage
+Status: done (26/nov/2026)
 Blocked by: —
+
+## Relatório — 26/nov/2026
+
+- **Mudou**: os dois blinds ficaram separados — `engine.blind` continua o **freeze** da saída e o novo `programmer.blind { on }` tira **só a camada do programmer** do cálculo (valores staged ficam; cenas/sliders seguem no fio — o modo para gravar células durante o show). O dock resolve pelo modo (decisão assumida: **LIVE = congelar; EDIT = blind de edição**, era a pergunta em aberto) e o LED segue o estado do modo ativo.
+- **Arquivos**: `crates/engine/src/mastertimer.rs` (`programmer_blind` + gate no `programmer_tick`), `crates/protocol/src/{schema,dispatch}.rs` (+ campo `blind` no `programmer.state`), `crates/protocol/README.md`, `ui/src/console/{SideDock,Shell}.tsx`, `ui/src/{protocol.ts,store.ts}` (+ testes).
+- **Verificação**: `cargo test --workspace` → engine 132 (teste novo: camada sai e volta com a cena no fio), protocol 24; `npm --prefix ui test` → 68 (novo: LIVE×EDIT do dock); `tsc -b` limpo.
+- **Gotchas**: ligar/desligar o blind de edição re-mapeia a camada (tick sujo) sem perder os valores; freeze e blind de edição são independentes.
+- **Próximo**: issues 18 (saídas), 23 (INV/SWAP/CURVA) e 21 (paletas).
 
 ## Contexto
 

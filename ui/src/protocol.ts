@@ -160,7 +160,7 @@ export type Event =
   | { event: "locate.state"; fixtures: number[] }
   | { event: "palettes.list"; palettes: PaletteInfo[] }
   | { event: "console.list"; pages: ConsolePageInfo[] }
-  | { event: "programmer.state"; selection: number[]; values: ProgrammerValue[]; origin: number | null }
+  | { event: "programmer.state"; selection: number[]; values: ProgrammerValue[]; origin: number | null; blind: boolean }
   | { event: "patch.list"; universes: UniversePatchInfo[] }
   | { event: "fixture_defs.list"; defs: FixtureDefInfo[] }
   | { event: "state"; mode: EngineMode; blackout: boolean; grandmaster: number; global_transition_ms: number; blind: boolean; bpm: number; universes: number; running: number[]; buttons: { id: number; value: number }[]; sliders: { id: number; value: number }[]; speed_dials: { id: number; ms: number; factor: number }[]; frames: { id: number; page: number }[]; project: { path: string; dirty: boolean } }
@@ -222,6 +222,7 @@ export type Command =
   | { cmd: "programmer.store"; name: string; page?: number; slot?: number }
   | { cmd: "programmer.load_scene"; id: number }
   | { cmd: "programmer.update" }
+  | { cmd: "programmer.blind"; on: boolean }
   | { cmd: "group.create"; name: string }
   | { cmd: "group.set_fixtures"; id: number; fixtures: number[] }
   | { cmd: "group.delete"; id: number }

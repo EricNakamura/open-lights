@@ -1,6 +1,8 @@
 //! Dock direito do console (STORE/UPDATE/CLEAR/BLIND). STORE arma a gravação;
-//! CLEAR limpa o programmer; BLIND liga o blind do engine; UPDATE grava as
-//! alterações na cena carregada (issue 13 — habilitado só com origem).
+//! CLEAR limpa o programmer; UPDATE grava as alterações na cena carregada
+//! (issue 13 — habilitado só com origem). BLIND é duplo (issue 20): no LIVE
+//! congela a saída (`engine.blind`); no EDIT é o blind de edição
+//! (`programmer.blind`) — o programmer não sai, o show continua.
 
 import type { EngineClient } from "../protocol";
 import { useConsole } from "./ConsoleContext";
@@ -8,15 +10,19 @@ import { useConsole } from "./ConsoleContext";
 export function SideDock({
   client,
   blind,
+  blindProgrammer,
   origin,
   originName,
 }: {
   client: EngineClient;
   blind: boolean;
+  blindProgrammer: boolean;
   origin: number | null;
   originName?: string;
 }) {
-  const { storeArmed, setStoreArmed } = useConsole();
+  const { storeArmed, setStoreArmed, mode } = useConsole();
+  const editing = mode === "edit";
+  const blindOn = editing ? blindProgrammer : blind;
   return (
     <aside className="flex w-[80px] shrink-0 flex-col items-center gap-2 bg-surface pt-3">
       <DockButton
@@ -51,10 +57,20 @@ export function SideDock({
       </DockButton>
       <DockButton
         label="Blind"
-        active={blind}
+        active={blindOn}
         tone="danger"
-        title="Blind: congela a saída Art-Net"
-        onClick={() => client.send({ cmd: "engine.blind", on: !blind })}
+        title={
+          editing
+            ? "Blind de edição: o programmer não sai na saída; o show continua"
+            : "Blind: congela a saída Art-Net"
+        }
+        onClick={() =>
+          client.send(
+            editing
+              ? { cmd: "programmer.blind", on: !blindProgrammer }
+              : { cmd: "engine.blind", on: !blind },
+          )
+        }
       >
         <BlindIcon />
       </DockButton>

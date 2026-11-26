@@ -175,6 +175,7 @@ describe("SHOW · LIVE (S1)", () => {
         selection: [0],
         values: [{ fixture: 0, channel: 1, value: 200 }],
         origin: null,
+        blind: false,
       }),
     );
     const storeButton = [...container.querySelectorAll("button")].find(
@@ -316,6 +317,7 @@ describe("SHOW · LIVE (S1)", () => {
         selection: [0],
         values: [{ fixture: 0, channel: 2, value: 99 }],
         origin: null,
+        blind: false,
       }),
     );
     const storeButton = [...container.querySelectorAll("button")].find(
@@ -369,8 +371,39 @@ describe("SHOW · LIVE (S1)", () => {
     expect(bank().style.height).toBe("176px");
   });
 
-  it("TEMPO: FADE/DELAY editam a cena carregada (issue 25)", () => {
+  it("BLIND no EDIT manda programmer.blind; no LIVE congela (issue 20)", () => {
     const { container, sent, store } = setup();
+    const blind = () =>
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Blind",
+      ) as HTMLElement;
+    // LIVE → freeze da saída.
+    act(() => blind().click());
+    expect(sent).toContainEqual({ cmd: "engine.blind", on: true });
+
+    // EDIT → blind de edição (o show continua no fio).
+    act(() =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Edit")!
+        .click(),
+    );
+    act(() => blind().click());
+    expect(sent).toContainEqual({ cmd: "programmer.blind", on: true });
+
+    // O LED no EDIT segue o estado do programmer.
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [],
+        values: [],
+        origin: null,
+        blind: true,
+      }),
+    );
+    expect(blind().className).toContain("border-danger");
+  });
+
+  it("TEMPO: FADE/DELAY editam a cena carregada (issue 25)", () => {    const { container, sent, store } = setup();
     act(() =>
       [...container.querySelectorAll("button")]
         .find((button) => button.textContent === "Edit")!
@@ -387,6 +420,7 @@ describe("SHOW · LIVE (S1)", () => {
         selection: [0],
         values: [{ fixture: 0, channel: 1, value: 200 }],
         origin: 0,
+        blind: false,
       }),
     );
     expect(fade().disabled).toBe(false);
@@ -549,7 +583,13 @@ describe("SHOW · LIVE (S1)", () => {
     act(() => grupo.click());
     expect(sent).toContainEqual({ cmd: "programmer.select", groups: [0], toggle: true });
     act(() =>
-      store.apply({ event: "programmer.state", selection: [0, 1], values: [], origin: null }),
+      store.apply({
+        event: "programmer.state",
+        selection: [0, 1],
+        values: [],
+        origin: null,
+        blind: false,
+      }),
     );
     expect(grupo.className).toContain("border-edit");
   });
@@ -582,6 +622,7 @@ describe("SHOW · LIVE (S1)", () => {
         selection: [0],
         values: [{ fixture: 0, channel: 1, value: 200 }],
         origin: 0,
+        blind: false,
       }),
     );
     expect(update().disabled).toBe(false);

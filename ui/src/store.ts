@@ -52,8 +52,13 @@ export interface AppState {
   /// Páginas de playback do console (issue 12). Vazio = grade sequencial.
   consolePages: ConsolePageInfo[];
   /// Seleção e valores staged do programmer (E2b); `origin` = cena carregada
-  /// para edição (issue 13).
-  programmer: { selection: number[]; values: ProgrammerValue[]; origin: number | null };
+  /// para edição (issue 13); `blind` = blind de edição (issue 20).
+  programmer: {
+    selection: number[];
+    values: ProgrammerValue[];
+    origin: number | null;
+    blind: boolean;
+  };
   /// Fixtures com LOCATE/TESTAR ligado (issue 16).
   locate: number[];
 }
@@ -86,7 +91,7 @@ export const initialState: AppState = {
   groups: [],
   palettes: [],
   consolePages: [],
-  programmer: { selection: [], values: [], origin: null },
+  programmer: { selection: [], values: [], origin: null, blind: false },
   locate: [],
 };
 
@@ -222,7 +227,12 @@ export function reduce(state: AppState, event: Event): AppState {
     case "programmer.state":
       return {
         ...state,
-        programmer: { selection: event.selection, values: event.values, origin: event.origin },
+        programmer: {
+          selection: event.selection,
+          values: event.values,
+          origin: event.origin,
+          blind: event.blind,
+        },
       };
     case "locate.state":
       return { ...state, locate: event.fixtures };

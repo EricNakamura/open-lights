@@ -146,6 +146,9 @@ pub struct MasterTimer {
     programmer: Programmer,
     programmer_changed: bool,
     programmer_faders: Vec<(usize, u64)>,
+    /// Blind de edição (issue 20): a camada do programmer não entra no cálculo
+    /// (os valores staged ficam; cenas/sliders seguem no fio).
+    programmer_blind: bool,
     /// Master dimmer por grupo (0–255; ausente = 255). Fader `Mask` próprio na
     /// prioridade `Flashing` (depois de funções/programmer; o Simple Desk vence).
     group_masters: HashMap<u32, u8>,
@@ -240,6 +243,7 @@ impl MasterTimer {
             programmer: Programmer::default(),
             programmer_changed: false,
             programmer_faders: Vec::new(),
+            programmer_blind: false,
             group_masters: HashMap::new(),
             group_master_changed: false,
             group_master_faders: Vec::new(),
@@ -586,9 +590,21 @@ impl MasterTimer {
         self.programmer.values()
     }
 
+    /// Blind de edição (issue 20): liga/desliga a camada do programmer sem
+    /// mexer nos valores staged.
+    pub fn set_programmer_blind(&mut self, on: bool) {
+        self.programmer_blind = on;
+        self.programmer_changed = true;
+    }
+
+    pub fn programmer_blind(&self) -> bool {
+        self.programmer_blind
+    }
+
     /// Aplica os valores staged como camada de override (prioridade `Override`,
     /// flag `OVERRIDE`): funções perdem, Flash/Simple Desk vencem. A camada é
-    /// re-mapeada a cada mudança (o patch pode ter mudado).
+    /// re-mapeada a cada mudança (o patch pode ter mudado) — e **não** entra no
+    /// cálculo com o blind de edição ligado (issue 20).
     fn programmer_tick(&mut self) {
         if !self.programmer_changed {
             return;
@@ -598,6 +614,9 @@ impl MasterTimer {
             if universe_index < self.doc.universes().len() {
                 self.doc.universes_mut()[universe_index].dismiss_fader(fader_id);
             }
+        }
+        if self.programmer_blind {
+            return;
         }
         let mut by_universe: HashMap<usize, Vec<(u32, u8)>> = HashMap::new();
         for (fixture_id, channel, value) in self.programmer.values() {
@@ -2145,6 +2164,37 @@ mod tests {
 
         timer.programmer_clear_values();
         assert_eq!(timer.programmer().origin(), None); // CLEAR solta a cena
+    }
+
+    /// Issue 20: o blind de edição tira a camada do programmer do cálculo sem
+    /// perder os valores nem o resto do show.
+    #[test]
+    fn programmer_blind_removes_the_layer_and_returns() {
+        let mut timer = make_timer(
+            "<Function ID=\"0\" Type=\"Scene\" Name=\"A\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,200,1,50</FixtureVal></Function>",
+            "<Frame><Button ID=\"20\"><Function ID=\"0\"/><Action>Toggle</Action></Button></Frame>",
+        );
+        timer.vc_press(20);
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 200);
+
+        // Programmer vence a cena.
+        timer.programmer_set_value(0, 0, 100).unwrap();
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 100);
+
+        // Blind de edição: a camada sai; a cena continua no fio.
+        timer.set_programmer_blind(true);
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 200);
+        assert_eq!(timer.output_for(0)[1], 50);
+        assert_eq!(timer.programmer_values(), vec![(0, 0, 100)]); // staged fica
+
+        // Desligar devolve a camada.
+        timer.set_programmer_blind(false);
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 100);
+        assert!(!timer.programmer_blind());
     }
 
     /// DIMMER/COLOR semânticos: aplicam nos canais certos da seleção.

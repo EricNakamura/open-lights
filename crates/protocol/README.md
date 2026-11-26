@@ -71,6 +71,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `programmer.store` | `name, page?, slot?` | Cria uma `Scene` nova com os valores staged e limpa o programmer; `page`+`slot` vinculam à célula do console |
 | `programmer.load_scene` | `id` | Carrega a cena no programmer para edição: valores staged, seleção = fixtures da cena e a origem fica rastreada (issue 13) |
 | `programmer.update` | — | UPDATE: grava na cena carregada só os canais alterados desde o load; a cena segue carregada |
+| `programmer.blind` | `on` | Blind de edição (issue 20): a camada do programmer não sai no cálculo; cenas/sliders seguem |
 
 ### Grupos e patch
 
@@ -167,7 +168,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `groups.list` | `groups[{id, name, fixtures[], size{x,y}, master}]` |
 | `group.master` | `id, value` |
 | `palettes.list` | `palettes[{id, type, name, value}]` (valor cru; `#rrggbb`/`#rrggbbwwaauv`) |
-| `programmer.state` | `selection[], values[{fixture, channel, value}], origin` (id da cena carregada ou `null`) |
+| `programmer.state` | `selection[], values[{fixture, channel, value}], origin` (id da cena carregada ou `null`), `blind` (issue 20) |
 | `locate.state` | `fixtures[]` |
 | `console.list` | `pages[{id, cells[{slot, function}]}]` (slots 0-based; ausente = célula vazia) |
 

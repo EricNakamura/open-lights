@@ -991,6 +991,10 @@ pub fn apply_command_ctx(
             }
             Err(reason) => error(&mut events, reason),
         },
+        Command::ProgrammerBlind { on } => {
+            timer.set_programmer_blind(*on);
+            events.push(programmer_state(timer));
+        }
         Command::QueryScene { id } => match timer.scene_template(*id) {
             Some(scene) => events.push(scene_state(scene)),
             None => error(&mut events, format!("cena {id} não existe")),
@@ -1122,6 +1126,7 @@ pub fn programmer_state(timer: &MasterTimer) -> Event {
             })
             .collect(),
         origin: timer.programmer().origin(),
+        blind: timer.programmer_blind(),
     }
 }
 
@@ -1587,6 +1592,7 @@ mod tests {
                         selection,
                         values,
                         origin,
+                        ..
                     } => Some((selection.clone(), values.clone(), *origin)),
                     _ => None,
                 })
@@ -1738,6 +1744,7 @@ mod tests {
                         selection,
                         values,
                         origin,
+                        ..
                     } => Some((selection.clone(), values.clone(), *origin)),
                     _ => None,
                 })

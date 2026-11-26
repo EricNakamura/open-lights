@@ -35,6 +35,7 @@ export function Shell({
           <SideDock
             client={client}
             blind={state.blind}
+            blindProgrammer={state.programmer.blind}
             origin={state.programmer.origin}
             originName={
               state.functions.find((fn) => fn.id === state.programmer.origin)?.name

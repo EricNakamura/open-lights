@@ -280,6 +280,10 @@ pub enum Command {
     /// (o host aplica; sem nada carregado/alterado é `error`).
     #[serde(rename = "programmer.update")]
     ProgrammerUpdate,
+    /// Blind de edição (issue 20): a camada do programmer não sai no cálculo
+    /// (valores staged ficam; cenas/sliders seguem no fio).
+    #[serde(rename = "programmer.blind")]
+    ProgrammerBlind { on: bool },
     /// Definições disponíveis (do `--fixtures`; para o diálogo de adicionar).
     #[serde(rename = "query.fixture_defs")]
     QueryFixtureDefs,
@@ -394,6 +398,7 @@ impl Command {
             Command::ProgrammerStore { .. } => "programmer.store",
             Command::ProgrammerLoadScene { .. } => "programmer.load_scene",
             Command::ProgrammerUpdate => "programmer.update",
+            Command::ProgrammerBlind { .. } => "programmer.blind",
         }
     }
 }
@@ -532,12 +537,13 @@ pub enum Event {
     #[serde(rename = "console.list")]
     ConsoleList { pages: Vec<ConsolePageInfo> },
     /// Programmer: seleção e valores staged (coalescido por comando); a cena
-    /// carregada para edição, se houver (issue 13).
+    /// carregada para edição, se houver (issue 13); e o blind de edição.
     #[serde(rename = "programmer.state")]
     ProgrammerState {
         selection: Vec<u32>,
         values: Vec<ProgrammerValue>,
         origin: Option<u32>,
+        blind: bool,
     },
     /// Patch de saída por universo (F2).
     #[serde(rename = "patch.list")]
