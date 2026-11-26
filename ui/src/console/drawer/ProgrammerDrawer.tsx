@@ -64,6 +64,18 @@ export function ProgrammerDrawer({
   const names = selection.map(
     (id) => state.fixtures.find((fixture) => fixture.id === id)?.name ?? `Fixture ${id}`,
   );
+  // TEMPO (issue 25): FADE/DELAY editam a cena carregada no programmer (origem
+  // do UPDATE) — FADE = FadeIn, DELAY = FadeOut (o engine não tem "delay").
+  const origin = state.programmer.origin;
+  const originScene = origin !== null ? state.sceneStates[origin] : undefined;
+  const originName =
+    origin !== null
+      ? (state.functions.find((fn) => fn.id === origin)?.name ?? `cena ${origin}`)
+      : null;
+  const setSpeed = (speed: { fade_in?: number; fade_out?: number }) => {
+    if (origin === null) return;
+    client.send({ cmd: "function.set_speed", id: origin, ...speed });
+  };
   const hex = `#${[rgbw.r, rgbw.g, rgbw.b]
     .map((channel) => channel.toString(16).padStart(2, "0"))
     .join("")}`;
@@ -218,24 +230,24 @@ export function ProgrammerDrawer({
         </div>
       </section>
 
-      <section className="flex w-[130px] shrink-0 flex-col gap-1">
+      <section className="flex w-[150px] shrink-0 flex-col gap-1">
         <SectionLabel>TEMPO</SectionLabel>
-        <label className="flex items-center gap-1 text-[9px] text-dim">
-          FADE
-          <input
-            disabled
-            value="2.0s"
-            className="h-6 w-[64px] rounded border border-line bg-field px-1 font-mono text-[10px] text-dim"
-          />
-        </label>
-        <label className="flex items-center gap-1 text-[9px] text-dim">
-          DELAY
-          <input
-            disabled
-            value="0.0s"
-            className="h-6 w-[64px] rounded border border-line bg-field px-1 font-mono text-[10px] text-dim"
-          />
-        </label>
+        <SpeedInput
+          label="FADE"
+          title={
+            originName ? `FadeIn de «${originName}»` : "carregue uma cena no programmer"
+          }
+          value={originScene?.fade_in}
+          onCommit={(ms) => setSpeed({ fade_in: ms })}
+        />
+        <SpeedInput
+          label="DELAY"
+          title={
+            originName ? `FadeOut de «${originName}»` : "carregue uma cena no programmer"
+          }
+          value={originScene?.fade_out}
+          onCommit={(ms) => setSpeed({ fade_out: ms })}
+        />
         <div className="flex gap-1">
           <button
             type="button"
@@ -303,6 +315,58 @@ export function ProgrammerDrawer({
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
     <span className="text-[10px] tracking-[0.1em] text-muted uppercase">{children}</span>
+  );
+}
+
+/// Tempo da cena em segundos (1 casa; ms no protocolo), commit no blur/Enter —
+/// digitar não dispara comando a cada tecla. Sem `value` fica desabilitado
+/// (nenhuma cena carregada).
+function SpeedInput({
+  label,
+  title,
+  value,
+  onCommit,
+}: {
+  label: string;
+  title: string;
+  value?: number;
+  onCommit: (ms: number) => void;
+}) {
+  const [local, setLocal] = useState("0.0");
+  const disabled = value === undefined;
+  useEffect(() => {
+    if (value !== undefined) setLocal((value / 1000).toFixed(1));
+  }, [value]);
+  const commit = () => {
+    if (value === undefined) return;
+    const ms = Math.round(Math.max(0, Number(local) || 0) * 1000);
+    if (ms !== value) onCommit(ms);
+    else setLocal((value / 1000).toFixed(1));
+  };
+  return (
+    <label className="flex items-center gap-1 text-[9px] text-dim">
+      {label}
+      <span className="flex items-center gap-0.5">
+        <input
+          aria-label={label}
+          title={title}
+          type="number"
+          min={0}
+          step={0.1}
+          disabled={disabled}
+          value={local}
+          onChange={(event) => setLocal(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") commit();
+          }}
+          className={`h-6 w-[52px] rounded border border-line bg-field px-1 text-right font-mono text-[10px] ${
+            disabled ? "text-dim" : "text-ink"
+          }`}
+        />
+        <span className="font-mono text-[9px]">s</span>
+      </span>
+    </label>
   );
 }
 

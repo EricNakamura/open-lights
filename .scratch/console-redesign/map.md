@@ -74,8 +74,8 @@ Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível ent
 ## Issues
 
 **Deste passe**: 01–10 (ver `issues/`).
-**Futuro (needs-triage)**: 11 fanning de paletas · 14 assistente "gerar console automático" · 17 importar .GDTF/.QXF · 18 SAÍDAS: protocolo/status por universo (USB-DMX etc.) · 20 blind por-programmer · 21 posições/Shutter/Gobo/Zoom aplicáveis + edição de paletas na UI (recebeu o STORE/UPDATE com origem paleta da 13) · 23 INV/SWAP/CURVA em lote · 25 velocidades da cena (FadeIn/Out/Duration no drawer) · 26 editor de matriz RGBMatrix no console · 27 DESK (override por canal) no SETUP técnico.
-**Feitas depois do passe**: 15, 16, 19, 24, 12, 13 e 22 (corte do legado + quarentena).
+**Futuro (needs-triage)**: 11 fanning de paletas · 14 assistente "gerar console automático" · 17 importar .GDTF/.QXF · 18 SAÍDAS: protocolo/status por universo (USB-DMX etc.) · 20 blind por-programmer · 21 posições/Shutter/Gobo/Zoom aplicáveis + edição de paletas na UI (recebeu o STORE/UPDATE com origem paleta da 13) · 23 INV/SWAP/CURVA em lote · 26 editor de matriz RGBMatrix no console · 27 DESK (override por canal) no SETUP técnico.
+**Feitas depois do passe**: 15, 16, 19, 24, 12, 13, 22 e 25 (TEMPO do drawer edita a cena carregada).
 
 ## Comments
 
@@ -91,3 +91,5 @@ Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível ent
 - **26/nov/2026 — issue 13 fechada (UPDATE)**: carregar a cena no programmer (menu de contexto da célula) e UPDATE gravando só os canais alterados desde o load; `programmer.state` ganhou `origin`; STORE/UPDATE reemitem o estado do programmer (a UI ficava velha depois do STORE). Decisões com o Eric: sem diálogo de confirmação; só alterados; origem paleta movida para a 21. QA WS real: 32 valores, só o alterado mudou, persistiu no reload. Testes: Rust 126+24+10, UI 63.
 
 - **26/nov/2026 — issue 22 fechada (corte do legado)**: a rota interna dos Editores (F2) morreu; `App`/`ConsoleApp`/`ShowScreen`/`PlaybackGrid` sem legado; o menu da célula virou a casa das ações (Carregar no programmer/Renomear inline/Apagar em 2 toques — sem `prompt`/`confirm`, que não existem no WebView2); `query.widgets` saiu do boot. VC/SimpleDesk/Monitor/Editores + ContextMenus em **quarentena** (fora do app, código e testes no repo). Lacunas viraram issues **25** (velocidades), **26** (editor de matriz) e **27** (DESK no SETUP técnico). Testes: UI 63, tsc limpo.
+
+- **26/nov/2026 — issue 25 fechada (TEMPO do drawer)**: FADE/DELAY editam a cena carregada no programmer (origem do UPDATE) via `function.set_speed`; commit no blur/Enter; sem origem ficam desabilitados. Mapeamento assumido: FADE = FadeIn, DELAY = FadeOut (o engine não tem delay; Duration fica de fora). Testes: UI 64.

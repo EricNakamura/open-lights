@@ -369,6 +369,47 @@ describe("SHOW · LIVE (S1)", () => {
     expect(bank().style.height).toBe("176px");
   });
 
+  it("TEMPO: FADE/DELAY editam a cena carregada (issue 25)", () => {
+    const { container, sent, store } = setup();
+    act(() =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Edit")!
+        .click(),
+    );
+    const fade = () => container.querySelector('input[aria-label="FADE"]') as HTMLInputElement;
+    // Sem cena carregada os campos ficam desabilitados.
+    expect(fade().disabled).toBe(true);
+
+    // Cena carregada no programmer (origin) → TEMPO mostra o FadeIn dela.
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [0],
+        values: [{ fixture: 0, channel: 1, value: 200 }],
+        origin: 0,
+      }),
+    );
+    expect(fade().disabled).toBe(false);
+    expect(fade().value).toBe("3.5"); // scene.state do setup (3500 ms)
+
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(fade(), "4");
+      fade().dispatchEvent(new Event("input", { bubbles: true }));
+      fade().dispatchEvent(new FocusEvent("focusout", { bubbles: true })); // React 19 → onBlur
+    });
+    expect(sent).toContainEqual({ cmd: "function.set_speed", id: 0, fade_in: 4000 });
+
+    const delay = container.querySelector('input[aria-label="DELAY"]') as HTMLInputElement;
+    expect(delay.value).toBe("0.0");
+    act(() => {
+      setter.call(delay, "1.5");
+      delay.dispatchEvent(new Event("input", { bubbles: true }));
+      delay.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(sent).toContainEqual({ cmd: "function.set_speed", id: 0, fade_out: 1500 });
+  });
+
   it("menu da célula: renomear inline e apagar com confirmação (issue 22)", () => {
     const { container, sent } = setup();
     const cell = () =>

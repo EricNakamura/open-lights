@@ -1,8 +1,17 @@
 # Velocidades da cena no console (FadeIn/FadeOut/Duration)
 
 Type: implement
-Status: needs-triage
+Status: done (26/nov/2026)
 Blocked by: —
+
+## Relatório — 26/nov/2026
+
+- **Mudou**: o TEMPO do drawer do EDIT ficou funcional — FADE/DELAY editam a **cena carregada no programmer** (origem do UPDATE, issue 13) via `function.set_speed`; commit no blur/Enter (não dispara por tecla); sem cena carregada os campos ficam desabilitados. A célula da grade já acompanha (`scene.state` reemitido pelo host).
+- **Decisão (assumida)**: o engine não tem "delay" — o par do design mapeia o par de fades da cena: FADE = `FadeIn`, DELAY = `FadeOut` (tooltips dizem qual é qual). Duration fica de fora (não aparece no design).
+- **Arquivos**: `ui/src/console/drawer/ProgrammerDrawer.tsx` (`SpeedInput` + bloco TEMPO), `ui/src/console/show.test.tsx`.
+- **Verificação**: `npm --prefix ui test` → 64 verdes; `npx tsc -b` limpo. (Host/engine já tinham `function.set_speed` + `scene.state`.)
+- **Gotchas**: `value` do FADE/DELAY vem do `sceneStates` cacheado (a grade já faz `query.scene` de todas as cenas).
+- **Próximo**: issue 26 (editor de matriz).
 
 ## Contexto
 
