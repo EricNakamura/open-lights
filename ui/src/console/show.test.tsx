@@ -179,6 +179,41 @@ describe("SHOW · LIVE (S1)", () => {
     expect(sent).toContainEqual({ cmd: "programmer.apply_palette", id: 1 });
   });
 
+  it("pools de grupos: + nomeia e cria o grupo", () => {
+    const { container, sent } = setup();
+    act(() =>
+      (container.querySelector('[aria-label="Adicionar grupos"]') as HTMLElement).click(),
+    );
+    const input = container.querySelector('input[aria-label="Nome do grupo"]') as HTMLInputElement;
+    expect(input).toBeTruthy();
+
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(input, "LATERAIS");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const form = container.querySelector('form[aria-label="Criar grupo"]')!;
+    act(() => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+
+    expect(sent).toContainEqual({ cmd: "group.create", name: "LATERAIS" });
+    expect(container.querySelector('form[aria-label="Criar grupo"]')).toBeNull();
+  });
+
+  it("+ da grade (sem grupos) abre a nomeação e cancela com Esc", () => {
+    const { container, sent, store } = setup();
+    act(() => store.apply({ event: "groups.list", groups: [] }));
+    const add = [...container.querySelectorAll("button")].find(
+      (button) => !button.getAttribute("aria-label") && button.textContent === "+",
+    )!;
+    act(() => add.click());
+
+    const input = container.querySelector('input[aria-label="Nome do grupo"]') as HTMLInputElement;
+    expect(input.value).toBe("Grupo 1");
+    act(() => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(container.querySelector('form[aria-label="Criar grupo"]')).toBeNull();
+    expect(sent).not.toContainEqual({ cmd: "group.create", name: "Grupo 1" });
+  });
+
   it("drawer do EDIT: dimmer, cor e DMX OUT", () => {
     const { container, sent, store } = setup();
     const edit = [...container.querySelectorAll("button")].find(

@@ -73,6 +73,7 @@ export function ShowScreen({
     client.send({ cmd: "programmer.select", groups: [id], toggle: true });
   const applyPalette = (id: number) => client.send({ cmd: "programmer.apply_palette", id });
   const selected = state.programmer.selection.length;
+  const addGroup = (name: string) => client.send({ cmd: "group.create", name });
 
   return (
     <div className="flex h-full min-h-0">
@@ -80,6 +81,7 @@ export function ShowScreen({
         groups={state.groups}
         selection={state.programmer.selection}
         onToggleGroup={toggleGroup}
+        onAddGroup={addGroup}
         palettes={state.palettes}
         onApplyPalette={applyPalette}
       />
