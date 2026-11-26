@@ -1,6 +1,9 @@
 //! Renderer do menu de contexto (@openlights/context-menu).
-//! React + inline styles com CSS vars (zero CSS import): posição mede e clampa
-//! na janela, teclado ↑↓/Home/End/Escape com foco devolvido ao gatilho.
+//! Tailwind-first: as classes usam os tokens do console (`bg-surface`,
+//! `border-line`, `bg-control`, `text-ink-label`, `text-danger`) — o app
+//! consumidor escaneia o pacote com `@source` e define os tokens (bloco pronto
+//! no README). Sem CSS próprio para importar.
+//! Posição (clamp medido) e teclado ficam por conta da lib.
 //!
 //! Memória: um único listener de `keydown` na janela (removido no unmount),
 //! nenhum timer, nenhum nó retido depois do fechar — ver README > Memória.
@@ -11,10 +14,12 @@ import type { CSSProperties } from "react";
 export interface MenuItem {
   label: string;
   onSelect: () => void;
-  /// Ação destrutiva: usa `--cm-danger`.
+  /// Ação destrutiva: usa `text-danger`.
   danger?: boolean;
   /// Fora do alcance do teclado e sem clique.
   disabled?: boolean;
+  /// Classes extras do item (Tailwind) — entram depois das padrão.
+  className?: string;
   /// Sobreposto ao estilo base do item (vence).
   style?: CSSProperties;
 }
@@ -30,47 +35,25 @@ export interface ContextMenuProps {
   label?: string;
   /// Camadas: o backdrop fica em `zIndex`, o menu em `zIndex + 1` (padrão 1000).
   zIndex?: number;
+  /// Classes extras do menu (Tailwind) — entram depois das padrão.
   className?: string;
-  /// Mesclado por último — vence inclusive posição e `zIndex` do menu.
+  /// Mesclado por último — vence inclusive posição e `zIndex`.
   style?: CSSProperties;
 }
 
 const MARGIN = 8;
 
+const MENU_CLASS =
+  "fixed min-w-[180px] rounded-lg border border-line bg-surface p-1 text-[11px] text-ink-label shadow-lg";
+const ITEM_CLASS = "block w-full rounded px-2 py-1.5 text-left text-[11px] outline-none";
+
+function cx(...parts: Array<string | false | undefined>): string {
+  return parts.filter(Boolean).join(" ");
+}
+
 function clampToWindow(value: number, size: number, viewport: number): number {
   return Math.max(MARGIN, Math.min(value, viewport - size - MARGIN));
 }
-
-const backdropStyle: CSSProperties = {
-  position: "fixed",
-  inset: 0,
-  background: "transparent",
-};
-
-const menuStyle: CSSProperties = {
-  position: "fixed",
-  minWidth: "var(--cm-min-width, 180px)",
-  padding: "var(--cm-padding, 4px)",
-  background: "var(--cm-bg, #1b1e24)",
-  color: "var(--cm-fg, #d8dbe2)",
-  border: "1px solid var(--cm-border, #2a2e37)",
-  borderRadius: "var(--cm-radius, 8px)",
-  boxShadow: "var(--cm-shadow, 0 10px 30px rgba(0, 0, 0, 0.35))",
-  fontFamily: "inherit",
-  fontSize: "var(--cm-font-size, 12px)",
-};
-
-const itemStyle: CSSProperties = {
-  display: "block",
-  width: "100%",
-  padding: "var(--cm-item-padding, 6px 8px)",
-  border: 0,
-  borderRadius: "var(--cm-item-radius, 4px)",
-  background: "transparent",
-  textAlign: "left",
-  outline: "none",
-  font: "inherit",
-};
 
 export function ContextMenu({
   x,
@@ -148,7 +131,8 @@ export function ContextMenu({
     <>
       <div
         data-context-menu-backdrop
-        style={{ ...backdropStyle, zIndex }}
+        className="fixed inset-0"
+        style={{ zIndex }}
         onClick={onClose}
         onContextMenu={(event) => {
           event.preventDefault();
@@ -159,8 +143,8 @@ export function ContextMenu({
         ref={menu}
         role="menu"
         aria-label={label}
-        className={className}
-        style={{ ...menuStyle, ...positionStyle, zIndex: zIndex + 1, ...style }}
+        className={cx(MENU_CLASS, className)}
+        style={{ ...positionStyle, zIndex: zIndex + 1, ...style }}
       >
         {items.map((item, index) => (
           <button
@@ -178,14 +162,14 @@ export function ContextMenu({
               item.onSelect();
               close.current();
             }}
-            style={{
-              ...itemStyle,
-              background: active === index && !item.disabled ? "var(--cm-hover, rgba(255, 255, 255, 0.08))" : "transparent",
-              ...(item.danger ? { color: "var(--cm-danger, #ff6b6b)" } : null),
-              opacity: item.disabled ? 0.45 : undefined,
-              cursor: item.disabled ? "default" : "pointer",
-              ...item.style,
-            }}
+            className={cx(
+              ITEM_CLASS,
+              item.disabled ? "cursor-default opacity-50" : "cursor-pointer hover:bg-control",
+              active === index && !item.disabled ? "bg-control" : "",
+              item.danger ? "text-danger" : "",
+              item.className,
+            )}
+            style={item.style}
           >
             {item.label}
           </button>

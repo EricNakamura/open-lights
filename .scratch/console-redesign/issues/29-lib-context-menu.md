@@ -23,3 +23,7 @@ Depois da issue 28 (padrão em `console/menus/`), o Eric pediu uma lib reutiliz�
 - Extrair o renderer para pacote fonte em `ui/packages/context-menu/`; o app consome por alias.
 - Customização: CSS vars + `className`/`style`/`zIndex`; item com `danger`/`disabled`/`style`.
 - Fora agora (sem uso): submenu, separador, render custom de item, provider global, build/publish.
+
+## Comments
+
+- 26/nov/2026: estilo migrado para **Tailwind-first** (classes com os tokens do console; `@source` no `styles.css`; `tailwindcss` como peer opcional) — as CSS vars `--cm-*` saíram. Verificação: `vite build` gera as classes do pacote no CSS do app (36,4 kB), UI 72 verdes, tsc limpo.

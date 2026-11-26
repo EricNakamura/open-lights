@@ -1,7 +1,7 @@
 {
   "name": "@openlights/context-menu",
   "version": "0.1.0",
-  "description": "Menu de contexto React (fonte TS, zero runtime deps): posição clampada, teclado acessível, temas por CSS vars e cleanup sem vazamentos.",
+  "description": "Menu de contexto React (fonte TS, Tailwind-first): posição clampada, teclado acessível e cleanup sem vazamentos.",
   "type": "module",
   "sideEffects": false,
   "license": "Apache-2.0",
@@ -14,6 +14,12 @@
   },
   "files": ["src", "README.md"],
   "peerDependencies": {
-    "react": ">=18"
+    "react": ">=18",
+    "tailwindcss": ">=4"
+  },
+  "peerDependenciesMeta": {
+    "tailwindcss": {
+      "optional": true
+    }
   }
 }

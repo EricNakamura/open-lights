@@ -1,8 +1,9 @@
 # @openlights/context-menu
 
-Menu de contexto React em fonte TS, sem dependências de runtime (só `react` como
-peer). Zero CSS para importar: o visual vem de inline styles com CSS vars e
-fallbacks, então funciona em qualquer projeto sem Tailwind.
+Menu de contexto React em fonte TS, **Tailwind-first** (`tailwindcss` entra como
+peer opcional: em v4 não há import — o app escaneia as classes do pacote). Foco
+no comportamento: posição clampada por medição, teclado acessível e cleanup sem
+vazamentos.
 
 - **Posição**: mede o menu e clampa na janela (não usa chute de tamanho).
 - **Teclado**: abre com foco no primeiro item; ↑↓ com wrap, Home/End, Escape fecha
@@ -61,32 +62,38 @@ como quiser e renderize `<ContextMenu>` condicionalmente.
 | `onClose` | `() => void` | Item escolhido, Escape, clique no backdrop. |
 | `label` | `string?` | `aria-label` do menu. |
 | `zIndex` | `number?` | Backdrop em `zIndex`, menu em `zIndex + 1` (padrão 1000). |
-| `className`, `style` | — | No menu; `style` vence o estilo base. |
+| `className` | `string?` | Classes extras do menu (entram depois das padrão). |
+| `style` | `CSSProperties?` | Mesclado por último — vence inclusive posição e `zIndex`. |
 
-`MenuItem`: `{ label, onSelect, danger?, disabled?, style? }` — `disabled` fica
-fora do clique e do teclado; `danger` usa `--cm-danger`; `style` vence o base.
+`MenuItem`: `{ label, onSelect, danger?, disabled?, className?, style? }` —
+`disabled` fica fora do clique e do teclado; `danger` usa `text-danger`;
+`className`/`style` do item vencem o padrão.
 
-## Customização
+## Estilo
 
-Tema por CSS vars (defina onde quiser, ex. `:root`):
+O visual são classes Tailwind no fonte do pacote. Em Tailwind v4 o app precisa
+**escanear** a pasta do pacote (auto-detecção pega se ele estiver dentro do
+projeto; fora, use `@source` — caminho relativo ao seu CSS):
 
-| Var | Padrão |
-| --- | --- |
-| `--cm-bg` | `#1b1e24` |
-| `--cm-fg` | `#d8dbe2` |
-| `--cm-border` | `#2a2e37` |
-| `--cm-hover` | `rgba(255, 255, 255, 0.08)` |
-| `--cm-danger` | `#ff6b6b` |
-| `--cm-radius` | `8px` |
-| `--cm-shadow` | `0 10px 30px rgba(0, 0, 0, 0.35)` |
-| `--cm-min-width` | `180px` |
-| `--cm-padding` | `4px` |
-| `--cm-font-size` | `12px` |
-| `--cm-item-padding` | `6px 8px` |
-| `--cm-item-radius` | `4px` |
+```css
+@source "../../packages/context-menu/src";   /* cópia local / monorepo */
+@source "../node_modules/@openlights/context-menu/src";  /* via npm */
+```
 
-Para mudanças que var não cobre, use `className`/`style` (animação, por
-exemplo); `item.style` para um item específico.
+Contrato de tokens (as classes usam estes 5 nomes; bloco pronto para o `@theme`):
+
+```css
+@theme {
+  --color-surface: #1b1e24;     /* fundo do menu   → bg-surface   */
+  --color-control: #22262e;     /* item ativo/hover → bg-control  */
+  --color-line: #2a2e37;        /* borda           → border-line  */
+  --color-ink-label: #c8ccd4;   /* texto           → text-ink-label */
+  --color-danger: #ff4d4d;      /* item danger     → text-danger  */
+}
+```
+
+Sem Tailwind o menu aparece sem estilo (o comportamento continua). Para trocas
+pontuais use `className`/`style`; para re-tematizar, declare os tokens.
 
 ## Memória
 
@@ -107,10 +114,10 @@ Neste repo a lib é consumida por **alias** (fonte TS, sem build):
 - `ui/tsconfig.json` → `paths`.
 
 Em outro projeto: copie a pasta `ui/packages/context-menu/` ou instale por
-caminho (`npm i /caminho/...`). Bundlers modernos consomem o fonte TS; se o seu
-não transpilar TS de `node_modules`, use o mesmo alias daqui. Para publicar no
-npm, defina `name`/`license`/`version` e adicione um build `tsc` que emita
-`dist/` (hoje `exports` aponta para `src/`).
+caminho (`npm i /caminho/...`), use o mesmo alias se o bundler não transpilar TS
+de `node_modules`, e adicione o `@source` acima. Para publicar no npm, defina
+`name`/`license`/`version` e adicione um build `tsc` que emita `dist/` (hoje
+`exports` aponta para `src/`).
 
 ## Testes
 
