@@ -1,7 +1,7 @@
 //! Visão TÉCNICA do SETUP (referência quadro 05): lote, tabela e conflito.
 
 import { useEffect, useState } from "react";
-import type { EngineClient, FixtureDefInfo, FixtureInfo } from "../../protocol";
+import type { EngineClient, FixtureDefInfo, FixtureInfo, UniversePatchInfo } from "../../protocol";
 import { nextFreeAddress, type PatchConflict } from "../../lib/patch";
 import { BulkBar } from "./BulkBar";
 import { ConflictAlert } from "../patch/ConflictAlert";
@@ -15,6 +15,7 @@ export function TechView({
   onResolve,
   escEnabled,
   locate,
+  patch,
 }: {
   /// 1-based, como a tela.
   fixtures: FixtureInfo[];
@@ -24,6 +25,8 @@ export function TechView({
   onResolve: () => void;
   escEnabled: boolean;
   locate: number[];
+  /// Universos reais do patch (issue 45).
+  patch: UniversePatchInfo[];
 }) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const rows = [...fixtures].sort((a, b) => a.id - b.id);
@@ -104,6 +107,7 @@ export function TechView({
         onDelete={deleteOne}
         client={client}
         locate={locate}
+        patch={patch}
       />
       {conflicts.length > 0 && <ConflictAlert conflicts={conflicts} onResolve={onResolve} />}
     </div>

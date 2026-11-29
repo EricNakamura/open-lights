@@ -14,3 +14,9 @@ export function parsePatch(value: string): { universe: number; address: number }
   if (universe < 1 || address < 1 || address > 512) return null;
   return { universe, address };
 }
+
+/// Conjunto de universos existentes (1-based, como a tela) a partir do
+/// `patch.list` (issue 45): valida o destino antes de enviar ao engine.
+export function knownUniverses(patch: { universe: number }[]): Set<number> {
+  return new Set(patch.map((row) => row.universe + 1));
+}

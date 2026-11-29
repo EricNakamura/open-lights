@@ -2,9 +2,14 @@
 //! commitam no blur/Enter; o engine devolve `fixtures.list` depois da edição.
 
 import { useEffect, useState } from "react";
-import type { EngineClient, FixtureDefInfo, FixtureInfo } from "../../protocol";
+import type {
+  EngineClient,
+  FixtureDefInfo,
+  FixtureInfo,
+  UniversePatchInfo,
+} from "../../protocol";
 import type { PatchConflict } from "../../lib/patch";
-import { formatPatch, parsePatch } from "../format";
+import { formatPatch, knownUniverses, parsePatch } from "../format";
 
 export function TechTable({
   fixtures,
@@ -15,6 +20,7 @@ export function TechTable({
   onDelete,
   client,
   locate,
+  patch,
 }: {
   /// 1-based, como a tela.
   fixtures: FixtureInfo[];
@@ -25,8 +31,11 @@ export function TechTable({
   onDelete: (id: number) => void;
   client: EngineClient;
   locate: number[];
+  /// Universos reais do patch (issue 45).
+  patch: UniversePatchInfo[];
 }) {
   const rows = [...fixtures].sort((a, b) => a.id - b.id);
+  const known = knownUniverses(patch);
   const conflictIds = new Set(
     conflicts.flatMap((conflict) => [conflict.winner.id, conflict.loser.id]),
   );
@@ -64,6 +73,7 @@ export function TechTable({
                 onDelete={() => onDelete(fixture.id)}
                 client={client}
                 located={locate.includes(fixture.id)}
+                known={known}
               />
             ))}
           </tbody>
@@ -82,6 +92,7 @@ function TechRow({
   onDelete,
   client,
   located,
+  known,
 }: {
   fixture: FixtureInfo;
   defs: FixtureDefInfo[];
@@ -91,6 +102,8 @@ function TechRow({
   onDelete: () => void;
   client: EngineClient;
   located: boolean;
+  /// Universos existentes (issue 45).
+  known: Set<number>;
 }) {
   const [name, setName] = useState(fixture.name);
   const [patch, setPatch] = useState(formatPatch(fixture.universe, fixture.address));
@@ -114,7 +127,8 @@ function TechRow({
 
   const commitPatch = () => {
     const parsed = parsePatch(patch);
-    if (parsed === null) {
+    if (parsed === null || !known.has(parsed.universe)) {
+      // Universo inexistente (issue 45): reverte em vez de enviar ao engine.
       setPatch(formatPatch(fixture.universe, fixture.address));
       return;
     }

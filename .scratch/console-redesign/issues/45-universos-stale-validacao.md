@@ -1,8 +1,16 @@
 # Universo novo não aparece nas tabs (state.universes stale) e o universo digitado não é validado
 
 Type: implement
-Status: needs-triage
+Status: done (29/nov/2026)
 Blocked by: —
+
+## Relatório — 29/nov/2026
+
+- **Mudou**: a validação do universo existe na UI e no host. `knownUniverses(patch)` deriva os universos reais do `patch.list`; ADICIONAR FIXTURE desabilita Adicionar e avisa "universo N não existe · crie em + Novo universo"; TÉCNICO reverte o patch digitado num universo inexistente; no host, `fixture.add` recusa com `error` visível (issue 32) se o universo não existe. A **staleness** da tab/do DESK já estava resolvida pela issue 43 (store deriva `universes` do `patch.list` reemitido).
+- **Arquivos**: `ui/src/setup/format.ts` (+ `knownUniverses`), `ui/src/setup/modals/AddFixtureModal.tsx`, `ui/src/setup/tech/TechTable.tsx`, `ui/src/setup/tech/TechView.tsx`, `ui/src/setup/SetupScreen.tsx`, `crates/cli/src/lib.rs`, `ui/src/setup/setup-s4.test.tsx`.
+- **Verificação**: cargo (engine/protocol/cli) → 136/24/15 verdes; `npm --prefix ui test` → 87 (1 novo); `npx tsc -b` → limpo.
+- **Gotchas**: a UI valida contra o `patch.list` (universos do `.qxw`), não contra o Doc do engine (que cresce ao adicionar fixture); as duas coisas divergem só em shows com universo sem `<Universe>` — exatamente o caso que agora é recusado.
+- **Próximo**: nil — fechada.
 
 ## Achados (QA de interface, 26/nov/2026 — verificado)
 

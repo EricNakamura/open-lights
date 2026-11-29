@@ -100,6 +100,7 @@ export function SetupScreen({
               onResolve={resolve}
               escEnabled={!modalOpen}
               locate={state.locate}
+              patch={state.patch}
             />
           ) : mode === "desk" ? (
             <DeskView client={client} state={state} />
@@ -142,6 +143,7 @@ export function SetupScreen({
           fixtures={displayFixtures}
           groups={state.groups}
           universes={state.universes}
+          patch={state.patch}
           client={client}
           onClose={() => setAddTarget(null)}
         />

@@ -600,6 +600,19 @@ fn apply_edit(
                 return error(format!("modo {mode} não existe em {manufacturer}/{model}"));
             };
             let channels = mode_def.channels.len() as u32;
+            let has_universe = workspace
+                .engine
+                .input_output_map
+                .as_ref()
+                .map(|map| {
+                    openlights_protocol::dispatch::patch_universes_info(map)
+                        .iter()
+                        .any(|row| row.universe == universe)
+                })
+                .unwrap_or(false);
+            if !has_universe {
+                return error(format!("universo {} não existe", universe + 1));
+            }
             match edit::fixture_add(
                 workspace,
                 &manufacturer,
@@ -1987,7 +2000,7 @@ mod tests {
     #[test]
     fn fixture_add_binds_the_created_ids_to_the_group() {
         let mut workspace = Workspace::load(
-            "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine/></Workspace>",
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine><InputOutputMap><Universe Name=\"Universe 1\" ID=\"0\"/></InputOutputMap></Engine></Workspace>",
         )
         .unwrap();
         let mut defs = FixtureDefCache::new();

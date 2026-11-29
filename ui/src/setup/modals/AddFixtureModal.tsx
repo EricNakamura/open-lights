@@ -2,9 +2,9 @@
 //! destino e endereço inicial com auto-patch.
 
 import { useState } from "react";
-import type { EngineClient, FixtureInfo, GroupInfo } from "../../protocol";
+import type { EngineClient, FixtureInfo, GroupInfo, UniversePatchInfo } from "../../protocol";
 import { nextFreeAddress } from "../../lib/patch";
-import { formatPatch, parsePatch } from "../format";
+import { formatPatch, knownUniverses, parsePatch } from "../format";
 import type { AddTarget } from "../Library";
 import { Modal } from "./Modal";
 
@@ -47,6 +47,7 @@ export function AddFixtureModal({
   fixtures,
   groups,
   universes,
+  patch,
   client,
   onClose,
 }: {
@@ -55,6 +56,8 @@ export function AddFixtureModal({
   fixtures: FixtureInfo[];
   groups: GroupInfo[];
   universes: number;
+  /// Universos reais do patch (issue 45): valida o endereço digitado.
+  patch: UniversePatchInfo[];
   client: EngineClient;
   onClose: () => void;
 }) {
@@ -72,7 +75,8 @@ export function AddFixtureModal({
     choice.manufacturer.trim() !== "" &&
     choice.model.trim() !== "" &&
     choice.mode !== "" &&
-    parsed.address + reserved - 1 <= 512;
+    parsed.address + reserved - 1 <= 512 &&
+    knownUniverses(patch).has(parsed.universe);
 
   const add = () => {
     if (!valid || parsed === null) return;
@@ -184,7 +188,11 @@ export function AddFixtureModal({
           className="mt-1 h-8 w-full rounded-md border border-line bg-field px-2 font-mono text-[11px] text-ink outline-none placeholder:text-dim"
         />
         <p className="mt-1 text-[9px] text-dim">
-          próximo bloco livre · {reserved} {reserved === 1 ? "canal reservado" : "canais reservados"}
+          {parsed && !knownUniverses(patch).has(parsed.universe) ? (
+            <span className="text-danger">universo {parsed.universe} não existe · crie em + Novo universo</span>
+          ) : (
+            <>próximo bloco livre · {reserved} {reserved === 1 ? "canal reservado" : "canais reservados"}</>
+          )}
         </p>
       </div>
     </Modal>

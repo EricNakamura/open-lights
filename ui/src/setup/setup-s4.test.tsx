@@ -473,8 +473,19 @@ describe("SETUP · TÉCNICO + modais (S4)", () => {
     ]);
   });
 
-  it("adicionar da biblioteca usa o modo do fixture clicado e não herda grupo", () => {
-    const base = [
+  it("universo inexistente é recusado na UI (issue 45)", () => {
+    const { container, sent } = setup({ universes: 1, groups: [] });
+    act(() =>
+      (container.querySelector('[aria-label="Adicionar Par LED RGBW 4ch"]') as HTMLElement).click(),
+    );
+    const dialog = container.querySelector<HTMLElement>('[role="dialog"]')!;
+    setInput(input(dialog, "Endereço inicial"), "3.001");
+    expect(dialog.textContent).toContain("universo 3 não existe");
+    act(() => button(dialog, "Adicionar").click());
+    expect(sent).toEqual([]);
+  });
+
+  it("adicionar da biblioteca usa o modo do fixture clicado e não herda grupo", () => {    const base = [
       fixture({
         id: 0,
         name: "Beam 7R 01",
