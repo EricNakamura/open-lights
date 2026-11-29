@@ -113,6 +113,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | Comando | Campos | O que faz |
 |---|---|---|
 | `console.set_cell` | `page, slot, function?` | Vincula/limpa o slot da página à função (bloco `<ConsolePage>` do `.qxw`; issue 12) |
+| `console.add_page` | — | Cria uma página de console vazia com o próximo id (issue 34); reemite `console.list` |
 | `console.generate` | — | Gera o console automático (issue 14): grupos por nome (Palco/Frente/Aéreo/Piso), 4 cenas (3 cores + Strobo Rápido) e o vínculo nos primeiros slots vazios da página 0 |
 
 ### Consultas (`is_read_only: true` — observadores podem)

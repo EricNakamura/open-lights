@@ -16,6 +16,8 @@ export function CellMenu({
   onEditMatrix,
   onRename,
   onDelete,
+  onMove,
+  onUnbind,
   onClose,
 }: {
   x: number;
@@ -25,6 +27,9 @@ export function CellMenu({
   onEditMatrix: () => void;
   onRename: () => void;
   onDelete: () => void;
+  /// Vínculo de célula (issue 34): mover para outra célula / desvincular.
+  onMove?: () => void;
+  onUnbind?: () => void;
   onClose: () => void;
 }) {
   const items: MenuItem[] = [];
@@ -37,6 +42,8 @@ export function CellMenu({
   if (fn.kind === "RGBMatrix") {
     items.push({ label: "Editar matriz…", onSelect: onEditMatrix });
   }
+  if (onMove) items.push({ label: "Mover para…", onSelect: onMove });
+  if (onUnbind) items.push({ label: "Desvincular", onSelect: onUnbind });
   items.push({ label: "Renomear…", onSelect: onRename });
   items.push({ label: "Apagar", onSelect: onDelete, danger: true });
   return (

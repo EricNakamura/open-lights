@@ -133,6 +133,8 @@ pub enum EditRequest {
         slot: u32,
         function: Option<u32>,
     },
+    /// Cria uma página de console vazia (issue 34).
+    ConsoleAddPage,
     /// Console automático (issue 14): cria grupos/cenas/página a partir das
     /// fixtures patchadas (o host infere e aplica).
     ConsoleGenerate,
@@ -863,6 +865,9 @@ pub fn apply_command_ctx(
                 function: *function,
             }));
         }
+        Command::ConsoleAddPage => {
+            context.request = Some(ProjectRequest::Edit(EditRequest::ConsoleAddPage));
+        }
         Command::ConsoleGenerate => {
             context.request = Some(ProjectRequest::Edit(EditRequest::ConsoleGenerate));
         }
@@ -1533,6 +1538,14 @@ mod tests {
                 slot: 7,
                 function: None,
             }))
+        );
+
+        // add_page → pedido tipado (issue 34).
+        context.request = None;
+        apply_command_ctx(&Command::ConsoleAddPage, &mut timer, &mut context, 3);
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::ConsoleAddPage))
         );
 
         // `scene.create` com célula leva o vínculo no pedido.

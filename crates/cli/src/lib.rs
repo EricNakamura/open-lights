@@ -678,6 +678,11 @@ fn apply_edit(
             }
             Err(edit_error) => error(edit_error.to_string()),
         },
+        EditRequest::ConsoleAddPage => {
+            edit::console_add_page(workspace);
+            timer.set_project_dirty(true);
+            vec![console_list(workspace)]
+        }
         EditRequest::ProgrammerStore {
             name,
             values,

@@ -208,6 +208,77 @@ describe("SHOW · LIVE (S1)", () => {
     expect(container.querySelector('[aria-label="Célula 02 vazia"]')).toBeTruthy();
   });
 
+  it("páginas: navegação, criar, mover, desvincular e vincular (issue 34)", () => {
+    const { container, sent, store } = setup();
+    act(() =>
+      store.apply({
+        event: "console.list",
+        pages: [{ id: 0, cells: [{ slot: 0, function: 0 }] }, { id: 1, cells: [] }],
+      }),
+    );
+    expect(container.textContent).toContain("PLAYBACK · PÁGINA 1");
+    expect(container.querySelector('[aria-label="Cena 01 ABERTURA"]')).toBeTruthy();
+
+    // Navegação ‹/›; a página 2 é layout explícito (sem soltas preenchendo).
+    act(() => (container.querySelector('[aria-label="Próxima página"]') as HTMLElement).click());
+    expect(container.textContent).toContain("PLAYBACK · PÁGINA 2");
+    expect(container.querySelector('[aria-label="Célula 01 vazia"]')).toBeTruthy();
+    act(() => (container.querySelector('[aria-label="Página anterior"]') as HTMLElement).click());
+    expect(container.textContent).toContain("PLAYBACK · PÁGINA 1");
+
+    const menuItem = (label: string): HTMLElement | undefined =>
+      [...container.querySelectorAll('[role="menuitem"]')].find(
+        (item) => item.textContent === label,
+      ) as HTMLElement | undefined;
+    const openCellMenu = (label: string) => {
+      act(() =>
+        (container.querySelector(`[aria-label="${label}"]`) as HTMLElement).dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        ),
+      );
+    };
+
+    // Mover: menu da célula 01 → "Mover para…" → clique na célula 05 vazia.
+    openCellMenu("Cena 01 ABERTURA");
+    act(() => menuItem("Mover para…")!.click());
+    expect(container.textContent).toContain("MOVER: CLIQUE NO DESTINO");
+    act(() => (container.querySelector('[aria-label="Célula 05 vazia"]') as HTMLElement).click());
+    expect(sent).toContainEqual({ cmd: "console.set_cell", page: 0, slot: 4, function: 0 });
+    expect(sent).toContainEqual({ cmd: "console.set_cell", page: 0, slot: 0, function: null });
+
+    // Desvincular pelo menu (a store ainda mostra o vínculo antigo).
+    openCellMenu("Cena 01 ABERTURA");
+    act(() => menuItem("Desvincular")!.click());
+    expect(sent).toContainEqual({ cmd: "console.set_cell", page: 0, slot: 0, function: null });
+
+    // Vincular função…: menu da célula vazia → modal → escolher PISCO A.
+    openCellMenu("Célula 03 vazia");
+    act(() => menuItem("Vincular função…")!.click());
+    const dialog = container.querySelector('[aria-label="Vincular função à célula 03"]')!;
+    expect(dialog).toBeTruthy();
+    act(() =>
+      [...dialog.querySelectorAll("button")]
+        .find((button) => button.textContent?.includes("PISCO A"))!
+        .click(),
+    );
+    expect(sent).toContainEqual({ cmd: "console.set_cell", page: 0, slot: 2, function: 4 });
+
+    // + cria página (`console.add_page`) e a grade pula para ela.
+    act(() => (container.querySelector('[aria-label="Nova página"]') as HTMLElement).click());
+    expect(sent).toContainEqual({ cmd: "console.add_page" });
+    act(() =>
+      store.apply({
+        event: "console.list",
+        pages: [
+          { id: 0, cells: [{ slot: 0, function: 0 }] },
+          { id: 1, cells: [] },
+          { id: 2, cells: [] },
+        ],
+      }),
+    );
+    expect(container.textContent).toContain("PLAYBACK · PÁGINA 3");
+  });
+
   it("pools de paletas: swatch de cor e aplicar paleta nos selecionados", () => {
     const { container, sent } = setup();
     const swatch = container.querySelector('[aria-label="Cor Branco Quente"]') as HTMLElement;

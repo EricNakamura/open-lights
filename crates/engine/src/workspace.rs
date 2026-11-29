@@ -405,6 +405,16 @@ mod tests {
         let saved = workspace.save();
         assert!(saved.contains("<Cell Slot=\"4\" Function=\"2\"/>"));
         assert_eq!(Workspace::load(&saved).unwrap().save(), saved);
+
+        // Página vazia (issue 34): sobrevive ao round-trip.
+        let mut workspace = Workspace::load(source).unwrap();
+        assert_eq!(crate::edit::console_add_page(&mut workspace), 1);
+        assert_eq!(workspace.engine.console_pages.len(), 2);
+        let saved = workspace.save();
+        assert!(saved.contains("<ConsolePage ID=\"1\"/>"));
+        let reloaded = Workspace::load(&saved).unwrap();
+        assert_eq!(reloaded.engine.console_pages.len(), 2);
+        assert_eq!(reloaded.save(), saved); // R1: segunda escrita byte-estável
     }
 
     #[test]

@@ -1,8 +1,16 @@
 # Páginas do console: navegação, criação e vínculo de célula (o `console.set_cell` não tem UI)
 
 Type: implement
-Status: needs-triage
+Status: done (29/nov/2026)
 Blocked by: —
+
+## Relatório — 29/nov/2026
+
+- **Mudou**: navegação de páginas (‹/› no head da grade, estado local da UI sobre as páginas do `.qxw`), botão **+** que cria página (`console.add_page` — comando novo: schema/dispatch/host/engine `console_add_page`; o bloco vazio sobrevive ao round-trip R1/R5) e a grade pula para a página criada. Menu da célula ganhou **Mover para…** (arma o modo — o próximo clique na grade completa; destino ocupado = **troca** de vínculos; Esc cancela) e **Desvincular** (`set_cell` com `null`); célula vazia ganhou menu com **Vincular função…** (modal com a lista de funções). `console.set_cell` finalmente tem UI.
+- **Arquivos**: `crates/engine/src/edit.rs` + `workspace.rs` (teste), `crates/protocol/src/schema.rs`/`dispatch.rs` (+testes), `crates/cli/src/lib.rs`, `crates/protocol/README.md`, `ui/src/protocol.ts`, `ui/src/console/grid/PlaybackGrid.tsx`, `ui/src/console/menus/CellMenu.tsx`, `ui/src/console/show.test.tsx`.
+- **Verificação**: `cargo test -p openlights-engine -p openlights-protocol -p openlights-cli` → 134/24/13 verdes; `npm --prefix ui test` → 84 (1 novo); `npx tsc -b` → limpo.
+- **Gotchas**: decisão do Eric — navegar + criar na UI. Assumidos: funções soltas preenchem as lacunas **só da primeira página** (páginas seguintes são layout explícito; desvincular devolve a função ao preenchimento automático da página 1 — pode "sumir" da página em que estava); mover numa grade legada (sem `<ConsolePage>`) cria o bloco na primeira troca; "Desvincular" aparece só em célula com vínculo explícito.
+- **Próximo**: nil — fechada. Verificação visual no app real segue acumulada.
 
 ## Contexto
 

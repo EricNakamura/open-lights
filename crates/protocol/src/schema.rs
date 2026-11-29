@@ -223,6 +223,9 @@ pub enum Command {
         slot: u32,
         function: Option<u32>,
     },
+    /// Cria uma página de console vazia (issue 34).
+    #[serde(rename = "console.add_page")]
+    ConsoleAddPage,
     /// Gera o console automático (assistente de primeira abertura, issue 14):
     /// grupos por nome, 4 cenas prontas e o vínculo na página 0.
     #[serde(rename = "console.generate")]
@@ -385,6 +388,7 @@ impl Command {
             Command::QueryPalettes => "query.palettes",
             Command::QueryConsole => "query.console",
             Command::ConsoleSetCell { .. } => "console.set_cell",
+            Command::ConsoleAddPage => "console.add_page",
             Command::ConsoleGenerate => "console.generate",
             Command::ProgrammerSelect { .. } => "programmer.select",
             Command::ProgrammerClearSelection => "programmer.clear_selection",

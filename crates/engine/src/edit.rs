@@ -681,6 +681,23 @@ pub fn console_set_cell(
     Ok(())
 }
 
+/// Cria uma página de console vazia com o próximo id e devolve o id (issue 34).
+/// O bloco vazio sobrevive ao round-trip (R5) — a página existe antes de ter
+/// células.
+pub fn console_add_page(workspace: &mut Workspace) -> u32 {
+    let next = workspace
+        .engine
+        .console_pages
+        .iter()
+        .filter_map(page_id)
+        .max()
+        .map_or(0, |max| max + 1);
+    let mut element = Element::new("ConsolePage");
+    element.attrs.push(("ID".into(), next.to_string()));
+    workspace.engine.console_pages.push(element);
+    next
+}
+
 /// Id da função vinculada a um slot da página, se houver (issue 13).
 pub fn console_cell_function(workspace: &Workspace, page: u32, slot: u32) -> Option<u32> {
     workspace

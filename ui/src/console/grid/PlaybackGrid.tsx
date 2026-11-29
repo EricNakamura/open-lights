@@ -4,8 +4,14 @@
 //! (`dmxdump.to_scene`); sem STORE, `+` cria cena vazia (`scene.create`).
 //!
 //! Com uma página de console (issue 12) o slot de cada função vem do `.qxw`;
-//! funções sem vínculo preenchem as lacunas, então nada some ao migrar um show
+//! funções sem vínculo preenchem as lacunas **da primeira página** na ordem
+//! (páginas seguintes são layout explícito) — nada some ao migrar um show
 //! sequencial. Cada célula criada vincula a cena ao slot (page/slot no comando).
+//!
+//! Páginas (issue 34): navegação ‹/› sobre as páginas do `.qxw`, `+` cria página
+//! (`console.add_page`); o menu da célula tem Mover para… (arma o modo — o
+//! próximo clique na grade completa a troca de vínculos) e Desvincular
+//! (`console.set_cell` com `null`); a célula vazia tem "Vincular função…".
 //!
 //! O menu da célula é a casa das ações por função (issue 22): carregar no
 //! programmer (UPDATE), renomear e apagar — sem `prompt`/`confirm` (não existem
@@ -14,8 +20,8 @@
 //! `@openlights/context-menu` (issue 29).
 
 import type { ConsolePageInfo, EngineClient, FunctionInfo, SceneStateEvent } from "../../protocol";
-import { useState } from "react";
-import { useContextMenu } from "@openlights/context-menu";
+import { useEffect, useRef, useState } from "react";
+import { useContextMenu, ContextMenu } from "@openlights/context-menu";
 import { kindTone, toneColor } from "../../lib/kinds";
 import { SectionHead } from "../SectionHead";
 import { CellMenu } from "../menus/CellMenu";
@@ -24,10 +30,12 @@ const SLOTS = 33;
 const TOTAL = 48;
 
 /// Slot → função da página. Sem página, é o sequencial de hoje. Com página, os
-/// vinculados ficam no slot e as funções soltas preenchem as lacunas na ordem.
+/// vinculados ficam no slot; `fill` (primeira página) deixa as funções soltas
+/// preencherem as lacunas na ordem (issue 34: páginas seguintes são explícitas).
 function consoleSlots(
   functions: FunctionInfo[],
   page?: ConsolePageInfo,
+  fill = true,
 ): (FunctionInfo | undefined)[] {
   if (!page) {
     const count = Math.max(SLOTS, functions.length);
@@ -39,15 +47,17 @@ function consoleSlots(
     const fn = byId.get(cell.function);
     if (fn && cell.slot < TOTAL && !bound.has(cell.slot)) bound.set(cell.slot, fn);
   }
-  const used = new Set([...bound.values()].map((fn) => fn.id));
-  let cursor = 0;
-  for (const fn of functions) {
-    if (used.has(fn.id)) continue;
-    while (bound.has(cursor)) cursor += 1;
-    if (cursor >= TOTAL) break;
-    bound.set(cursor, fn);
-    used.add(fn.id);
-    cursor += 1;
+  if (fill) {
+    const used = new Set([...bound.values()].map((fn) => fn.id));
+    let cursor = 0;
+    for (const fn of functions) {
+      if (used.has(fn.id)) continue;
+      while (bound.has(cursor)) cursor += 1;
+      if (cursor >= TOTAL) break;
+      bound.set(cursor, fn);
+      used.add(fn.id);
+      cursor += 1;
+    }
   }
   const count = Math.max(SLOTS, ...[...bound.keys()].map((slot) => slot + 1));
   return Array.from({ length: Math.min(count, TOTAL) }, (_, index) => bound.get(index));
@@ -75,16 +85,102 @@ export function PlaybackGrid({
   client: EngineClient;
   onEditMatrix: (id: number) => void;
 }) {
-  const [menu, openMenu, closeMenu] = useContextMenu<FunctionInfo>();
+  const [menu, openMenu, closeMenu] = useContextMenu<{ fn: FunctionInfo; slot: number }>();
+  const [emptyMenu, openEmptyMenu, closeEmptyMenu] = useContextMenu<number>();
   const [editing, setEditing] = useState<{ id: number; mode: CellEdit } | null>(null);
-  const page = pages[0];
-  const slots = consoleSlots(functions, page);
+  // Páginas (issue 34): navegação local sobre as páginas do `.qxw`.
+  const [pageIndex, setPageIndex] = useState(0);
+  const safeIndex = Math.min(pageIndex, Math.max(pages.length - 1, 0));
+  const page = pages[safeIndex];
+  const pageId = page?.id ?? 0;
+  // Mover (issue 34): slot de origem armado; o próximo clique na grade completa.
+  const [moving, setMoving] = useState<number | null>(null);
+  // "Vincular função…": slot esperando a escolha no modal.
+  const [binding, setBinding] = useState<number | null>(null);
+  const slots = consoleSlots(functions, page, safeIndex === 0);
+  const explicit = new Map((page?.cells ?? []).map((cell) => [cell.function, cell.slot]));
+  const wantsNewPage = useRef(false);
+
+  // O host reemite console.list depois do add_page; a nova página é a última.
+  useEffect(() => {
+    if (wantsNewPage.current && pages.length > 0) {
+      wantsNewPage.current = false;
+      setPageIndex(pages.length - 1);
+    }
+  }, [pages.length]);
+
+  // Esc cancela o modo mover.
+  useEffect(() => {
+    if (moving === null) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMoving(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [moving]);
+
+  const completeMove = (target: number) => {
+    const source = moving;
+    setMoving(null);
+    if (source === null || target === source) return;
+    const origin = slots[source];
+    if (!origin) return;
+    const destination = slots[target];
+    client.send({ cmd: "console.set_cell", page: pageId, slot: target, function: origin.id });
+    if (destination && explicit.get(destination.id) === target) {
+      // Troca: a função do destino assume a célula de origem.
+      client.send({ cmd: "console.set_cell", page: pageId, slot: source, function: destination.id });
+    } else if (explicit.get(origin.id) === source) {
+      // Origem vinculada e destino sem vínculo: solta a origem (o fill reflow).
+      client.send({ cmd: "console.set_cell", page: pageId, slot: source, function: null });
+    }
+  };
+
+  const moveArmed = moving !== null;
   return (
     <div className="flex min-h-0 flex-col px-4 pt-4">
-      <SectionHead
-        label={`PLAYBACK · PÁGINA ${(page?.id ?? 0) + 1}`}
-        meta={`${functions.length}/${TOTAL} CENAS`}
-      />
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <SectionHead
+            label={`PLAYBACK · PÁGINA ${(page?.id ?? 0) + 1}`}
+            meta={
+              moveArmed
+                ? "MOVER: CLIQUE NO DESTINO · ESC CANCELA"
+                : `${functions.length}/${TOTAL} CENAS`
+            }
+          />
+        </div>
+        <button
+          type="button"
+          aria-label="Página anterior"
+          disabled={safeIndex === 0}
+          onClick={() => setPageIndex(safeIndex - 1)}
+          className="cursor-pointer font-mono text-[10px] text-dim hover:text-ink-label disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          ‹
+        </button>
+        <button
+          type="button"
+          aria-label="Próxima página"
+          disabled={safeIndex >= pages.length - 1}
+          onClick={() => setPageIndex(safeIndex + 1)}
+          className="cursor-pointer font-mono text-[10px] text-dim hover:text-ink-label disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          ›
+        </button>
+        <button
+          type="button"
+          aria-label="Nova página"
+          title="Criar página de playback"
+          onClick={() => {
+            wantsNewPage.current = true;
+            client.send({ cmd: "console.add_page" });
+          }}
+          className="cursor-pointer font-mono text-[10px] text-dim hover:text-ink-label"
+        >
+          +
+        </button>
+      </div>
       <div className="mt-3 grid grid-cols-11 items-start gap-x-[7.6px] auto-rows-[190px]">
         {slots.map((fn, index) =>
           fn ? (
@@ -94,24 +190,29 @@ export function PlaybackGrid({
               fn={fn}
               running={running.has(fn.id)}
               fadeIn={fn.kind === "Scene" ? sceneStates[fn.id]?.fade_in : undefined}
-              page={page?.id ?? 0}
+              page={pageId}
               storeArmed={storeArmed}
               hasProgrammer={hasProgrammer}
               onStored={onStored}
               client={client}
+              moveArmed={moveArmed}
+              onMoveTo={completeMove}
               editing={editing?.id === fn.id ? editing.mode : null}
               onEdit={(mode) => setEditing(mode ? { id: fn.id, mode } : null)}
-              onContext={(event) => openMenu(event, fn)}
+              onContext={(event) => openMenu(event, { fn, slot: index })}
             />
           ) : (
             <EmptyCell
               key={`empty-${index}`}
               index={index}
-              page={page?.id ?? 0}
+              page={pageId}
               storeArmed={storeArmed}
               hasProgrammer={hasProgrammer}
               onStored={onStored}
               client={client}
+              moveArmed={moveArmed}
+              onMoveTo={completeMove}
+              onContext={(event) => openEmptyMenu(event, index)}
             />
           ),
         )}
@@ -120,12 +221,49 @@ export function PlaybackGrid({
         <CellMenu
           x={menu.point.x}
           y={menu.point.y}
-          fn={menu.payload}
+          fn={menu.payload.fn}
           client={client}
-          onEditMatrix={() => onEditMatrix(menu.payload.id)}
-          onRename={() => setEditing({ id: menu.payload.id, mode: "rename" })}
-          onDelete={() => setEditing({ id: menu.payload.id, mode: "delete" })}
+          onEditMatrix={() => onEditMatrix(menu.payload.fn.id)}
+          onRename={() => setEditing({ id: menu.payload.fn.id, mode: "rename" })}
+          onDelete={() => setEditing({ id: menu.payload.fn.id, mode: "delete" })}
+          onMove={() => setMoving(menu.payload.slot)}
+          onUnbind={
+            explicit.get(menu.payload.fn.id) === menu.payload.slot
+              ? () =>
+                  client.send({
+                    cmd: "console.set_cell",
+                    page: pageId,
+                    slot: menu.payload.slot,
+                    function: null,
+                  })
+              : undefined
+          }
           onClose={closeMenu}
+        />
+      )}
+      {emptyMenu && (
+        <ContextMenu
+          x={emptyMenu.point.x}
+          y={emptyMenu.point.y}
+          label={`Célula ${emptyMenu.payload + 1}`}
+          items={[
+            {
+              label: "Vincular função…",
+              onSelect: () => setBinding(emptyMenu.payload),
+            },
+          ]}
+          onClose={closeEmptyMenu}
+        />
+      )}
+      {binding !== null && (
+        <BindFunctionModal
+          slot={binding}
+          functions={functions}
+          onPick={(id) => {
+            client.send({ cmd: "console.set_cell", page: pageId, slot: binding, function: id });
+            setBinding(null);
+          }}
+          onClose={() => setBinding(null)}
         />
       )}
     </div>
@@ -144,6 +282,8 @@ function SceneCell({
   hasProgrammer,
   onStored,
   client,
+  moveArmed,
+  onMoveTo,
   editing,
   onEdit,
   onContext,
@@ -157,6 +297,8 @@ function SceneCell({
   hasProgrammer: boolean;
   onStored: () => void;
   client: EngineClient;
+  moveArmed: boolean;
+  onMoveTo: (slot: number) => void;
   editing: CellEdit | null;
   onEdit: (mode: CellEdit | null) => void;
   onContext: (event: React.MouseEvent) => void;
@@ -182,6 +324,11 @@ function SceneCell({
       title={`${fn.name} · ${fn.kind} · ${storeIntoCell ? "STORE" : running ? "rodando" : "parada"}`}
       onContextMenu={onContext}
       onClick={() => {
+        // Mover armado (issue 34): o clique completa a troca de vínculos.
+        if (moveArmed) {
+          onMoveTo(index);
+          return;
+        }
         // Com STORE armado o clique não liga a função (issue 31): grava quando
         // há programmer para gravar, senão é no-op.
         if (storeArmed) {
@@ -201,7 +348,9 @@ function SceneCell({
         borderColor: color,
         backgroundColor: `color-mix(in srgb, ${color} ${running ? "20%" : "10%"}, transparent)`,
       }}
-      className="flex h-20 w-full flex-col justify-between rounded-lg border p-2 text-left"
+      className={`flex h-20 w-full flex-col justify-between rounded-lg border p-2 text-left ${
+        moveArmed ? "cursor-crosshair hover:outline hover:outline-accent" : ""
+      }`}
     >
       <span className="font-mono text-[9px]" style={{ color }}>
         {number}
@@ -322,6 +471,9 @@ function EmptyCell({
   hasProgrammer,
   onStored,
   client,
+  moveArmed,
+  onMoveTo,
+  onContext,
 }: {
   index: number;
   page: number;
@@ -329,6 +481,9 @@ function EmptyCell({
   hasProgrammer: boolean;
   onStored: () => void;
   client: EngineClient;
+  moveArmed: boolean;
+  onMoveTo: (slot: number) => void;
+  onContext: (event: React.MouseEvent) => void;
 }) {
   const number = String(index + 1).padStart(2, "0");
   const [naming, setNaming] = useState(false);
@@ -399,10 +554,21 @@ function EmptyCell({
   return (
     <button
       aria-label={`Célula ${number} vazia`}
-      title={storeArmed ? "Gravar cena aqui" : "Criar cena"}
-      onClick={() => setNaming(true)}
+      title={moveArmed ? "Mover para cá" : storeArmed ? "Gravar cena aqui" : "Criar cena"}
+      onContextMenu={onContext}
+      onClick={() => {
+        if (moveArmed) {
+          onMoveTo(index);
+          return;
+        }
+        setNaming(true);
+      }}
       className={`group flex h-20 w-full items-center justify-center rounded-lg border border-dashed ${
-        storeArmed ? "border-edit/60" : "border-track hover:border-hover"
+        moveArmed
+          ? "cursor-crosshair border-accent/60 hover:outline hover:outline-accent"
+          : storeArmed
+            ? "border-edit/60"
+            : "border-track hover:border-hover"
       }`}
     >
       {storeArmed ? (
@@ -415,5 +581,57 @@ function EmptyCell({
         </span>
       )}
     </button>
+  );
+}
+
+/// "Vincular função…" (issue 34): lista as funções do projeto para vincular à
+/// célula vazia (`console.set_cell`). Clique fora/Cancelar fecha sem emitir.
+function BindFunctionModal({
+  slot,
+  functions,
+  onPick,
+  onClose,
+}: {
+  slot: number;
+  functions: FunctionInfo[];
+  onPick: (id: number) => void;
+  onClose: () => void;
+}) {
+  const number = String(slot + 1).padStart(2, "0");
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-app/70" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-label={`Vincular função à célula ${number}`}
+        className="flex max-h-[70vh] w-[420px] flex-col rounded-lg border border-line bg-surface p-3"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <p className="text-[10px] tracking-[0.08em] text-muted uppercase">
+          Vincular à célula {number}
+        </p>
+        <div className="mt-2 min-h-0 flex-1 overflow-y-auto">
+          {functions.map((fn) => (
+            <button
+              key={fn.id}
+              type="button"
+              onClick={() => onPick(fn.id)}
+              className="flex h-8 w-full items-center gap-2 rounded px-2 text-left hover:bg-field"
+            >
+              <span className="font-mono text-[9px] text-dim">{String(fn.id).padStart(3, "0")}</span>
+              <span className="min-w-0 flex-1 truncate text-[11px] text-ink">{fn.name}</span>
+              <span className="text-[9px] text-dim uppercase">{fn.kind}</span>
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          aria-label="Cancelar vínculo"
+          onClick={onClose}
+          className="mt-2 h-7 cursor-pointer rounded border border-line bg-control text-[10px] text-dim"
+        >
+          Cancelar
+        </button>
+      </div>
+    </div>
   );
 }
