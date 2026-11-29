@@ -675,9 +675,11 @@ impl MasterTimer {
                 continue;
             };
             for entry in fixture.attributes() {
-                let Some(computed) = fixture.attribute_entry_value(&entry, &value) else {
-                    continue;
-                };
+                // A página lista o que a fixture **tem**, mesmo sem valor staged
+                // (seleção limpa): sem valor, o encoder começa em 0.
+                let computed = fixture
+                    .attribute_entry_value(&entry, &value)
+                    .unwrap_or(0.0);
                 let group = entry.attribute.feature_group();
                 let page = match pages.iter_mut().find(|page| page.group == group) {
                     Some(page) => page,
@@ -2399,6 +2401,33 @@ mod tests {
 
     /// Issue 30: valores semânticos do drawer por fixture selecionada
     /// (dimmer/RGBW resolvidos; pan/tilt de volta em graus).
+    /// Selecionar uma fixture **sem valores** ainda lista os atributos dela no
+    /// programmer (páginas por feature group com encoder em 0).
+    #[test]
+    fn programmer_attribute_pages_list_unstaged_attributes() {
+        use crate::fixture_features::Attribute;
+        let xml = format!(
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine><InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>{FIXTURE}</Engine></Workspace>"
+        );
+        let workspace = Workspace::load(&xml).unwrap();
+        let mut timer = MasterTimer::new(&workspace, &defs(), &ScriptCache::default());
+        timer.programmer_select(&[0], &[], false).unwrap();
+        let pages = timer.programmer_attribute_pages();
+        let groups: Vec<&str> = pages.iter().map(|page| page.group.as_str()).collect();
+        assert!(groups.contains(&"Dimmer"), "{groups:?}");
+        assert!(groups.contains(&"Color"), "{groups:?}");
+        let dimmer = pages
+            .iter()
+            .find(|page| page.group.as_str() == "Dimmer")
+            .unwrap();
+        let master = dimmer
+            .attributes
+            .iter()
+            .find(|attribute| attribute.attribute == Attribute::MasterDimmer)
+            .expect("MasterDimmer");
+        assert_eq!(master.values, vec![(0, 0, 0.0)]);
+    }
+
     #[test]
     fn programmer_fixture_values_semantic() {
         const MOVING: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE FixtureDefinition>\n\

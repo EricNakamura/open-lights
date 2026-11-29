@@ -15,6 +15,8 @@
 
 ## Feito nesta sessão
 
+- **Programmer — atributos ao selecionar**: `programmer_attribute_pages` só incluía atributos com valor (staged/origem) — selecionar uma fixture limpa deixava o drawer sem páginas. Agora a página lista o que a fixture **tem**, com encoder 0 quando não há valor; teste `programmer_attribute_pages_list_unstaged_attributes`. Testes: Rust 247, UI 93, tsc limpo.
+
 - **Grupos — bug de seleção corrigido**: `group.create/set_fixtures/delete/rename` atualizavam o `Workspace` mas **não o `Doc` do timer**; o `programmer.select {groups}` lia um Doc velho e falhava ("grupo não existe"/sem fixtures). Host agora chama `reload_fixture_groups` (só os grupos, sem re-instanciar o runtime) e o teste cobre create+set_fixtures+select. **UX**: criar grupo agora pede as fixtures no mesmo formulário (`group.create {name, fixtures}`, host vincula no mesmo pedido), Create desabilitado sem fixture; cada grupo mostra a contagem; dica no pool ("clique seleciona · botão direito edita") e no drawer vazio ("selecione um grupo no pool…"). Testes: Rust 246, UI 93, tsc limpo.
 
 - **Debug no terminal do `tauri dev`**: log verboso **automático no build de debug** (sem mudar o comando) — imprime `[cmd] nome (tick)`, eventos do protocolo truncados em 400 chars (o stream `channels.values` fica de fora) e `[tick] lento` quando o trabalho passa de 10 ms. `OPENLIGHTS_LOG=0` silencia; `OPENLIGHTS_LOG=1` liga no release (`./openlights`). Panic em debug sai com backtrace (hook no `main`), `RUST_BACKTRACE=1` no `.cargo/config.toml` e o app de dev grava `openlights-commands.jsonl` no temp. O console do WebView continua no devtools (não vai para o terminal sem `tauri-plugin-log`).
