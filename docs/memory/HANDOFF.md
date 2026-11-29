@@ -31,6 +31,7 @@
 - **Issue 30 fechada (drawer reflete o programmer)**: `programmer.state` ganhou `fixture_values` — o engine resolve dimmer/RGBW/pan-tilt (graus) por fixture selecionada, com fallback para a base da origem depois do UPDATE; o drawer reflete nos controles, uniforme pela seleção (decisão do Eric), e volta aos defaults sem valores. Rust workspace verde (engine 134, protocol 24); UI 81, tsc limpo.
 - **Issue 39 fechada (unsubscribe de canais)**: sair do EDIT/drawer e do DESK envia `subscribe {channels: [], channels_hz}` — assinatura vazia = host não emite `channels.values` (zero mudança de Rust: `subscription()`/`channels_hz()` já filtram vazio); 1 linha no README do protocolo. Testes: UI 81, protocol 24, tsc limpo.
 - **Issue 46 fechada (vencedor do conflito DMX)**: `overlaps(cards, order)` espelha o engine — vencedor = primeira fixture na ordem do arquivo (a ordem do `fixtures.list`), não o maior endereço; alerta e cards em conflito nomeiam quem a saída segue. Zero mudança de Rust. Testes: UI 81, tsc limpo.
+- **Issue 49 fechada (panic)**: botão PANIC no TopBar ao lado do BLACKOUT, 2 toques inline, emite `engine.stop_all`; `fade_and_stop_all` ficou de fora (follow-up se pedido). Testes: UI 83 (2 novos), tsc limpo.
 
 ## Tentativas descartadas / problemas
 
@@ -43,6 +44,6 @@
 
 ## Próximo passo exato
 
-- **QA de interface — lote 1 fechado** (31/32/33/36/37/44 + item 1 da 38), **issue 30 fechada** (drawer reflete o programmer), **39 fechada** (unsubscribe) e **46 fechada** (vencedor do conflito). **Restantes**: **34** (páginas), **35** (grupos), **40** (confirmações destrutivas), **41** (`fixture.add` ids), **42** (polimentos SETUP), **43/45** (universos), **47** (modal SAÍDAS), **48** (DESK), **49** (panic) e itens 2–8 da **38**.
+- **QA de interface — lote 1 fechado** (31/32/33/36/37/44 + item 1 da 38), **issue 30 fechada** (drawer reflete o programmer), **39** (unsubscribe), **46** (vencedor do conflito) e **49** (panic) fechadas. **Restantes**: **34** (páginas), **35** (grupos), **40** (confirmações destrutivas), **41** (`fixture.add` ids), **42** (polimentos SETUP), **43/45** (universos), **47** (modal SAÍDAS), **48** (DESK) e itens 2–8 da **38**.
 - **Issues restantes do esforço**: **21** (Zoom/Position3D em `values_from_fixtures` — Position3D precisa da matriz do monitor; **edição de paletas na UI**: decidir onde vive + STORE/UPDATE com origem paleta), **23** (INV/SWAP/CURVA = `ChannelModifier` da **definição** no fork, não flag do patch — porte do parse + caminho de escrita; TROCAR MODO em lote = UI com seletor) e **17** (importar `.GDTF`: container zip + tabela de atributos, referência `plugins/gdtf` do fork).
 - **Verificação visual pendente no app real** (acumulada): menu da célula (Carregar/Renomear/Apagar; posição clampada + teclado novos da lib — issues 28/29), UPDATE do dock, TEMPO do drawer, editor de matriz, DESK, status das saídas e o assistente "gerar console"; **lote 1 do QA**: Salvar/Ctrl+S, indicador de conexão, toast de erro, bancada vermelha e STORE desarmando.

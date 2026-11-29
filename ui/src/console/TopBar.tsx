@@ -26,6 +26,9 @@ export function TopBar({
     setBpm(parsed ? String(parsed) : "");
     if (parsed !== state.bpm) client.send({ cmd: "engine.set_bpm", bpm: parsed });
   };
+  // PANIC (issue 49): para todas as funções — confirmação em 2 toques, como o
+  // apagar da célula (issue 22); BLACKOUT zera a saída, mas não para funções.
+  const [panicArmed, setPanicArmed] = useState(false);
   const connected = state.status === "open";
   return (
     <header
@@ -99,6 +102,41 @@ export function TopBar({
           value={state.grandmaster}
           onChange={(value) => client.send({ cmd: "grandmaster.set", value })}
         />
+        {panicArmed ? (
+          <div
+            aria-label="Confirmar panic"
+            className="flex h-[58px] items-center gap-2 rounded-md border border-danger bg-danger/10 px-3"
+          >
+            <span className="text-[9px] tracking-[0.1em] text-danger uppercase">
+              Parar tudo?
+            </span>
+            <button
+              onClick={() => {
+                client.send({ cmd: "engine.stop_all" });
+                setPanicArmed(false);
+              }}
+              className="h-[34px] cursor-pointer rounded bg-danger px-3 text-[10.5px] font-medium tracking-[0.08em] text-app uppercase"
+            >
+              Parar
+            </button>
+            <button
+              type="button"
+              aria-label="Cancelar panic"
+              onClick={() => setPanicArmed(false)}
+              className="h-[34px] w-[34px] cursor-pointer rounded border border-line bg-control text-[10px] text-dim"
+            >
+              ✕
+            </button>
+          </div>
+        ) : (
+          <button
+            onClick={() => setPanicArmed(true)}
+            title="Para todas as funções rodando (confirma em 2 toques)"
+            className="h-[58px] cursor-pointer border border-danger/60 px-4 text-[10.5px] font-medium tracking-[0.08em] text-danger uppercase hover:bg-danger/10"
+          >
+            Panic
+          </button>
+        )}
         <button
           onClick={() => client.send({ cmd: "engine.blackout", on: !state.blackout })}
           className={`h-[58px] cursor-pointer px-5 text-[10.5px] font-medium tracking-[0.08em] uppercase ${

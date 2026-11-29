@@ -124,3 +124,5 @@ Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível ent
 - **29/nov/2026 — issue 39 fechada (unsubscribe)**: sair do EDIT/drawer e do DESK envia `subscribe {channels: [], channels_hz}` — assinatura vazia = host não emite `channels.values` (zero mudança de Rust: `subscription()`/`channels_hz()` já filtram vazio); 1 linha no README do protocolo. Quarentena (`ui/src/screens/*`) assina sem limpar, intocada. Testes: UI 81, protocol 24, tsc limpo.
 
 - **29/nov/2026 — issue 46 fechada (vencedor do conflito)**: `overlaps(cards, order)` usa a ordem do arquivo (a mesma do `fixtures.list`) e o vencedor por par é a primeira nela — espelho da regra do engine ("a primária define o canal"); alerta e destaque de cards passam a nomear quem a saída segue. Zero mudança de Rust. Testes: UI 81, tsc limpo.
+
+- **29/nov/2026 — issue 49 fechada (panic)**: botão PANIC no TopBar ao lado do BLACKOUT, 2 toques inline ("Parar tudo?"), emite `engine.stop_all`; `fade_and_stop_all` ficou de fora (follow-up se pedido). Testes: UI 83 (2 novos), tsc limpo.

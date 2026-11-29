@@ -75,6 +75,37 @@ describe("console (shell S0)", () => {
     expect(sent).toContainEqual({ cmd: "engine.blackout", on: true });
   });
 
+  it("PANIC confirma em 2 toques e manda engine.stop_all (issue 49)", () => {
+    const { container, sent } = setup();
+    const panic = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Panic",
+    )!;
+    act(() => panic.click());
+    expect(sent).not.toContainEqual({ cmd: "engine.stop_all" }); // 1º toque não para nada
+
+    const confirm = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Parar",
+    )!;
+    act(() => confirm.click());
+    expect(sent).toContainEqual({ cmd: "engine.stop_all" });
+  });
+
+  it("PANIC cancela sem emitir (issue 49)", () => {
+    const { container, sent } = setup();
+    const panic = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Panic",
+    )!;
+    act(() => panic.click());
+    act(
+      () =>
+        (
+          container.querySelector('button[aria-label="Cancelar panic"]') as HTMLElement
+        ).click(),
+    );
+    expect(container.textContent).not.toContain("Parar tudo?");
+    expect(sent).not.toContainEqual({ cmd: "engine.stop_all" });
+  });
+
   it("BPM do header commita no blur, não por tecla (issue 38)", () => {
     const { container, sent } = setup();
     const bpm = container.querySelector('input[aria-label="BPM"]') as HTMLInputElement;

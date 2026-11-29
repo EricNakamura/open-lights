@@ -1,8 +1,16 @@
 # Panic (parar tudo) sem entrada na UI
 
 Type: implement
-Status: needs-triage
+Status: done (29/nov/2026)
 Blocked by: —
+
+## Relatório — 29/nov/2026
+
+- **Mudou**: botão **PANIC** no TopBar (ao lado do BLACKOUT, borda vermelha) com confirmação em 2 toques inline ("Parar tudo? · Parar · ✕" — o padrão do apagar da célula, sem `confirm` do WebView2); confirmar emite `engine.stop_all`.
+- **Arquivos**: `ui/src/console/TopBar.tsx`, `ui/src/console/console.test.tsx` (2 testes).
+- **Verificação**: `npm --prefix ui test` → 83 verdes (2 novos); `npx tsc -b` → limpo.
+- **Gotchas**: `fade_and_stop_all` (segurar = fade) ficou de fora — ninguém pediu; entra como follow-up se o Eric quiser. O retorno visual das células para "parada" já vem dos `function.state` do broadcast; erros seguem no `ErrorToast` (issue 32).
+- **Próximo**: nil — fechada. Verificação visual no app real segue acumulada.
 
 ## Contexto
 
