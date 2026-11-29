@@ -36,6 +36,14 @@ O juiz da paridade: roda o mesmo `.qxw` no fork C++ (o *oráculo*, referência e
 O núcleo de tempo real do QLC+ LEGACY (MasterTimer a 50 Hz, funções, universos, plugins de I/O). No Open Lights é reescrito em Rust (ADR-0002).
 _Avoid_: backend, servidor, núcleo
 
+**Atributo**:
+Um parâmetro físico controlável de uma fixture (Dimmer, Pan, Tilt, Red, Zoom, Focus, Gobo wheel…), com identidade derivada do preset do `.qxf` (ADR-0005). Canais `*Fine` são o LSB do mesmo atributo (16-bit); variantes de direção (`BigSmall`/`FastSlow`) são o mesmo atributo com o DMX invertido. O programmer escreve atributos, não canais.
+_Avoid_: canal (canal é o byte DMX; o atributo é o parâmetro)
+
+**Feature group**:
+O grupo de atributos que vira uma **aba do programmer** (Dimmer, Position, Color, Gobo, Beam, Focus, Control, Shapers, Video), à la grandMA3. Um atributo pertence a exatamente um feature group.
+_Avoid_: grupo de canal (o `Group` do QLC+ é a classificação do `.qxf`; o feature group é o do console)
+
 **Virtual Console** (VC):
 A tela de operação ao vivo — widgets (sliders, botões, cue lists, XY pad) que leem e injetam valores no engine a cada tick. No redesenho do console a operação principal é o **Console**; a VC-canvas fica como tela clássica até a issue 22.
 _Avoid_: console, mesa, painel
