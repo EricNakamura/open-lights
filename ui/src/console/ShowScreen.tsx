@@ -41,7 +41,7 @@ export function ShowScreen({
   client: EngineClient;
 }) {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  const { mode, storeArmed } = useConsole();
+  const { mode, storeArmed, setStoreArmed } = useConsole();
   const blind = state.blind;
   const [bankHeight, setBankHeight] = useState(() => storedBankHeight(mode));
   const [matrixEditor, setMatrixEditor] = useState<number | null>(null);
@@ -74,6 +74,13 @@ export function ShowScreen({
   const applyPalette = (id: number) => client.send({ cmd: "programmer.apply_palette", id });
   const selected = state.programmer.selection.length;
   const addGroup = (name: string) => client.send({ cmd: "group.create", name });
+  // Bancada "alterada" (quadro 02, issue 33): grupo com alguma fixture staged.
+  const staged = new Set(state.programmer.values.map((value) => value.fixture));
+  const alteredGroups = new Set(
+    state.groups
+      .filter((group) => group.fixtures.some((id) => staged.has(id)))
+      .map((group) => group.id),
+  );
 
   return (
     <div className="flex h-full min-h-0">
@@ -98,6 +105,7 @@ export function ShowScreen({
             sceneStates={state.sceneStates}
             storeArmed={storeArmed}
             hasProgrammer={state.programmer.values.length > 0}
+            onStored={() => setStoreArmed(false)}
             client={client}
             onEditMatrix={setMatrixEditor}
           />
@@ -139,7 +147,7 @@ export function ShowScreen({
           }}
           className="h-1.5 shrink-0 cursor-row-resize bg-transparent hover:bg-edit/40 focus-visible:bg-edit/40"
         />
-        <Bank groups={state.groups} client={client} height={bankHeight} />
+        <Bank groups={state.groups} altered={alteredGroups} client={client} height={bankHeight} />
         {mode === "edit" ? (
           <ProgrammerDrawer store={store} client={client} />
         ) : (

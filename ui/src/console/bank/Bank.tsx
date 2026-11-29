@@ -1,6 +1,7 @@
 //! Bancadas do console (referência quadro 01): um fader por **grupo** — o
 //! master dimmer da issue 15. Drag → `group.set_master`; FLASH sobe a 100%
-//! momentaneamente e restaura no release (ponteiro ou teclado).
+//! momentaneamente e restaura no release (ponteiro ou teclado). O grupo com
+//! valor staged fica vermelho (quadro 02, issue 33).
 //!
 //! A altura vem do `ShowScreen` (alça de resize entre a grade e a bancada); o
 //! trilho é flexível para a bancada encolher sem cortar os faders.
@@ -11,10 +12,13 @@ import { SectionHead } from "../SectionHead";
 
 export function Bank({
   groups,
+  altered,
   client,
   height,
 }: {
   groups: GroupInfo[];
+  /// Ids de grupos com alguma fixture com valor staged no programmer.
+  altered: Set<number>;
   client: EngineClient;
   height: number;
 }) {
@@ -35,7 +39,7 @@ export function Bank({
       ) : (
         <div className="mt-3 flex min-h-0 flex-1 gap-3 overflow-x-auto pb-1">
           {groups.map((group) => (
-            <BankFader key={group.id} group={group} client={client} />
+            <BankFader key={group.id} group={group} altered={altered.has(group.id)} client={client} />
           ))}
         </div>
       )}
@@ -43,7 +47,15 @@ export function Bank({
   );
 }
 
-function BankFader({ group, client }: { group: GroupInfo; client: EngineClient }) {
+function BankFader({
+  group,
+  altered,
+  client,
+}: {
+  group: GroupInfo;
+  altered: boolean;
+  client: EngineClient;
+}) {
   const previous = useRef(group.master);
   const percent = Math.round((group.master / 255) * 100);
   const dim = group.master === 0;
@@ -57,25 +69,36 @@ function BankFader({ group, client }: { group: GroupInfo; client: EngineClient }
   const flashOff = () => set(previous.current);
 
   return (
-    <div className="flex h-full w-[181px] shrink-0 flex-col gap-2 pb-1">
+    <div
+      data-altered={altered}
+      className="flex h-full w-[181px] shrink-0 flex-col gap-2 pb-1"
+    >
       <div
         className={`truncate text-[10px] tracking-[0.06em] uppercase ${
-          dim ? "text-dim" : "text-ink"
+          altered ? "text-danger" : dim ? "text-dim" : "text-ink"
         }`}
       >
         {group.name || `Grupo ${group.id}`}
       </div>
-      <div className={`text-center font-mono text-[11px] ${dim ? "text-dim" : "text-accent"}`}>
+      <div
+        className={`text-center font-mono text-[11px] ${
+          altered ? "text-danger" : dim ? "text-dim" : "text-accent"
+        }`}
+      >
         {percent}%
       </div>
       <div className="relative mx-auto min-h-[40px] w-7 flex-1">
         <div className="absolute inset-y-0 left-1/2 w-1.5 -translate-x-1/2 rounded-full border border-line bg-field" />
         <div
-          className="absolute bottom-0 left-1/2 w-1.5 -translate-x-1/2 rounded-full bg-accent"
+          className={`absolute bottom-0 left-1/2 w-1.5 -translate-x-1/2 rounded-full ${
+            altered ? "bg-danger" : "bg-accent"
+          }`}
           style={{ height: `${percent}%` }}
         />
         <div
-          className="absolute left-1/2 h-4 w-[26px] -translate-x-1/2 rounded-[3px] border border-app bg-ink"
+          className={`absolute left-1/2 h-4 w-[26px] -translate-x-1/2 rounded-[3px] border ${
+            altered ? "border-danger bg-danger" : "border-app bg-ink"
+          }`}
           style={{ bottom: `calc(${percent}% - 8px)` }}
         />
         <input

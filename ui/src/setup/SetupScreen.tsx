@@ -81,9 +81,11 @@ export function SetupScreen({
         dirty={state.projectDirty}
         mode={mode}
         online={Object.values(state.outputStates).some((output) => output.transmitting)}
+        connected={state.status === "open"}
         onMode={setMode}
         onBack={onBack}
         onOutputs={() => setOutputsOpen(true)}
+        onSave={() => client.send({ cmd: "engine.save_project" })}
       />
 
       <div className="flex min-h-0 flex-1">

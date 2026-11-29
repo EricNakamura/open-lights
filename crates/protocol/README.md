@@ -21,6 +21,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 - **Stream do Monitor** (transporte, fora do enum): `{"cmd":"subscribe","channels":[0],"channels_hz":25}`
   → o host passa a emitir `channels.values` nessa taxa (default 25 Hz, mín. 1/máx. 50).
   Uma assinatura por conexão (a última vence) e é limpa ao desconectar.
+  `channels: []` cancela a assinatura da conexão (unsubscribe: nada é emitido).
 - **Borda do tick**: todo comando é aplicado no limite do tick de 50 Hz. A
   resposta começa com `ack {command, tick}`; comandos de estado emitem também os
   eventos correspondentes (broadcast para **todos** os clientes, controle e
@@ -168,7 +169,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `groups.list` | `groups[{id, name, fixtures[], size{x,y}, master}]` |
 | `group.master` | `id, value` |
 | `palettes.list` | `palettes[{id, type, name, value}]` (valor cru; `#rrggbb`/`#rrggbbwwaauv`) |
-| `programmer.state` | `selection[], values[{fixture, channel, value}], origin` (id da cena carregada ou `null`), `blind` (issue 20) |
+| `programmer.state` | `selection[], values[{fixture, channel, value}], origin` (id da cena carregada ou `null`), `blind` (issue 20), `fixture_values[{fixture, dimmer, red, green, blue, white, pan, tilt}]` (valores semânticos do drawer — pan/tilt em graus; `null` = a fixture não tem o canal ou não há valor; issue 30) |
 | `locate.state` | `fixtures[]` |
 | `console.list` | `pages[{id, cells[{slot, function}]}]` (slots 0-based; ausente = célula vazia) |
 | `output.state` | `outputs[{universe, transmitting, hz}]` (status real das saídas, ~1 Hz — issue 18) |

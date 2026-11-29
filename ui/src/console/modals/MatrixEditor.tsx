@@ -108,7 +108,7 @@ export function MatrixEditor({
                 value: mode,
                 label: mode,
               }))}
-              onChange={(mode) => option("ControlMode", capitalize(mode))}
+              onChange={(mode) => option("ControlMode", controlModeName(mode))}
             />
             <Select
               label="Ordem"
@@ -333,6 +333,11 @@ function PropertyInput({
 
 function capitalize(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+/// O engine só reconhece `UV` maiúsculo (issue 36); o resto é capitalizado.
+function controlModeName(mode: string): string {
+  return mode === "uv" ? "UV" : capitalize(mode);
 }
 
 function runOrderName(value: string): string {

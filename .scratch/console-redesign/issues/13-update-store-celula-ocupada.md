@@ -41,3 +41,7 @@ Semântica completa de programação por célula:
 - UPDATE/STORE com **origem paleta** → `issues/21` (decidir onde vive a edição de paleta antes de codar).
 
 Refs: `issues/05-e2b-programmer.md`, `issues/12-persistencia-pagina-console.md`.
+
+## Comments
+
+- **26/nov/2026 — QA de interface**: o gotcha "a UI não mostra erros ainda" (UPDATE recusado silencioso) virou a `issues/32`; o drawer não reflete os valores carregados (parece que o load não aconteceu) — `issues/30`.

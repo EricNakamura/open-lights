@@ -1,7 +1,9 @@
 //! TopBar do console (quadro 01 da referência): SETUP · LIVE/EDIT · BPM ·
-//! MASTER · BLACKOUT. MASTER/BLACKOUT já operam o engine; BPM espera a
-//! issue 19.
+//! MASTER · BLACKOUT. MASTER/BLACKOUT operam o engine; o BPM commita no
+//! blur/Enter; a barra mostra o estado da conexão e o botão de salvar
+//! (issues 37/44).
 
+import { useEffect, useState } from "react";
 import type { EngineClient } from "../protocol";
 import type { AppState } from "../store";
 import { useConsole } from "./ConsoleContext";
@@ -16,6 +18,15 @@ export function TopBar({
   onSetup: () => void;
 }) {
   const { mode, setMode } = useConsole();
+  // BPM: digitar não dispara por tecla (issue 38); commit no blur/Enter.
+  const [bpm, setBpm] = useState(state.bpm ? String(state.bpm) : "");
+  useEffect(() => setBpm(state.bpm ? String(state.bpm) : ""), [state.bpm]);
+  const commitBpm = () => {
+    const parsed = Math.max(0, Math.min(300, Number(bpm) || 0));
+    setBpm(parsed ? String(parsed) : "");
+    if (parsed !== state.bpm) client.send({ cmd: "engine.set_bpm", bpm: parsed });
+  };
+  const connected = state.status === "open";
   return (
     <header
       className={`flex h-[60px] shrink-0 items-center gap-3 border-b bg-surface px-4 ${
@@ -29,6 +40,18 @@ export function TopBar({
         >
           Setup
         </button>
+        <button
+          onClick={() => client.send({ cmd: "engine.save_project" })}
+          disabled={!state.projectDirty}
+          title={
+            state.projectDirty
+              ? "Salvar o projeto (Ctrl+S)"
+              : "Projeto sem alterações"
+          }
+          className="h-[34px] cursor-pointer rounded-md border border-line bg-control px-4 text-[10.5px] font-medium tracking-[0.08em] text-ink-label uppercase hover:border-hover disabled:cursor-not-allowed disabled:text-dim"
+        >
+          Salvar
+        </button>
       </div>
 
       <div className="flex items-center gap-[3px] rounded-lg border border-line bg-field p-[3px]">
@@ -41,6 +64,17 @@ export function TopBar({
       </div>
 
       <div className="flex flex-1 items-center justify-end gap-3">
+        {!connected && (
+          <span
+            role="status"
+            className={`flex h-[34px] items-center gap-1.5 rounded-md border px-3 text-[9px] tracking-[0.1em] uppercase ${
+              state.status === "closed" ? "border-danger/60 text-danger" : "border-line text-dim"
+            }`}
+          >
+            <span aria-hidden>{state.status === "closed" ? "●" : "○"}</span>
+            {state.status === "closed" ? "Engine offline · reconectando" : "Conectando…"}
+          </span>
+        )}
         <div
           title="BPM do gerador de batidas (tap no EDIT)"
           className="flex h-[34px] items-center gap-1.5 rounded-md border border-line bg-control px-3"
@@ -51,11 +85,13 @@ export function TopBar({
             type="number"
             min={0}
             max={300}
-            value={state.bpm || ""}
+            value={bpm}
             placeholder="—"
-            onChange={(event) =>
-              client.send({ cmd: "engine.set_bpm", bpm: Number(event.target.value) || 0 })
-            }
+            onChange={(event) => setBpm(event.target.value)}
+            onBlur={commitBpm}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") commitBpm();
+            }}
             className="w-[44px] bg-transparent font-mono text-sm text-ink outline-none placeholder:text-dim"
           />
         </div>

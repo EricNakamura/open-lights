@@ -756,10 +756,15 @@ fn apply_edit(
             slot,
         } => dmx_dump(workspace, timer, &name, nonzero_only, universe, page, slot),
         EditRequest::ConsoleGenerate => console_generate(workspace, timer),
-        EditRequest::FixtureDefImport {
-            filename,
-            content,
-        } => fixture_def_import(workspace, timer, defs, scripts, fixtures_dir, &filename, &content),
+        EditRequest::FixtureDefImport { filename, content } => fixture_def_import(
+            workspace,
+            timer,
+            defs,
+            scripts,
+            fixtures_dir,
+            &filename,
+            &content,
+        ),
     }
 }
 
@@ -1057,7 +1062,10 @@ fn fixture_def_import(
     }
     let path = std::path::Path::new(dir).join(&name);
     if let Err(fs_error) = std::fs::write(&path, content) {
-        return error(format!("não consegui gravar {}: {fs_error}", path.display()));
+        return error(format!(
+            "não consegui gravar {}: {fs_error}",
+            path.display()
+        ));
     }
     *defs = load_defs(Some(dir));
     reload_timer(workspace, defs, scripts, timer);
@@ -1785,9 +1793,11 @@ mod tests {
             event,
             Event::ProgrammerState { values, origin: Some(id), .. } if values.is_empty() && *id == scene
         )));
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, Event::SceneState { id, .. } if *id == scene)));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::SceneState { id, .. } if *id == scene))
+        );
     }
 
     /// Issue 14: o gerador cria grupos por nome, as 4 cenas e vincula na página.
@@ -1880,15 +1890,21 @@ mod tests {
         }
 
         // Eventos para a UI.
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, Event::FunctionsList { .. })));
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, Event::ConsoleList { .. })));
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, Event::GroupsList { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::FunctionsList { .. }))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::ConsoleList { .. }))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::GroupsList { .. }))
+        );
     }
 
     /// Sem fixtures patchadas o gerador responde erro.
@@ -1909,9 +1925,11 @@ mod tests {
             &scripts,
             None,
         );
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, Event::Error { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
     }
 
     /// Issue 17: importa um `.qxf` para o diretório de definições e recarrega.
@@ -1944,12 +1962,16 @@ mod tests {
 
         assert!(dir.join("MiniLED.qxf").exists());
         assert!(defs.contains_key(&("Generic".to_string(), "MiniLED".to_string())));
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, Event::FixtureDefsList { .. })));
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, Event::FixturesList { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::FixtureDefsList { .. }))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::FixturesList { .. }))
+        );
 
         // Conteúdo inválido e falta de diretório são erros.
         let events = apply_edit(
@@ -1963,9 +1985,11 @@ mod tests {
             &scripts,
             Some(&dir_string),
         );
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, Event::Error { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
         let events = apply_edit(
             EditRequest::FixtureDefImport {
                 filename: "x.qxf".into(),
@@ -1977,9 +2001,11 @@ mod tests {
             &scripts,
             None,
         );
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, Event::Error { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

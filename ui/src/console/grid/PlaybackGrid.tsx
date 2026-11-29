@@ -60,6 +60,7 @@ export function PlaybackGrid({
   sceneStates,
   storeArmed,
   hasProgrammer,
+  onStored,
   client,
   onEditMatrix,
 }: {
@@ -69,6 +70,8 @@ export function PlaybackGrid({
   sceneStates: Record<number, SceneStateEvent>;
   storeArmed: boolean;
   hasProgrammer: boolean;
+  /// Chamado depois de gravar (issue 31): o Shell desarma o STORE.
+  onStored: () => void;
   client: EngineClient;
   onEditMatrix: (id: number) => void;
 }) {
@@ -94,6 +97,7 @@ export function PlaybackGrid({
               page={page?.id ?? 0}
               storeArmed={storeArmed}
               hasProgrammer={hasProgrammer}
+              onStored={onStored}
               client={client}
               editing={editing?.id === fn.id ? editing.mode : null}
               onEdit={(mode) => setEditing(mode ? { id: fn.id, mode } : null)}
@@ -106,6 +110,7 @@ export function PlaybackGrid({
               page={page?.id ?? 0}
               storeArmed={storeArmed}
               hasProgrammer={hasProgrammer}
+              onStored={onStored}
               client={client}
             />
           ),
@@ -137,6 +142,7 @@ function SceneCell({
   page,
   storeArmed,
   hasProgrammer,
+  onStored,
   client,
   editing,
   onEdit,
@@ -149,6 +155,7 @@ function SceneCell({
   page: number;
   storeArmed: boolean;
   hasProgrammer: boolean;
+  onStored: () => void;
   client: EngineClient;
   editing: CellEdit | null;
   onEdit: (mode: CellEdit | null) => void;
@@ -175,8 +182,13 @@ function SceneCell({
       title={`${fn.name} · ${fn.kind} · ${storeIntoCell ? "STORE" : running ? "rodando" : "parada"}`}
       onContextMenu={onContext}
       onClick={() => {
-        if (storeIntoCell) {
-          client.send({ cmd: "programmer.store", name: fn.name, page, slot: index });
+        // Com STORE armado o clique não liga a função (issue 31): grava quando
+        // há programmer para gravar, senão é no-op.
+        if (storeArmed) {
+          if (storeIntoCell) {
+            client.send({ cmd: "programmer.store", name: fn.name, page, slot: index });
+            onStored();
+          }
           return;
         }
         client.send({
@@ -308,12 +320,14 @@ function EmptyCell({
   page,
   storeArmed,
   hasProgrammer,
+  onStored,
   client,
 }: {
   index: number;
   page: number;
   storeArmed: boolean;
   hasProgrammer: boolean;
+  onStored: () => void;
   client: EngineClient;
 }) {
   const number = String(index + 1).padStart(2, "0");
@@ -326,6 +340,7 @@ function EmptyCell({
     // `page`/`slot` vinculam a cena criada a esta célula (issue 12).
     if (storeArmed && hasProgrammer) {
       client.send({ cmd: "programmer.store", name: trimmed, page, slot: index });
+      onStored();
     } else if (storeArmed) {
       client.send({
         cmd: "dmxdump.to_scene",
@@ -334,6 +349,7 @@ function EmptyCell({
         page,
         slot: index,
       });
+      onStored();
     } else {
       client.send({ cmd: "scene.create", name: trimmed, page, slot: index });
     }

@@ -15,7 +15,7 @@ use crate::collection::Collection;
 use crate::doc::{Doc, FixtureDefCache};
 use crate::fadechannel::{self, INVALID};
 use crate::genericfader::FaderPriority;
-use crate::programmer::Programmer;
+use crate::programmer::{Programmer, ProgrammerFixtureValues};
 use crate::rgbmatrix::{RgbMatrix, ScriptCache, TICK_MS};
 use crate::scene::Scene;
 use crate::universe::BlendMode;
@@ -588,6 +588,97 @@ impl MasterTimer {
     /// Valores ordenados `(fixture, canal, valor)` — evento e STORE.
     pub fn programmer_values(&self) -> Vec<(u32, u32, u8)> {
         self.programmer.values()
+    }
+
+    /// Valores semânticos por fixture selecionada (issue 30): o que o drawer
+    /// mostra (dimmer/RGBW/pan-tilt em graus). Usa o staged e, sem ele, a base
+    /// da cena carregada — o UPDATE esvazia os staged e o drawer continua
+    /// mostrando os valores gravados. Aproximação: primeiro canal de cada grupo
+    /// (heads diferentes mostram o primeiro).
+    pub fn programmer_fixture_values(&self) -> Vec<(u32, ProgrammerFixtureValues)> {
+        let base = self.programmer.origin_base();
+        let value = |fixture: u32, channel: u32| -> Option<u8> {
+            self.programmer
+                .value(fixture, channel)
+                .or_else(|| base.and_then(|base| base.get(&(fixture, channel)).copied()))
+        };
+        let mut values = Vec::new();
+        for &fixture_id in self.programmer.selection() {
+            let Some(fixture) = self.doc.fixture(fixture_id) else {
+                continue;
+            };
+            let mut semantic = ProgrammerFixtureValues::default();
+            // DIMMER: master + dimmers de head (primeiro canal com valor).
+            let mut dimmer_channels: Vec<u32> = Vec::new();
+            if let Some(channel) = fixture.master_intensity_channel() {
+                dimmer_channels.push(channel);
+            }
+            for head in 0..fixture.heads.len() {
+                if let Some(channel) = fixture.head_channel_number(head, Group::Intensity, None) {
+                    dimmer_channels.push(channel);
+                }
+            }
+            semantic.dimmer = dimmer_channels
+                .into_iter()
+                .find_map(|channel| value(fixture_id, channel));
+            // COR: primeiro head com canais RGB/W.
+            for head in 0..fixture.heads.len() {
+                let channels = [
+                    fixture.head_channel_number(head, Group::Intensity, Some(Colour::Red)),
+                    fixture.head_channel_number(head, Group::Intensity, Some(Colour::Green)),
+                    fixture.head_channel_number(head, Group::Intensity, Some(Colour::Blue)),
+                    fixture.head_channel_number(head, Group::Intensity, Some(Colour::White)),
+                ];
+                if channels.iter().all(Option::is_none) {
+                    continue;
+                }
+                let [red, green, blue, white] = channels;
+                semantic.red = red.and_then(|channel| value(fixture_id, channel));
+                semantic.green = green.and_then(|channel| value(fixture_id, channel));
+                semantic.blue = blue.and_then(|channel| value(fixture_id, channel));
+                semantic.white = white.and_then(|channel| value(fixture_id, channel));
+                break;
+            }
+            // PAN/TILT em graus (inverso do `position_to_values`).
+            semantic.pan = self.position_degrees(fixture_id, Group::Pan, &value);
+            semantic.tilt = self.position_degrees(fixture_id, Group::Tilt, &value);
+            values.push((fixture_id, semantic));
+        }
+        values
+    }
+
+    /// Graus do pan/tilt a partir dos canais (MSB + LSB quando existe).
+    fn position_degrees(
+        &self,
+        fixture_id: u32,
+        group: Group,
+        value: &impl Fn(u32, u32) -> Option<u8>,
+    ) -> Option<u16> {
+        let fixture = self.doc.fixture(fixture_id)?;
+        let head = (0..fixture.heads.len())
+            .find(|&head| fixture.head_channel_number(head, group, None).is_some())?;
+        let msb = fixture.head_channel_number(head, group, None)?;
+        let msb = value(fixture_id, msb)?;
+        let dmx = match fixture
+            .head_channel_lsb(head, group)
+            .and_then(|channel| value(fixture_id, channel))
+        {
+            Some(lsb) => ((msb as u16) << 8) | lsb as u16,
+            None => (msb as u16) << 8,
+        };
+        let max = match group {
+            Group::Pan => fixture.pan_max,
+            Group::Tilt => fixture.tilt_max,
+            _ => return None,
+        };
+        let max = if max > 0.0 {
+            max
+        } else if group == Group::Pan {
+            360.0
+        } else {
+            270.0
+        };
+        Some((dmx as f32 * max / 65535.0).round() as u16)
     }
 
     /// Blind de edição (issue 20): liga/desliga a camada do programmer sem
@@ -2164,6 +2255,68 @@ mod tests {
 
         timer.programmer_clear_values();
         assert_eq!(timer.programmer().origin(), None); // CLEAR solta a cena
+    }
+
+    /// Issue 30: valores semânticos do drawer por fixture selecionada
+    /// (dimmer/RGBW resolvidos; pan/tilt de volta em graus).
+    #[test]
+    fn programmer_fixture_values_semantic() {
+        const MOVING: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE FixtureDefinition>\n\
+<FixtureDefinition xmlns=\"http://www.qlcplus.org/FixtureDefinition\">\
+<Manufacturer>Test</Manufacturer><Model>Moving</Model><Type>Moving Head</Type>\
+<Channel Name=\"Pan\" Preset=\"PositionPan\"/>\
+<Channel Name=\"Pan Fine\" Preset=\"PositionPanFine\"/>\
+<Channel Name=\"Tilt\" Preset=\"PositionTilt\"/>\
+<Mode Name=\"3ch\"><Channel Number=\"0\">Pan</Channel><Channel Number=\"1\">Pan Fine</Channel><Channel Number=\"2\">Tilt</Channel>\
+<Head><Channel>0</Channel><Channel>1</Channel><Channel>2</Channel></Head>\
+<Physical><Focus Type=\"Fixed\" PanMax=\"540\" TiltMax=\"270\"/></Physical></Mode>\
+</FixtureDefinition>";
+        let xml = format!(
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine><InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>{FIXTURE}\
+<Fixture><Manufacturer>Test</Manufacturer><Model>Moving</Model><Mode>3ch</Mode><ID>1</ID><Name>M</Name><Universe>0</Universe><Address>10</Address><Channels>3</Channels></Fixture>\
+<Function ID=\"0\" Type=\"Scene\" Name=\"A\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,150,2,10</FixtureVal></Function>\
+</Engine><VirtualConsole></VirtualConsole></Workspace>"
+        );
+        let workspace = Workspace::load(&xml).unwrap();
+        let mut defs = defs();
+        defs.insert(
+            ("Test".to_string(), "Moving".to_string()),
+            FixtureDef::load(MOVING).unwrap(),
+        );
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts());
+
+        timer.programmer_select(&[0, 1], &[], false).unwrap();
+        timer.programmer_set_dimmer(200);
+        timer.programmer_set_color(255, 122, 46, 0);
+        timer.programmer_set_pan_tilt(Some(270.0), Some(135.0));
+
+        let values = timer.programmer_fixture_values();
+        let led = values.iter().find(|(id, _)| *id == 0).unwrap().1.clone();
+        assert_eq!(led.dimmer, Some(200));
+        assert_eq!(
+            (led.red, led.green, led.blue, led.white),
+            (Some(255), Some(122), Some(46), Some(0))
+        );
+        assert_eq!((led.pan, led.tilt), (None, None)); // LED não tem pan/tilt
+
+        let moving = values.iter().find(|(id, _)| *id == 1).unwrap().1.clone();
+        // Pan com LSB volta exato; tilt de 8 bits arredonda (135° → 134°).
+        assert_eq!((moving.pan, moving.tilt), (Some(270), Some(134)));
+        assert_eq!(moving.dimmer, None);
+
+        // Depois do UPDATE os staged esvaziam: o drawer cai na base da origem.
+        timer.programmer_clear_values();
+        timer.programmer_load_scene(0).unwrap();
+        timer.programmer_commit(&[(0, 0, 180)]);
+        let values = timer.programmer_fixture_values();
+        let led = values.iter().find(|(id, _)| *id == 0).unwrap().1.clone();
+        assert_eq!(led.dimmer, Some(180)); // base (não staged)
+        assert_eq!(led.red, Some(10)); // base: canal 2 = 10
+
+        // CLEAR abandona a origem: nada para mostrar (defaults).
+        timer.programmer_clear_values();
+        let values = timer.programmer_fixture_values();
+        assert_eq!(values, vec![(0, ProgrammerFixtureValues::default())]);
     }
 
     /// Issue 20: o blind de edição tira a camada do programmer do cálculo sem

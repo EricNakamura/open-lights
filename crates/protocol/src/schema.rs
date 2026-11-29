@@ -541,13 +541,15 @@ pub enum Event {
     #[serde(rename = "output.state")]
     OutputState { outputs: Vec<OutputStatusInfo> },
     /// Programmer: seleção e valores staged (coalescido por comando); a cena
-    /// carregada para edição, se houver (issue 13); e o blind de edição.
+    /// carregada para edição, se houver (issue 13); o blind de edição; e os
+    /// valores semânticos por fixture selecionada (issue 30 — o drawer).
     #[serde(rename = "programmer.state")]
     ProgrammerState {
         selection: Vec<u32>,
         values: Vec<ProgrammerValue>,
         origin: Option<u32>,
         blind: bool,
+        fixture_values: Vec<ProgrammerFixtureValues>,
     },
     /// Patch de saída por universo (F2).
     #[serde(rename = "patch.list")]
@@ -686,6 +688,21 @@ pub struct ProgrammerValue {
     pub fixture: u32,
     pub channel: u32,
     pub value: u8,
+}
+
+/// Valores semânticos de uma fixture selecionada (issue 30): o que o drawer
+/// mostra por controle; `null` = a fixture não tem o canal ou não há valor.
+/// Pan/Tilt em graus.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ProgrammerFixtureValues {
+    pub fixture: u32,
+    pub dimmer: Option<u8>,
+    pub red: Option<u8>,
+    pub green: Option<u8>,
+    pub blue: Option<u8>,
+    pub white: Option<u8>,
+    pub pan: Option<u16>,
+    pub tilt: Option<u16>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

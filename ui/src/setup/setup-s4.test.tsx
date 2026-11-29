@@ -213,6 +213,22 @@ describe("SETUP · TÉCNICO + modais (S4)", () => {
     expect(container.textContent).toContain("0 selecionados");
   });
 
+  it("salvar projeto e indicador de conexão no header (issues 37/44)", () => {
+    const { container, sent, store } = setup();
+    const save = () =>
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Salvar",
+      ) as HTMLButtonElement;
+    expect(save().disabled).toBe(false); // dirty no setup()
+    act(() => save().click());
+    expect(sent).toContainEqual({ cmd: "engine.save_project" });
+
+    act(() => store.update((s) => ({ ...s, status: "closed" })));
+    expect(container.textContent).toContain("Engine offline · reconectando");
+    act(() => store.update((s) => ({ ...s, status: "open" })));
+    expect(container.textContent).not.toContain("Engine offline");
+  });
+
   it("edita nome, patch e modo com os comandos do engine", () => {
     const { container, sent } = setup();
     openTechnical(container);

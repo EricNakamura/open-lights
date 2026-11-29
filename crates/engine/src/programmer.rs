@@ -14,6 +14,20 @@ struct Origin {
     base: HashMap<(u32, u32), u8>,
 }
 
+/// Valores semânticos de uma fixture selecionada (issue 30): o que o drawer
+/// mostra por controle. `None` = a fixture não tem o canal ou não há valor.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ProgrammerFixtureValues {
+    pub dimmer: Option<u8>,
+    pub red: Option<u8>,
+    pub green: Option<u8>,
+    pub blue: Option<u8>,
+    pub white: Option<u8>,
+    /// Pan/Tilt em graus (inverso do `position_to_values`).
+    pub pan: Option<u16>,
+    pub tilt: Option<u16>,
+}
+
 /// Seleção + valores staged. Puro (sem doc): a validação e o mapeamento para
 /// endereços absolutos ficam no `MasterTimer`.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -80,6 +94,17 @@ impl Programmer {
     /// Cena carregada no programmer (issue 13), se houver.
     pub fn origin(&self) -> Option<u32> {
         self.origin.as_ref().map(|origin| origin.scene)
+    }
+
+    /// Valor staged de um canal, se houver.
+    pub fn value(&self, fixture: u32, channel: u32) -> Option<u8> {
+        self.values.get(&(fixture, channel)).copied()
+    }
+
+    /// Base da cena carregada (issue 30): fallback do drawer depois do UPDATE,
+    /// quando o commit esvazia os staged.
+    pub fn origin_base(&self) -> Option<&HashMap<(u32, u32), u8>> {
+        self.origin.as_ref().map(|origin| &origin.base)
     }
 
     /// Substitui os valores staged pelos da cena carregada e passa a rastreá-la

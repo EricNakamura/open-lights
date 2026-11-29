@@ -38,3 +38,7 @@ O modo EDIT completo (quadro 02) e o chrome do BLIND (quadro 03): drawer de prog
 - **Dock**: CLEAR limpa valores + seleção; UPDATE segue desabilitado (issue 13).
 - **Testes**: console (BLIND emite `engine.blind`, mensagem vermelha) + SHOW (drawer dimmer/cor/subscribe, paleta aplicada, grupo via `programmer.state`, STORE do programmer). UI 42 verdes. QA visual a 1920×1080 com o engine real no `/tmp/palettes.qxw`.
 - **Nota (22/nov)**: a nomeação de cena na célula vazia deixou de usar `window.prompt` e virou input inline (Enter/Gravar/Esc) — `prompt` não existe no WebView2 (Windows, o piso). O teste cobre o fluxo inline.
+
+## Comments
+
+- **26/nov/2026 — QA de interface**: dois critérios da spec não foram entregues e viraram issues: **STORE não desarma após gravar** (`issues/31`) e **fader alterado da bancada** (nome/valor/handle vermelhos, `issues/33`). Também: o drawer não mostra os valores staged do load de cena (`issues/30`).

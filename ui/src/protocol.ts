@@ -96,6 +96,19 @@ export interface ProgrammerValue {
   value: number;
 }
 
+/// Valores semânticos por fixture selecionada (issue 30): o drawer mostra
+/// direto; `null` = a fixture não tem o canal ou não há valor. Pan/Tilt em graus.
+export interface ProgrammerFixtureValues {
+  fixture: number;
+  dimmer: number | null;
+  red: number | null;
+  green: number | null;
+  blue: number | null;
+  white: number | null;
+  pan: number | null;
+  tilt: number | null;
+}
+
 export type SceneStateEvent = {
   event: "scene.state";
   id: number;
@@ -161,7 +174,7 @@ export type Event =
   | { event: "palettes.list"; palettes: PaletteInfo[] }
   | { event: "console.list"; pages: ConsolePageInfo[] }
   | { event: "output.state"; outputs: { universe: number; transmitting: boolean; hz: number }[] }
-  | { event: "programmer.state"; selection: number[]; values: ProgrammerValue[]; origin: number | null; blind: boolean }
+  | { event: "programmer.state"; selection: number[]; values: ProgrammerValue[]; origin: number | null; blind: boolean; fixture_values: ProgrammerFixtureValues[] }
   | { event: "patch.list"; universes: UniversePatchInfo[] }
   | { event: "fixture_defs.list"; defs: FixtureDefInfo[] }
   | { event: "state"; mode: EngineMode; blackout: boolean; grandmaster: number; global_transition_ms: number; blind: boolean; bpm: number; universes: number; running: number[]; buttons: { id: number; value: number }[]; sliders: { id: number; value: number }[]; speed_dials: { id: number; ms: number; factor: number }[]; frames: { id: number; page: number }[]; project: { path: string; dirty: boolean } }

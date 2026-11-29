@@ -1,6 +1,8 @@
 //! Drawer do PROGRAMMER (referência quadro 02, 220px): selecionados, dimmer,
-//! pan/tilt (read-only até a 21), color·rgbw, tempo (read-only até a 19),
-//! DMX OUT (stream do universo 0) e o chip STORE ARMADO.
+//! pan/tilt, color·rgbw, tempo, DMX OUT (stream do universo 0) e os chips de
+//! STORE/edição. Os controles refletem os valores carregados no programmer
+//! (`fixture_values`, issue 30) — uniforme pela seleção: o primeiro valor
+//! presente; mexer num controle aplica a todos os selecionados.
 //!
 //! DIMMER/COLOR usam os setters semânticos do engine (`programmer.set_dimmer` /
 //! `programmer.set_color`) — o front não conhece o índice dos canais.
@@ -22,14 +24,42 @@ export function ProgrammerDrawer({
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const { storeArmed } = useConsole();
   const selection = state.programmer.selection;
+  const fixtureValues = state.programmer.fixtureValues;
   const [dimmer, setDimmer] = useState(0);
   const [rgbw, setRgbw] = useState({ r: 255, g: 255, b: 255, w: 0 });
   const [panTilt, setPanTilt] = useState({ pan: 180, tilt: 135 });
   const taps = useRef<number[]>([]);
 
-  // Stream dos primeiros canais do universo 0 para o DMX OUT (12 Hz).
+  // Reflete o programmer nos controles (issue 30): o primeiro valor presente
+  // entre os selecionados; sem nenhum (CLEAR/seleção sem valores), defaults.
+  useEffect(() => {
+    const first = (
+      pick: (values: (typeof fixtureValues)[number]) => number | null,
+    ): number | null => {
+      for (const values of fixtureValues) {
+        const picked = pick(values);
+        if (picked !== null) return picked;
+      }
+      return null;
+    };
+    setDimmer(first((values) => values.dimmer) ?? 0);
+    setRgbw({
+      r: first((values) => values.red) ?? 255,
+      g: first((values) => values.green) ?? 255,
+      b: first((values) => values.blue) ?? 255,
+      w: first((values) => values.white) ?? 0,
+    });
+    setPanTilt({
+      pan: first((values) => values.pan) ?? 180,
+      tilt: first((values) => values.tilt) ?? 135,
+    });
+  }, [fixtureValues]);
+
+  // Stream dos primeiros canais do universo 0 para o DMX OUT (12 Hz); sair do
+  // EDIT cancela a assinatura (canais vazias = sem stream).
   useEffect(() => {
     client.send({ cmd: "subscribe", channels: [0], channels_hz: 12 });
+    return () => client.send({ cmd: "subscribe", channels: [], channels_hz: 12 });
   }, [client]);
 
   const setColor = (next: typeof rgbw) => {

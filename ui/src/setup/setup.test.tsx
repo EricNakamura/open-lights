@@ -360,6 +360,13 @@ describe("SETUP · SIMPLES (S3)", () => {
     // Volta para SIMPLES e a régua/grade voltam.
     act(() => button(container, "Simples").click());
     expect(container.textContent).toContain("APARELHOS PATCHADOS");
+
+    // Sair do DESK cancela a assinatura do stream (issue 39).
+    expect(sent.filter((c) => c.cmd === "subscribe").at(-1)).toEqual({
+      cmd: "subscribe",
+      channels: [],
+      channels_hz: 25,
+    });
   });
 
   it("importa .qxf pela Library (issue 17)", async () => {

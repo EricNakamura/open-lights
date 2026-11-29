@@ -75,7 +75,7 @@ describe("console (shell S0)", () => {
     expect(sent).toContainEqual({ cmd: "engine.blackout", on: true });
   });
 
-  it("BPM do header emite engine.set_bpm", () => {
+  it("BPM do header commita no blur, não por tecla (issue 38)", () => {
     const { container, sent } = setup();
     const bpm = container.querySelector('input[aria-label="BPM"]') as HTMLInputElement;
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
@@ -83,6 +83,8 @@ describe("console (shell S0)", () => {
       setter.call(bpm, "120");
       bpm.dispatchEvent(new Event("input", { bubbles: true }));
     });
+    expect(sent).toEqual([]); // digitar não dispara
+    act(() => bpm.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
     expect(sent).toContainEqual({ cmd: "engine.set_bpm", bpm: 120 });
   });
 

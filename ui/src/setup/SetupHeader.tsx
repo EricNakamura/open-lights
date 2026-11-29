@@ -1,6 +1,7 @@
 //! Header do SETUP (referência quadro 04): VOLTAR AO SHOW, chip do projeto,
 //! toggle SIMPLES/TÉCNICO/DESK e SAÍDAS DMX/REDE. O DESK é o override por
-//! canal do SETUP (issue 27).
+//! canal do SETUP (issue 27); o salvar e o estado da conexão entram aqui
+//! (issues 37/44).
 
 export type SetupMode = "simples" | "tecnico" | "desk";
 
@@ -9,17 +10,21 @@ export function SetupHeader({
   dirty,
   mode,
   online,
+  connected,
   onMode,
   onBack,
   onOutputs,
+  onSave,
 }: {
   projectName: string;
   dirty: boolean;
   mode: SetupMode;
   online: boolean;
+  connected: boolean;
   onMode: (mode: SetupMode) => void;
   onBack: () => void;
   onOutputs: () => void;
+  onSave: () => void;
 }) {
   return (
     <header className="flex h-[60px] shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
@@ -40,6 +45,15 @@ export function SetupHeader({
           </span>
           {dirty && <span className="my-2 mr-2 w-[3px] rounded-full bg-edit" title="Projeto alterado" />}
         </div>
+
+        <button
+          onClick={onSave}
+          disabled={!dirty}
+          title={dirty ? "Salvar o projeto (Ctrl+S)" : "Projeto sem alterações"}
+          className="h-[34px] cursor-pointer rounded-md border border-line bg-control px-4 text-[10.5px] font-medium tracking-[0.08em] text-ink-label uppercase hover:border-hover disabled:cursor-not-allowed disabled:text-dim"
+        >
+          Salvar
+        </button>
       </div>
 
       <div className="flex items-center gap-[3px] rounded-lg border border-line bg-field p-[3px]">
@@ -55,6 +69,14 @@ export function SetupHeader({
       </div>
 
       <div className="flex flex-1 items-center justify-end gap-3">
+        {!connected && (
+          <span
+            role="status"
+            className="flex items-center gap-1.5 text-[9px] tracking-[0.1em] text-danger uppercase"
+          >
+            <span aria-hidden>●</span> Engine offline · reconectando
+          </span>
+        )}
         <span
           title="Status real das saídas (output.state — issue 18)"
           className={`flex items-center gap-1.5 text-[9px] tracking-[0.1em] uppercase ${

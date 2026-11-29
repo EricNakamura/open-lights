@@ -10,6 +10,7 @@ import type {
   FunctionInfo,
   GroupInfo,
   PaletteInfo,
+  ProgrammerFixtureValues,
   ProgrammerValue,
   RgbMatrixMapEvent,
   RgbMatrixStateEvent,
@@ -52,17 +53,21 @@ export interface AppState {
   /// Páginas de playback do console (issue 12). Vazio = grade sequencial.
   consolePages: ConsolePageInfo[];
   /// Seleção e valores staged do programmer (E2b); `origin` = cena carregada
-  /// para edição (issue 13); `blind` = blind de edição (issue 20).
+  /// para edição (issue 13); `blind` = blind de edição (issue 20);
+  /// `fixtureValues` = valores semânticos por selecionada (issue 30).
   programmer: {
     selection: number[];
     values: ProgrammerValue[];
     origin: number | null;
     blind: boolean;
+    fixtureValues: ProgrammerFixtureValues[];
   };
   /// Fixtures com LOCATE/TESTAR ligado (issue 16).
   locate: number[];
   /// Status real das saídas por universo (issue 18).
   outputStates: Record<number, { transmitting: boolean; hz: number }>;
+  /// Última mensagem do evento `error` (issue 32); o toast consome e limpa.
+  lastError: { command?: string; reason: string } | null;
 }
 export const initialState: AppState = {
   status: "connecting",
@@ -93,9 +98,10 @@ export const initialState: AppState = {
   groups: [],
   palettes: [],
   consolePages: [],
-  programmer: { selection: [], values: [], origin: null, blind: false },
+  programmer: { selection: [], values: [], origin: null, blind: false, fixtureValues: [] },
   locate: [],
   outputStates: {},
+  lastError: null,
 };
 
 export class AppStore {
@@ -235,6 +241,7 @@ export function reduce(state: AppState, event: Event): AppState {
           values: event.values,
           origin: event.origin,
           blind: event.blind,
+          fixtureValues: event.fixture_values,
         },
       };
     case "locate.state":
@@ -251,7 +258,8 @@ export function reduce(state: AppState, event: Event): AppState {
       return { ...state, outputStates };
     }
     case "ack":
-    case "error":
       return state;
+    case "error":
+      return { ...state, lastError: { command: event.command, reason: event.reason } };
   }
 }

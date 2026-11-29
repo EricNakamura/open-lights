@@ -37,3 +37,7 @@ Refs: `issues/03-s1-show-live.md`, `issues/13-update-store-celula-ocupada.md`.
 - **UI**: a grade lê a página (slots 0-based, `PÁGINA {id+1}`); **funções sem vínculo preenchem as lacunas na ordem** — nada some ao migrar um show sequencial. `+`/`GRAVAR AQUI` de uma célula mandam `page`/`slot`.
 - **Testes**: engine (`console_set_cell` cria/troca/limpa/valida + round-trip; `function_delete` limpa a célula; workspace round-trip do bloco), protocolo (`query.console`/`console.set_cell`/`scene.create` com vínculo) e UI (slots com lacuna + vínculo no `+`). QA com o engine headless: `scene.create{page:0,slot:4}` → `console.list` com a célula e `<ConsolePage>` gravado no `.qxw`. Rust 203 verdes; UI 60.
 - **Fora desta fatia**: navegação entre páginas (só existe `PÁGINA 1`; não há comando de criar página) e STORE/UPDATE em **célula ocupada** (issue 13).
+
+## Comments
+
+- **26/nov/2026 — QA de interface**: o "fora desta fatia" (navegação entre páginas + vínculo de célula com `console.set_cell`, que não tem UI) virou a `issues/34`.

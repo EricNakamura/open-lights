@@ -11,8 +11,8 @@ use crate::layout;
 use crate::schema::{
     ColorInfo, Command, ConsoleCellInfo, ConsolePageInfo, DialValue, EngineMode, Event,
     FixtureInfo, FrameValue, FunctionInfo, FunctionStatus, GroupInfo, GroupSize, PaletteInfo,
-    ProgrammerValue, ProjectInfo, PropertyInfo, SceneValueInfo, SpeeddialAction, UniversePatchInfo,
-    WidgetValue,
+    ProgrammerFixtureValues, ProgrammerValue, ProjectInfo, PropertyInfo, SceneValueInfo,
+    SpeeddialAction, UniversePatchInfo, WidgetValue,
 };
 
 /// Contexto de projeto do despachante: os elementos crus (só a UI lê) e o caminho.
@@ -1127,6 +1127,20 @@ pub fn programmer_state(timer: &MasterTimer) -> Event {
             .collect(),
         origin: timer.programmer().origin(),
         blind: timer.programmer_blind(),
+        fixture_values: timer
+            .programmer_fixture_values()
+            .into_iter()
+            .map(|(fixture, values)| ProgrammerFixtureValues {
+                fixture,
+                dimmer: values.dimmer,
+                red: values.red,
+                green: values.green,
+                blue: values.blue,
+                white: values.white,
+                pan: values.pan,
+                tilt: values.tilt,
+            })
+            .collect(),
     }
 }
 
@@ -1779,6 +1793,19 @@ mod tests {
             }]
         );
         assert_eq!(context.request, None); // load não mexe no documento
+
+        // Issue 30: valores semânticos por fixture (canal 5 = White do MiniLED).
+        let semantic = events
+            .iter()
+            .find_map(|event| match event {
+                Event::ProgrammerState { fixture_values, .. } => Some(fixture_values.clone()),
+                _ => None,
+            })
+            .expect("programmer.state");
+        assert_eq!(semantic.len(), 1);
+        assert_eq!(semantic[0].fixture, 0);
+        assert_eq!(semantic[0].white, Some(200));
+        assert_eq!(semantic[0].dimmer, None);
 
         // Nada alterado → error (não vira pedido de edição).
         let events = apply_command_ctx(&Command::ProgrammerUpdate, &mut timer, &mut context, 2);

@@ -176,6 +176,7 @@ describe("SHOW · LIVE (S1)", () => {
         values: [{ fixture: 0, channel: 1, value: 200 }],
         origin: null,
         blind: false,
+        fixture_values: [],
       }),
     );
     const storeButton = [...container.querySelectorAll("button")].find(
@@ -307,6 +308,62 @@ describe("SHOW · LIVE (S1)", () => {
       }),
     );
     expect(container.textContent).toContain("DMX OUT · UNIV 1");
+
+    // Sair do EDIT cancela a assinatura do stream (issue 39).
+    act(() =>
+      [...container.querySelectorAll("button")].find((b) => b.textContent === "Live")!.click(),
+    );
+    expect(sent.filter((c) => c.cmd === "subscribe").at(-1)).toEqual({
+      cmd: "subscribe",
+      channels: [],
+      channels_hz: 12,
+    });
+  });
+
+  it("drawer reflete os valores carregados no programmer (issue 30)", () => {
+    const { container, store } = setup();
+    act(() =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Edit")!
+        .click(),
+    );
+    const input = (label: string) =>
+      container.querySelector(`input[aria-label="${label}"]`) as HTMLInputElement;
+    expect(input("Dimmer").value).toBe("0");
+
+    // Carregar cena: o engine manda os valores semânticos já resolvidos.
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [0],
+        values: [{ fixture: 0, channel: 0, value: 224 }],
+        origin: 0,
+        blind: false,
+        fixture_values: [
+          { fixture: 0, dimmer: 224, red: 255, green: 122, blue: 46, white: 0, pan: 128, tilt: 96 },
+        ],
+      }),
+    );
+    expect(input("Dimmer").value).toBe("224");
+    expect(input("Cor R").value).toBe("255");
+    expect(input("Cor G").value).toBe("122");
+    expect(input("Cor B").value).toBe("46");
+    expect(input("Pan").value).toBe("128");
+    expect(input("Tilt").value).toBe("96");
+
+    // CLEAR: sem valores → defaults.
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [],
+        values: [],
+        origin: null,
+        blind: false,
+        fixture_values: [],
+      }),
+    );
+    expect(input("Dimmer").value).toBe("0");
+    expect(input("Pan").value).toBe("180");
   });
 
   it("STORE com programmer grava a cena via programmer.store", () => {
@@ -318,6 +375,7 @@ describe("SHOW · LIVE (S1)", () => {
         values: [{ fixture: 0, channel: 2, value: 99 }],
         origin: null,
         blind: false,
+        fixture_values: [],
       }),
     );
     const storeButton = [...container.querySelectorAll("button")].find(
@@ -398,6 +456,7 @@ describe("SHOW · LIVE (S1)", () => {
         values: [],
         origin: null,
         blind: true,
+        fixture_values: [],
       }),
     );
     expect(blind().className).toContain("border-danger");
@@ -421,6 +480,7 @@ describe("SHOW · LIVE (S1)", () => {
         values: [{ fixture: 0, channel: 1, value: 200 }],
         origin: 0,
         blind: false,
+        fixture_values: [],
       }),
     );
     expect(fade().disabled).toBe(false);
@@ -492,6 +552,19 @@ describe("SHOW · LIVE (S1)", () => {
       id: 4,
       tag: "RunOrder",
       value: "PingPong",
+    });
+
+    // Modo UV: o engine só reconhece "UV" maiúsculo (issue 36).
+    const mode = dialog.querySelector('select[aria-label="Modo"]') as HTMLSelectElement;
+    act(() => {
+      selectSetter.call(mode, "uv");
+      mode.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(sent).toContainEqual({
+      cmd: "rgbmatrix.set_option",
+      id: 4,
+      tag: "ControlMode",
+      value: "UV",
     });
 
     act(() => (dialog.querySelector('button[aria-label="Fechar"]') as HTMLElement).click());
@@ -593,6 +666,7 @@ describe("SHOW · LIVE (S1)", () => {
         values: [],
         origin: null,
         blind: false,
+        fixture_values: [],
       }),
     );
     expect(grupo.className).toContain("border-edit");
@@ -627,6 +701,7 @@ describe("SHOW · LIVE (S1)", () => {
         values: [{ fixture: 0, channel: 1, value: 200 }],
         origin: 0,
         blind: false,
+        fixture_values: [],
       }),
     );
     expect(update().disabled).toBe(false);
@@ -640,5 +715,129 @@ describe("SHOW · LIVE (S1)", () => {
         .click(),
     );
     expect(container.textContent).toContain("Editando «ABERTURA»");
+  });
+
+  it("STORE desarma depois de gravar (issue 31)", () => {
+    const { container, sent, store } = setup();
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [0],
+        values: [{ fixture: 0, channel: 2, value: 99 }],
+        origin: null,
+        blind: false,
+        fixture_values: [],
+      }),
+    );
+    const storeButton = () =>
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Store",
+      ) as HTMLButtonElement;
+    act(() => storeButton().click());
+    act(() => (container.querySelector('[aria-label="Cena 01 ABERTURA"]') as HTMLElement).click());
+    expect(sent).toContainEqual({ cmd: "programmer.store", name: "ABERTURA", page: 0, slot: 0 });
+
+    // Desarmado: o clique na célula volta a ligar/desligar a função.
+    sent.length = 0;
+    act(() => (container.querySelector('[aria-label="Cena 01 ABERTURA"]') as HTMLElement).click());
+    expect(sent).toContainEqual({ cmd: "function.set_status", id: 0, status: "running" });
+  });
+
+  it("STORE armado sem programmer não liga a função (issue 31)", () => {
+    const { container, sent } = setup();
+    const storeButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Store",
+    )!;
+    act(() => storeButton.click());
+    act(() => (container.querySelector('[aria-label="Cena 01 ABERTURA"]') as HTMLElement).click());
+    expect(sent).toEqual([]);
+  });
+
+  it("bancada marca o grupo com valor staged (issue 33)", () => {
+    const { container, store } = setup();
+    const bank = () => container.querySelector("[data-altered]") as HTMLElement;
+    expect(bank().getAttribute("data-altered")).toBe("false");
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [0],
+        values: [{ fixture: 0, channel: 2, value: 99 }],
+        origin: null,
+        blind: false,
+        fixture_values: [],
+      }),
+    );
+    expect(bank().getAttribute("data-altered")).toBe("true");
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [],
+        values: [],
+        origin: null,
+        blind: false,
+        fixture_values: [],
+      }),
+    );
+    expect(bank().getAttribute("data-altered")).toBe("false");
+  });
+
+  it("salvar projeto: botão só com dirty e Ctrl/Cmd+S (issue 44)", () => {
+    const { container, sent, store } = setup();
+    const save = () =>
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Salvar",
+      ) as HTMLButtonElement;
+    expect(save().disabled).toBe(true); // projeto limpo no setup()
+    act(() => store.apply({ event: "project.state", path: "/tmp/x.qxw", dirty: true }));
+    expect(save().disabled).toBe(false);
+    act(() => save().click());
+    expect(sent).toContainEqual({ cmd: "engine.save_project" });
+
+    sent.length = 0;
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: true }));
+    });
+    expect(sent).toContainEqual({ cmd: "engine.save_project" });
+  });
+
+  it("indicador de conexão (issue 37)", () => {
+    const { container, store } = setup();
+    act(() => store.update((s) => ({ ...s, status: "open" })));
+    expect(container.textContent).not.toContain("Conectando");
+    act(() => store.update((s) => ({ ...s, status: "connecting" })));
+    expect(container.textContent).toContain("Conectando…");
+    act(() => store.update((s) => ({ ...s, status: "closed" })));
+    expect(container.textContent).toContain("Engine offline · reconectando");
+    act(() => store.update((s) => ({ ...s, status: "open" })));
+    expect(container.textContent).not.toContain("Engine offline");
+  });
+
+  it("erro do engine aparece no toast e fecha (issue 32)", () => {
+    const { container, store } = setup();
+    act(() =>
+      store.apply({
+        event: "error",
+        command: "programmer.update",
+        reason: "nenhum canal alterado",
+      }),
+    );
+    const toast = container.querySelector('[role="alert"]') as HTMLElement;
+    expect(toast.textContent).toContain("nenhum canal alterado");
+    expect(toast.textContent).toContain("programmer.update");
+    act(() => (toast.querySelector('button[aria-label="Fechar aviso"]') as HTMLElement).click());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("BPM commita no blur, não por tecla (issue 38)", () => {
+    const { container, sent } = setup();
+    const input = container.querySelector('input[aria-label="BPM"]') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(input, "120");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(sent).toEqual([]);
+    act(() => input.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    expect(sent).toContainEqual({ cmd: "engine.set_bpm", bpm: 120 });
   });
 });

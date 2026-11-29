@@ -15,9 +15,11 @@ export function DeskView({ client, state }: { client: EngineClient; state: AppSt
   const [bank, setBank] = useState(0);
   const banks = Math.ceil(CHANNELS / BANK);
 
-  // Assina os canais do universo na tela (spec 06 §3).
+  // Assina os canais do universo na tela (spec 06 §3); sair do DESK cancela a
+  // assinatura (canais vazias = sem stream).
   useEffect(() => {
     client.send({ cmd: "subscribe", channels: [universe], channels_hz: 25 });
+    return () => client.send({ cmd: "subscribe", channels: [], channels_hz: 25 });
   }, [client, universe]);
 
   const valueOf = (channel: number): number => {
