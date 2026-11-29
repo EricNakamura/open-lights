@@ -438,6 +438,7 @@ describe("SETUP · TÉCNICO + modais (S4)", () => {
         universe: 0,
         address: 7,
         name: "Par LED RGBW 02",
+        group: 0,
       },
       {
         cmd: "fixture.add",
@@ -447,11 +448,8 @@ describe("SETUP · TÉCNICO + modais (S4)", () => {
         universe: 0,
         address: 11,
         name: "Par LED RGBW 03",
+        group: 0,
       },
-      { cmd: "group.set_fixtures", id: 0, fixtures: [0, 1, 2] },
-      { cmd: "query.fixtures" },
-      { cmd: "query.patch" },
-      { cmd: "query.fixture_defs" },
     ]);
   });
 
@@ -485,9 +483,6 @@ describe("SETUP · TÉCNICO + modais (S4)", () => {
         address: 16,
         name: "Beam 7R 02",
       },
-      { cmd: "query.fixtures" },
-      { cmd: "query.patch" },
-      { cmd: "query.fixture_defs" },
     ]);
   });
 

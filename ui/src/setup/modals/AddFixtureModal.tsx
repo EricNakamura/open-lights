@@ -76,10 +76,10 @@ export function AddFixtureModal({
 
   const add = () => {
     if (!valid || parsed === null) return;
-    // shortcut: o engine atribui ids max+1 no `fixture.add` mas não devolve o
-    // id; prevemos a sequência para o append no grupo. Revisar se houver ack.
-    const nextId = fixtures.reduce((max, fixture) => Math.max(max, fixture.id), -1) + 1;
     const names = nextNames(fixtures, choice.model, quantity);
+    // O host vincula ao grupo no mesmo pedido (`group?`, issue 41) — sem
+    // prever os ids que o engine vai atribuir.
+    const group = groups.find((item) => String(item.id) === groupId);
     for (let index = 0; index < quantity; index++) {
       client.send({
         cmd: "fixture.add",
@@ -89,17 +89,9 @@ export function AddFixtureModal({
         universe: parsed.universe - 1,
         address: parsed.address - 1 + index * choice.channels,
         name: names[index],
+        ...(group ? { group: group.id } : {}),
       });
     }
-    const group = groups.find((item) => String(item.id) === groupId);
-    if (group) {
-      const ids = new Set(group.fixtures);
-      for (let index = 0; index < quantity; index++) ids.add(nextId + index);
-      client.send({ cmd: "group.set_fixtures", id: group.id, fixtures: [...ids] });
-    }
-    client.send({ cmd: "query.fixtures" });
-    client.send({ cmd: "query.patch" });
-    client.send({ cmd: "query.fixture_defs" });
     onClose();
   };
 

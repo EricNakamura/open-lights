@@ -188,6 +188,10 @@ pub enum Command {
         address: u32,
         #[serde(default)]
         name: String,
+        /// Grupo de destino: o host vincula a fixture criada no mesmo pedido
+        /// (issue 41 — sem previsão de id no cliente).
+        #[serde(default)]
+        group: Option<u32>,
     },
     #[serde(rename = "fixture.delete")]
     FixtureDelete { id: u32 },

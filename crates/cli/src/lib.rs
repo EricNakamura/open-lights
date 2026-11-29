@@ -590,6 +590,7 @@ fn apply_edit(
             universe,
             address,
             name,
+            group,
         } => {
             let Some(def) = defs.get(&(manufacturer.clone(), model.clone())) else {
                 return error(format!("definição {manufacturer}/{model} não encontrada"));
@@ -608,10 +609,40 @@ fn apply_edit(
                 &name,
                 channels,
             ) {
-                Ok(_) => {
+                Ok(new_id) => {
+                    // Vínculo no mesmo EditRequest (issue 41): o host appenda a
+                    // fixture criada ao grupo, preservando os membros atuais.
+                    if let Some(group_id) = group {
+                        let current = workspace
+                            .engine
+                            .fixture_groups
+                            .iter()
+                            .find(|element| {
+                                element.attr("ID").and_then(|v| v.parse::<u32>().ok()) == Some(group_id)
+                            })
+                            .map(openlights_engine::doc::fixture_group_from_element)
+                            .map(|typed| {
+                                typed.heads.iter().map(|head| head.fixture).collect::<Vec<u32>>()
+                            });
+                        match current {
+                            Some(mut ids) => {
+                                ids.push(new_id);
+                                if let Err(edit_error) =
+                                    edit::group_set_fixtures(workspace, group_id, &ids)
+                                {
+                                    return error(edit_error.to_string());
+                                }
+                            }
+                            None => return error(format!("grupo {group_id} não existe")),
+                        }
+                    }
                     reload_timer(workspace, defs, scripts, timer);
                     timer.set_project_dirty(true);
-                    vec![fixtures_list(timer)]
+                    let mut events = vec![fixtures_list(timer)];
+                    if group.is_some() {
+                        events.push(groups_list(timer, workspace));
+                    }
+                    events
                 }
                 Err(edit_error) => error(edit_error.to_string()),
             }
@@ -1920,9 +1951,65 @@ mod tests {
     }
 
     /// Sem fixtures patchadas o gerador responde erro.
+    /// Issue 41: `fixture.add {group}` vincula no mesmo EditRequest — o grupo
+    /// contém exatamente as fixtures criadas (sem previsão de id no cliente).
     #[test]
-    fn console_generate_without_fixtures_is_an_error() {
+    fn fixture_add_binds_the_created_ids_to_the_group() {
         let mut workspace = Workspace::load(
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine/></Workspace>",
+        )
+        .unwrap();
+        let mut defs = FixtureDefCache::new();
+        defs.insert(
+            ("Generic".into(), "MiniLED".into()),
+            FixtureDef::load(include_str!("../../engine/testdata/Generic-MiniLED.qxf")).unwrap(),
+        );
+        let scripts = ScriptCache::default();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+        let group = edit::group_create(&mut workspace, "Palco");
+
+        for index in 0..3 {
+            let events = apply_edit(
+                EditRequest::FixtureAdd {
+                    manufacturer: "Generic".into(),
+                    model: "MiniLED".into(),
+                    mode: "6ch".into(),
+                    universe: 0,
+                    address: index * 6,
+                    name: format!("Par 0{index}"),
+                    group: Some(group),
+                },
+                &mut workspace,
+                &mut timer,
+                &mut defs,
+                &scripts,
+                None,
+            );
+            // O grupo atualizado vai para a UI junto do fixtures.list.
+            assert!(
+                events
+                    .iter()
+                    .any(|event| matches!(event, Event::GroupsList { .. }))
+            );
+        }
+
+        let typed = openlights_engine::doc::fixture_group_from_element(
+            workspace
+                .engine
+                .fixture_groups
+                .iter()
+                .find(|element| {
+                    element.attr("ID").and_then(|v| v.parse::<u32>().ok()) == Some(group)
+                })
+                .expect("grupo"),
+        );
+        let members: Vec<u32> = typed.heads.iter().map(|head| head.fixture).collect();
+        // Sem fixtures antes: ids 0, 1, 2 — exatamente as criadas, sem previsão.
+        assert_eq!(members, vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn console_generate_without_fixtures_is_an_error() {        let mut workspace = Workspace::load(
             "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine/></Workspace>",
         )
         .unwrap();

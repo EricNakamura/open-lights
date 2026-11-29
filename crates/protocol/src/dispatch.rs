@@ -109,6 +109,7 @@ pub enum EditRequest {
         universe: u32,
         address: u32,
         name: String,
+        group: Option<u32>,
     },
     FixtureDelete {
         id: u32,
@@ -758,6 +759,7 @@ pub fn apply_command_ctx(
             universe,
             address,
             name,
+            group,
         } => {
             // A definição/modo vive no host (cache do `--fixtures`) — valida lá
             // e emite `error` com a razão quando não existir.
@@ -768,6 +770,7 @@ pub fn apply_command_ctx(
                 universe: *universe,
                 address: *address,
                 name: name.clone(),
+                group: *group,
             }));
         }
         Command::FixtureDelete { id } => {
@@ -2423,7 +2426,8 @@ mod tests {
             Some(ProjectRequest::Edit(EditRequest::FixtureDelete { id: 0 }))
         );
 
-        // Adicionar passa direto (a definição é validada no host).
+        // Adicionar passa direto (a definição é validada no host); group? vai
+        // junto para o host vincular no mesmo pedido (issue 41).
         apply_command_ctx(
             &Command::FixtureAdd {
                 manufacturer: "Generic".into(),
@@ -2432,6 +2436,7 @@ mod tests {
                 universe: 0,
                 address: 100,
                 name: "Nova".into(),
+                group: Some(2),
             },
             &mut timer,
             &mut context,
@@ -2446,6 +2451,7 @@ mod tests {
                 universe: 0,
                 address: 100,
                 name: "Nova".into(),
+                group: Some(2),
             }))
         );
 

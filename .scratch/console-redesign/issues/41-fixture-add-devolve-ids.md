@@ -1,8 +1,16 @@
 # `fixture.add` não devolve o id criado (o popover prevê a sequência para o grupo)
 
 Type: implement
-Status: needs-triage
+Status: done (29/nov/2026)
 Blocked by: —
+
+## Relatório — 29/nov/2026
+
+- **Mudou**: `fixture.add` ganhou `group?` — o host appenda a fixture criada ao grupo no **mesmo EditRequest** (lê os membros atuais do `<FixtureGroup>`, faz `group_set_fixtures` e reemite `fixtures.list` + `groups.list`), usando o id que o próprio `fixture_add` devolve. O popover não prevê mais ids (`nextId`/`shortcut` fora); os `query.*` redundantes saíram (o host reemite o que a UI precisa).
+- **Arquivos**: `crates/protocol/src/schema.rs`/`dispatch.rs` (+teste), `crates/cli/src/lib.rs` (+teste de host: 3 adds com grupo → membros exatamente `[0,1,2]`), `crates/protocol/README.md`, `ui/src/protocol.ts`, `ui/src/setup/modals/AddFixtureModal.tsx`, `ui/src/setup/setup-s4.test.tsx`.
+- **Verificação**: cargo (engine/protocol/cli) → 134/24/14 verdes; `npm --prefix ui test` → 85; `npx tsc -b` → limpo.
+- **Gotchas**: decisão do Eric — host vincula no add (opção 2 do escopo). Grupo inexistente no `group?` → `error` visível (issue 32) com a fixture já criada (parcial aceito).
+- **Próximo**: nil — fechada.
 
 ## Contexto
 

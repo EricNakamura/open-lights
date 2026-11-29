@@ -84,7 +84,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `group.rename` | `id, name` | Renomeia o grupo (`<Name>` do bloco; issue 35) |
 | `group.set_master` | `id, value: 0–255` | Master dimmer do grupo (bancada; 255 = sem master) |
 | `fixture.locate` | `fixtures[], on` | LOCATE/TESTAR (intensidade a 100% numa camada acima de tudo) |
-| `fixture.add` | `manufacturer, model, mode, universe, address, name?` | Adiciona fixture (def resolvida no host) |
+| `fixture.add` | `manufacturer, model, mode, universe, address, name?, group?` | Adiciona fixture (def resolvida no host); com `group`, o host vincula a fixture criada ao grupo no mesmo pedido (issue 41) |
 | `fixture.delete` | `id` | Apaga a fixture (limpa cenas e heads) |
 | `fixture.set_patch` | `id, universe?, address?, name?` | Patch/nome (endereço 0-based; sobreposição é permitida) |
 | `fixture.set_mode` | `id, mode` | Troca o modo da definição |
