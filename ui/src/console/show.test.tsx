@@ -124,14 +124,15 @@ describe("SHOW · LIVE (S1)", () => {
   it("grade por kind/estado com fade da cena e metas", () => {
     const { container } = setup();
     expect(container.textContent).toContain("PLAYBACK · PÁGINA 1");
-    expect(container.textContent).toContain("2/48 CENAS");
+    // Só cenas contam no meta (não a RGBMatrix PISCO A) — item 2, issue 38.
+    expect(container.textContent).toContain("1/48 CENAS");
 
     const abertura = container.querySelector('[aria-label="Cena 01 ABERTURA"]')!;
     expect(abertura.getAttribute("data-tone")).toBe("accent");
     expect(abertura.getAttribute("data-running")).toBe("false");
     expect(abertura.textContent).toContain("3.5s");
 
-    const pisco = container.querySelector('[aria-label="Cena 02 PISCO A"]')!;
+    const pisco = container.querySelector('[aria-label="Função 02 PISCO A"]')!;
     expect(pisco.getAttribute("data-tone")).toBe("danger");
     expect(pisco.getAttribute("data-running")).toBe("true");
   });
@@ -143,7 +144,7 @@ describe("SHOW · LIVE (S1)", () => {
     );
     expect(sent).toContainEqual({ cmd: "function.set_status", id: 0, status: "running" });
 
-    act(() => (container.querySelector('[aria-label="Cena 02 PISCO A"]') as HTMLElement).click());
+    act(() => (container.querySelector('[aria-label="Função 02 PISCO A"]') as HTMLElement).click());
     expect(sent).toContainEqual({ cmd: "function.set_status", id: 4, status: "stopped" });
   });
 
@@ -193,7 +194,7 @@ describe("SHOW · LIVE (S1)", () => {
     const { container, store } = setup();
     // Sem bloco no `.qxw`: sequencial (ABERTURA 01, PISCO 02).
     expect(container.querySelector('[aria-label="Cena 01 ABERTURA"]')).toBeTruthy();
-    expect(container.querySelector('[aria-label="Cena 02 PISCO A"]')).toBeTruthy();
+    expect(container.querySelector('[aria-label="Função 02 PISCO A"]')).toBeTruthy();
 
     // Com página: PISCO no slot 4 (célula 05); ABERTURA solta preenche a lacuna 01.
     act(() =>
@@ -202,8 +203,8 @@ describe("SHOW · LIVE (S1)", () => {
         pages: [{ id: 0, cells: [{ slot: 4, function: 4 }] }],
       }),
     );
-    expect(container.querySelector('[aria-label="Cena 05 PISCO A"]')).toBeTruthy();
-    expect(container.querySelector('[aria-label="Cena 02 PISCO A"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Função 05 PISCO A"]')).toBeTruthy();
+    expect(container.querySelector('[aria-label="Função 02 PISCO A"]')).toBeNull();
     expect(container.querySelector('[aria-label="Cena 01 ABERTURA"]')).toBeTruthy();
     expect(container.querySelector('[aria-label="Célula 02 vazia"]')).toBeTruthy();
   });
@@ -655,7 +656,7 @@ describe("SHOW · LIVE (S1)", () => {
 
   it("menu da célula abre o editor de matriz no console (issue 26)", () => {
     const { container, sent, store } = setup();
-    const cell = container.querySelector('[aria-label="Cena 02 PISCO A"]') as HTMLElement;
+    const cell = container.querySelector('[aria-label="Função 02 PISCO A"]') as HTMLElement;
     act(() =>
       cell.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
     );

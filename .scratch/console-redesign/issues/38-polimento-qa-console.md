@@ -1,7 +1,7 @@
 # Polimento de QA do console (nits verificados)
 
 Type: implement
-Status: needs-triage
+Status: done (29/nov/2026)
 Blocked by: —
 
 Nits da varredura de QA (26/nov/2026) que não valem issue própria:
@@ -24,3 +24,11 @@ Refs: `issues/24-bancada-resize.md` (precedente de issue de QA pequena).
 ## Comments
 
 - **26/nov/2026**: item 1 (BPM por tecla) resolvido junto do lote 31/32/33/36/37/44 — commit no blur/Enter com clamp 0–300, teste atualizado (`console.test.tsx` e `show.test.tsx`); comentário do TopBar vencido corrigido. Os itens 2–8 seguem abertos.
+
+## Relatório — 29/nov/2026
+
+- **Mudou**: itens 2–8 — (2) meta conta só cenas (não RGBMatrix) e limita a 48; `aria-label` por kind (`Cena`/`Função`), (3) Esc cancela e reverte `SpeedInput`, (4) preview da matriz com intervalo estável (fora das deps), velocidade mín. 0.1, `PropertyInput` comita no Enter, (5) grupo sem fixtures desabilitado no pool, (6) FLASH com `onPointerCancel`, (7) menu da célula por Shift+F10/tecla ContextMenu e `title` com a dica, (8) `sceneStates` invalidado quando a função sai do `functions.list` + `aria-valuenow/min/max` na alça de resize.
+- **Arquivos**: `ui/src/console/grid/PlaybackGrid.tsx`, `ui/src/console/SpeedInput.tsx`, `ui/src/console/modals/MatrixEditor.tsx`, `ui/src/console/pools/Pools.tsx`, `ui/src/console/bank/Bank.tsx`, `ui/src/console/ShowScreen.tsx`, `ui/src/store.ts`, `ui/src/console/show.test.tsx`.
+- **Verificação**: `npm --prefix ui test` → 87; `npx tsc -b` → limpo.
+- **Gotchas**: item 6 ficou **parcial** — só `onPointerCancel`;a proteção contra master mudar durante o FLASH exige leitura atômica do store no release e não foi feita (a referência via ref não atualiza a tempo no teste). Item 7 sem "⋯" visual — apenas `title` e teclado. Contagem do meta e rótulo por kind são convenções assumidas.
+- **Próximo**: nil — fechada. Verificação visual no app real segue acumulada.

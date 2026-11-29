@@ -184,7 +184,16 @@ export function reduce(state: AppState, event: Event): AppState {
         widgets: event.widgets,
       };
     case "functions.list":
-      return { ...state, functions: event.functions };
+      // Cenas apagadas não deixam estado órfão no cache (item 8, issue 38).
+      return {
+        ...state,
+        functions: event.functions,
+        sceneStates: Object.fromEntries(
+          Object.entries(state.sceneStates).filter(([id]) =>
+            event.functions.some((fn) => fn.id === Number(id)),
+          ),
+        ),
+      };
     case "function.state": {
       const running = new Set(state.running);
       if (event.running) {

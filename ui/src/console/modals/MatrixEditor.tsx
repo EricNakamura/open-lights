@@ -40,7 +40,9 @@ export function MatrixEditor({
       client.send({ cmd: "rgbmatrix.preview", id, phase });
     }, 120);
     return () => clearInterval(timer);
-  }, [client, id, matrix, playing, map, store]);
+    // `map` vai por ref: o preview atualiza o store a cada tick e recriar o
+    // intervalo aqui faria o timer reiniciar a cada 120 ms (item 4, issue 38).
+  }, [client, id, matrix, playing, store]);
 
   useEffect(() => {
     const element = canvas.current;
@@ -95,6 +97,7 @@ export function MatrixEditor({
               title="Multiplicador de velocidade (×)"
               value={matrix.speed_multiplier}
               step={0.1}
+              min={0.1}
               onCommit={(multiplier) =>
                 client.send({ cmd: "rgbmatrix.set_speed_multiplier", id, multiplier })
               }
@@ -274,18 +277,21 @@ function NumberInput({
   title,
   value,
   step,
+  min,
   onCommit,
 }: {
   label: string;
   title: string;
   value: number;
   step: number;
+  min?: number;
   onCommit: (value: number) => void;
 }) {
   const [local, setLocal] = useState(String(value));
   useEffect(() => setLocal(String(value)), [value]);
   const commit = () => {
-    const parsed = Math.max(0, Number(local) || 0);
+    const floor = min ?? 0;
+    const parsed = Math.max(floor, Number(local) || floor);
     if (parsed !== value) onCommit(parsed);
     else setLocal(String(value));
   };
@@ -296,7 +302,7 @@ function NumberInput({
         aria-label={label}
         title={title}
         type="number"
-        min={0}
+        min={min ?? 0}
         step={step}
         value={local}
         onChange={(event) => setLocal(event.target.value)}
@@ -326,6 +332,9 @@ function PropertyInput({
       value={local}
       onChange={(event) => setLocal(event.target.value)}
       onBlur={() => local !== value && onCommit(local)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && local !== value) onCommit(local);
+      }}
       className="h-6 w-[120px] rounded border border-line bg-field px-1 font-mono text-[10px] text-ink"
     />
   );

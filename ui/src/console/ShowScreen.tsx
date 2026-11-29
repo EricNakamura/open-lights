@@ -120,6 +120,9 @@ export function ShowScreen({
           role="separator"
           aria-orientation="horizontal"
           aria-label="Redimensionar bancada"
+          aria-valuenow={bankHeight}
+          aria-valuemin={BANK_MIN}
+          aria-valuemax={BANK_MAX}
           tabIndex={0}
           title="Arraste (ou use as setas) para redimensionar a bancada"
           onPointerDown={(event) => {

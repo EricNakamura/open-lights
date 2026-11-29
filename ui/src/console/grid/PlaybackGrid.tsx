@@ -146,7 +146,7 @@ export function PlaybackGrid({
             meta={
               moveArmed
                 ? "MOVER: CLIQUE NO DESTINO · ESC CANCELA"
-                : `${functions.length}/${TOTAL} CENAS`
+                : `${Math.min(functions.filter((fn) => fn.kind === "Scene").length, TOTAL)}/${TOTAL} CENAS`
             }
           />
         </div>
@@ -320,9 +320,22 @@ function SceneCell({
       data-tone={tone}
       data-kind={fn.kind}
       data-running={running}
-      aria-label={`Cena ${number} ${fn.name}`}
-      title={`${fn.name} · ${fn.kind} · ${storeIntoCell ? "STORE" : running ? "rodando" : "parada"}`}
+      aria-label={`${fn.kind === "Scene" ? "Cena" : "Função"} ${number} ${fn.name}`}
+      title={`${fn.name} · ${fn.kind} · ${storeIntoCell ? "STORE" : running ? "rodando" : "parada"} · clique direito/Shift+F10 para ações`}
       onContextMenu={onContext}
+      onKeyDown={(event) => {
+        // Teclado: Shift+F10 ou a tecla de menu abre as ações (item 7, issue 38).
+        if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+          event.preventDefault();
+          const rect = event.currentTarget.getBoundingClientRect();
+          // O renderer só lê clientX/clientY; ancore no canto da célula.
+          onContext({
+            clientX: rect.left + 8,
+            clientY: rect.bottom,
+            preventDefault: () => {},
+          } as React.MouseEvent);
+        }
+      }}
       onClick={() => {
         // Mover armado (issue 34): o clique completa a troca de vínculos.
         if (moveArmed) {
@@ -556,6 +569,19 @@ function EmptyCell({
       aria-label={`Célula ${number} vazia`}
       title={moveArmed ? "Mover para cá" : storeArmed ? "Gravar cena aqui" : "Criar cena"}
       onContextMenu={onContext}
+      onKeyDown={(event) => {
+        // Teclado: Shift+F10 ou a tecla de menu abre as ações (item 7, issue 38).
+        if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+          event.preventDefault();
+          const rect = event.currentTarget.getBoundingClientRect();
+          // O renderer só lê clientX/clientY; ancore no canto da célula.
+          onContext({
+            clientX: rect.left + 8,
+            clientY: rect.bottom,
+            preventDefault: () => {},
+          } as React.MouseEvent);
+        }
+      }}
       onClick={() => {
         if (moveArmed) {
           onMoveTo(index);

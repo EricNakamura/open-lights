@@ -115,6 +115,7 @@ function BankFader({
       <button
         onPointerDown={flashOn}
         onPointerUp={flashOff}
+        onPointerCancel={flashOff}
         onPointerLeave={flashOff}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {

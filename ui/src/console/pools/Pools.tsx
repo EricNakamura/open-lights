@@ -180,9 +180,14 @@ export function Pools({
                 <button
                   key={group.id}
                   onClick={() => onToggleGroup(group.id)}
+                  disabled={group.fixtures.length === 0}
+                  title={
+                    group.fixtures.length === 0
+                      ? `${group.name} · sem fixtures`
+                      : `${group.name} · ${group.fixtures.length} aparelhos`
+                  }
                   onContextMenu={(event) => openMenu(event, group)}
-                  title={`${group.name} · ${group.fixtures.length} aparelhos`}
-                  className={`h-8 truncate rounded-md border px-2 text-[10px] tracking-[0.06em] uppercase ${
+                  className={`h-8 truncate rounded-md border px-2 text-[10px] tracking-[0.06em] uppercase disabled:cursor-not-allowed disabled:opacity-50 ${
                     active
                       ? "border-edit bg-edit/20 text-edit"
                       : "border-line bg-control text-ink-label hover:border-hover"
