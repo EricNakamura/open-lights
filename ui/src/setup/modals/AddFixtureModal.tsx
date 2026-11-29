@@ -105,6 +105,7 @@ export function AddFixtureModal({
       width="w-[280px]"
       align="left"
       border="border-edit"
+      closeOnOutside={false}
       onClose={onClose}
       footer={
         <>

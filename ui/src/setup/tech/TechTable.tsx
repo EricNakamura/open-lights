@@ -186,10 +186,13 @@ function TechRow({
           <select
             value={fixture.mode}
             aria-label={`Modo da fixture ${fixture.id}`}
+            title={definition ? undefined : `Definição ${fixture.manufacturer}/${fixture.model} não carregada`}
             onChange={(event) =>
               client.send({ cmd: "fixture.set_mode", id: fixture.id, mode: event.target.value })
             }
-            className="h-6 w-[76px] rounded border border-line bg-field px-1 text-[10px] text-ink-label"
+            className={`h-6 w-[76px] rounded border bg-field px-1 text-[10px] text-ink-label ${
+              definition ? "border-line" : "border-danger/60 text-danger"
+            }`}
           >
             {options.map((mode) => (
               <option key={mode.name} value={mode.name}>
@@ -227,7 +230,7 @@ function TechRow({
       <td className="px-2 py-1.5">
         <select
           disabled
-          title="TODO issue 16"
+          title="TODO issue 23"
           aria-label={`Curva dimmer de ${label}`}
           className="h-6 w-full rounded border border-line bg-field px-1 text-[10px] text-dim"
         >
@@ -295,7 +298,7 @@ function DisabledCheck({ label }: { label: string }) {
     <input
       type="checkbox"
       disabled
-      title="TODO issue 16"
+      title="TODO issue 23"
       aria-label={label}
       className="h-3.5 w-3.5 accent-edit"
     />

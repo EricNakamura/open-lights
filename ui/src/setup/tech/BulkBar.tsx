@@ -19,13 +19,13 @@ export function BulkBar({
       <span className="mr-2 text-[10px] font-medium tracking-[0.06em] text-edit uppercase">
         {count} {count === 1 ? "selecionado" : "selecionados"}
       </span>
-      <BulkButton disabled title="TODO issue 16">
+      <BulkButton disabled title="TODO issue 23">
         Inverter pan
       </BulkButton>
-      <BulkButton disabled title="TODO issue 16">
+      <BulkButton disabled title="TODO issue 23">
         Inverter tilt
       </BulkButton>
-      <BulkButton disabled title="TODO issue 16">
+      <BulkButton disabled title="TODO issue 23">
         Trocar modo DMX
       </BulkButton>
       <BulkButton disabled={disabled} onClick={onResequence}>

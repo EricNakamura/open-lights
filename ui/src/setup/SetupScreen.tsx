@@ -15,12 +15,13 @@ import { PatchArea } from "./patch/PatchArea";
 import { UniverseRuler } from "./patch/UniverseRuler";
 import { TechView } from "./tech/TechView";
 
-/// O assistente abre uma vez por sessão, mesmo que o SETUP seja remontado.
-let firstRunShown = false;
+/// O assistente abre uma vez por projeto, mesmo que o SETUP seja remontado;
+/// trocar de projeto na mesma sessão abre de novo (item 8, issue 42).
+let firstRunShownFor: string | null = null;
 
 /// Só para testes: reabre a possibilidade do assistente na sessão.
 export function resetFirstRun() {
-  firstRunShown = false;
+  firstRunShownFor = null;
 }
 
 export function SetupScreen({
@@ -52,11 +53,11 @@ export function SetupScreen({
   const conflicts = useMemo(() => overlaps(cards, displayFixtures), [cards, displayFixtures]);
 
   useEffect(() => {
-    if (firstRunShown || state.projectPath === "") return;
+    if (firstRunShownFor === state.projectPath || state.projectPath === "") return;
     // "Seu palco está pronto!" (quadro 06/issue 14): palco patchado e console
     // ainda vazio — o assistente propõe gerar ou começar limpo.
     if (state.fixtures.length === 0 || state.functions.length > 0) return;
-    firstRunShown = true;
+    firstRunShownFor = state.projectPath;
     setFirstRunOpen(true);
   }, [state.fixtures.length, state.functions.length, state.projectPath]);
 

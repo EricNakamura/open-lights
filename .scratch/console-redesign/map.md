@@ -142,3 +142,5 @@ Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível ent
 - **29/nov/2026 — issue 48 fechada (DESK 1-based + valor pós-GM)**: DESK mostra canais 001–512 e banco 001–064 (comandos seguem 0-based); cabeçalho avisa que o valor do stream é pós-GM. Sem modo pré-GM no protocolo (não pedido). Testes: UI 86, tsc limpo.
 
 - **29/nov/2026 — issue 45 fechada (universos stale/validação)**: staleness já resolvida pela 43 (store deriva universes do patch.list); validação nova — `knownUniverses(patch)` recusa universo inexistente no modal ADICIONAR e no patch do TÉCNICO (reverte), e o host devolve `error` no `fixture.add`. Testes: engine 136, protocol 24, cli 15, UI 87, tsc limpo.
+
+- **29/nov/2026 — issue 42 fechada (polimento SETUP)**: 7 de 8 nits — locate com rótulo dinâmico, TODOs 16→23, busca da Library por canais (7ch), aviso de def ausente, Testar por teclado, Modal com foco/Tab trap e popover sem close-on-outside, assistente por projeto. Item 7 (perder estado ao trocar modo) fora: redesign de estado, follow-up. Testes: UI 87, tsc limpo.

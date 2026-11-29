@@ -1,13 +1,14 @@
 //! Casca comum dos modais do SETUP: X, esc e click fora fecham. O esc é
 //! capturado para não limpar a seleção da tabela técnica por baixo.
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 export function Modal({
   title,
   width,
   align = "center",
   border = "border-line",
+  closeOnOutside = true,
   onClose,
   footer,
   children,
@@ -16,32 +17,56 @@ export function Modal({
   width: string;
   align?: "center" | "left";
   border?: string;
+  /// Popovers de preenchimento não fecham com clique fora (item 6, issue 42).
+  closeOnOutside?: boolean;
   onClose: () => void;
   footer?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const dialog = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      onClose();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab" || !dialog.current) return;
+      // Focus trap: Tab/Shift+Tab cicla só dentro do modal.
+      const focusable = [...dialog.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), [href]',
+      )];
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [onClose]);
+  useEffect(() => {
+    dialog.current?.querySelector<HTMLElement>("input, select, button")?.focus();
+  }, []);
 
   return (
     <div
       data-modal
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (closeOnOutside && event.target === event.currentTarget) onClose();
       }}
       className={`fixed inset-0 z-50 flex bg-black/60 p-6 ${
         align === "left" ? "items-start justify-start pl-[340px] pt-[76px]" : "items-center justify-center"
       }`}
     >
       <div
+        ref={dialog}
         role="dialog"
         aria-modal="true"
         aria-label={title}

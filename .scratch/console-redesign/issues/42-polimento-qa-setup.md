@@ -1,8 +1,16 @@
 # Polimento de QA do SETUP (controles/copy verificados)
 
 Type: implement
-Status: needs-triage
+Status: done (29/nov/2026)
 Blocked by: —
+
+## Relatório — 29/nov/2026
+
+- **Mudou**: 7 dos 8 nits do polimento do SETUP — (1) rótulo do locate reflete o estado (`○ Locate` ↔ `● Locate ativo`), (2) TODOs vencidos "issue 16" → "issue 23", (3) a busca da Library filtra também por canais (`7ch`), (4) select de modo sem definição fica vermelho com `title` explicativo, (5) "Testar" responde a Enter/Espaço (locate enquanto pressionado), (6) Modal com foco inicial e Tab trap; popover ADICIONAR não fecha no clique fora (`closeOnOutside`), (8) assistente por **projeto** (não só uma vez por sessão).
+- **Arquivos**: `ui/src/setup/patch/FixtureCard.tsx`, `ui/src/setup/tech/BulkBar.tsx`, `ui/src/setup/tech/TechTable.tsx`, `ui/src/setup/Library.tsx`, `ui/src/setup/modals/Modal.tsx`, `ui/src/setup/modals/AddFixtureModal.tsx`, `ui/src/setup/SetupScreen.tsx`, `ui/src/setup/setup.test.tsx`.
+- **Verificação**: `npm --prefix ui test` → 87; `npx tsc -b` → limpo.
+- **Gotchas**: item 7 (trocar SIMPLES↔TÉCNICO↔DESK perde seleção/banco) **fora** — é redesign de estado, não polimento; segue como follow-up. Busca por canais usa o sufixo `ch` (`"7ch"`), não número solto ("7" casa com outros campos).
+- **Próximo**: nil — fechada.
 
 Nits da varredura de QA (26/nov/2026) que não valem issue própria:
 

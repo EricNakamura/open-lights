@@ -133,14 +133,13 @@ export function Library({
   const search = query.trim().toLowerCase();
   const allGenerics = useMemo(() => genericRows(defs), [defs]);
   const allLibrary = useMemo(() => libraryRows(fixtures), [fixtures]);
-  const generics = allGenerics.filter(
-    (row) =>
-      !search ||
-      `${row.label} ${row.manufacturer} ${row.model} ${row.mode}`.toLowerCase().includes(search),
-  );
-  const library = allLibrary.filter(
-    (row) => !search || `${row.model} ${row.manufacturer} ${row.mode}`.toLowerCase().includes(search),
-  );
+  const matches = (row: { label?: string; model: string; manufacturer: string; mode: string; channels: number }) => {
+    if (!search) return true;
+    const text = `${row.label ?? ""} ${row.model} ${row.manufacturer} ${row.mode} ${row.channels}ch`.toLowerCase();
+    return text.includes(search);
+  };
+  const generics = allGenerics.filter(matches);
+  const library = allLibrary.filter(matches);
 
   return (
     <aside className="flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-line bg-surface px-[13px] py-[13px]">

@@ -171,7 +171,7 @@ describe("SETUP · SIMPLES (S3)", () => {
   });
 
   it("cards agrupados, guia de endereçamento e painel DIP da unidade", () => {
-    const { container, sent } = setup();
+    const { container, sent, store } = setup();
     const text = container.textContent ?? "";
     expect(text).toContain("APARELHOS PATCHADOS");
     expect(text).toContain("15 APARELHOS · 83 CANAIS · UNIV 1");
@@ -188,13 +188,19 @@ describe("SETUP · SIMPLES (S3)", () => {
     expect(text).toContain("A001 = DIP 1 ON");
     expect(container.querySelector('[data-dip="1"][data-on="true"]')).toBeTruthy();
 
-    const locate = buttonContaining(container, "Locate ativo");
+    const locate = buttonContaining(container, "Locate");
+    expect(locate.textContent).toContain("○ Locate");
     act(() => locate.click());
     expect(sent).toContainEqual({
       cmd: "fixture.locate",
       fixtures: [0, 1, 2, 3],
       on: true,
     });
+    // O rótulo agora reflete o estado (issue 42): o locate ligou.
+    act(() =>
+      store.apply({ event: "locate.state", fixtures: [0, 1, 2, 3] }),
+    );
+    expect(buttonContaining(container, "Locate ativo").textContent).toContain("● Locate ativo");
     const testar = container.querySelector('[aria-label="Testar unidade 1"]') as HTMLElement;
     act(() => testar.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
     expect(sent).toContainEqual({ cmd: "fixture.locate", fixtures: [0], on: true });

@@ -64,7 +64,7 @@ export function FixtureCard({
                 : "border-accent/40 text-accent/70 hover:bg-accent/10"
             }`}
           >
-            ● Locate ativo
+            {located ? "● Locate ativo" : "○ Locate"}
           </button>
           <button
             type="button"
@@ -125,6 +125,15 @@ export function FixtureCard({
                   onPointerLeave={() =>
                     client.send({ cmd: "fixture.locate", fixtures: [fixture.id], on: false })
                   }
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    event.preventDefault();
+                    client.send({ cmd: "fixture.locate", fixtures: [fixture.id], on: true });
+                  }}
+                  onKeyUp={(event) => {
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    client.send({ cmd: "fixture.locate", fixtures: [fixture.id], on: false });
+                  }}
                   aria-label={`Testar unidade ${index + 1}`}
                   className="h-7 w-fit rounded border border-accent/40 px-2 text-[9px] tracking-[0.06em] text-accent uppercase hover:bg-accent/10"
                 >

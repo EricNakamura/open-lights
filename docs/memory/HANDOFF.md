@@ -40,6 +40,7 @@
 - **Issue 47 fechada (modal SAÍDAS)**: envio só do que mudou (apply vazio = nenhum `patch.set_output`/`<Output>`), IP vazio limpa `outputIP`+`outputUni`, drafts resync com `patch.list`. Limitação: limpar só o `outputUni` não tem representação. Testes: engine 136, protocol 24, cli 15, UI 86, tsc limpo.
 - **Issue 48 fechada (DESK 1-based + pós-GM)**: canais 001–512 e banco 001–064 na tela (comandos seguem 0-based); aviso de valor pós-GM no cabeçalho. Testes: UI 86, tsc limpo.
 - **Issue 45 fechada (universos stale/validação)**: staleness resolvida pela 43; `knownUniverses(patch)` recusa universo inexistente no modal ADICIONAR e no TÉCNICO, host recusa `fixture.add` em universo inexistente. Testes: engine 136, protocol 24, cli 15, UI 87, tsc limpo.
+- **Issue 42 fechada (polimento SETUP)**: 7 de 8 nits — locate dinâmico, busca por canais, def ausente sinalizada, Testar por teclado, Modal foco/Tab trap, assistente por projeto; item 7 (estado ao trocar modo) fora como follow-up. Testes: UI 87, tsc limpo.
 
 ## Tentativas descartadas / problemas
 
@@ -52,6 +53,6 @@
 
 ## Próximo passo exato
 
-- **QA de interface — lote 1 fechado** (31/32/33/36/37/44 + item 1 da 38), **30**, **39**, **46**, **49**, **40**, **34**, **35**, **41**, **43**, **47**, **48** e **45** (universos) fechadas. **Restantes**: **42** (polimentos SETUP) e itens 2–8 da **38**.
+- **QA de interface — lote 1 fechado** (31/32/33/36/37/44 + item 1 da 38), **30**, **39**, **46**, **49**, **40**, **34**, **35**, **41**, **43**, **47**, **48**, **45** e **42** (7/8 nits) fechadas. **Restante**: itens 2–8 da **38** (polimento console).
 - **Issues restantes do esforço**: **21** (Zoom/Position3D em `values_from_fixtures` — Position3D precisa da matriz do monitor; **edição de paletas na UI**: decidir onde vive + STORE/UPDATE com origem paleta), **23** (INV/SWAP/CURVA = `ChannelModifier` da **definição** no fork, não flag do patch — porte do parse + caminho de escrita; TROCAR MODO em lote = UI com seletor) e **17** (importar `.GDTF`: container zip + tabela de atributos, referência `plugins/gdtf` do fork).
 - **Verificação visual pendente no app real** (acumulada): menu da célula (Carregar/Renomear/Apagar; posição clampada + teclado novos da lib — issues 28/29), UPDATE do dock, TEMPO do drawer, editor de matriz, DESK, status das saídas e o assistente "gerar console"; **lote 1 do QA**: Salvar/Ctrl+S, indicador de conexão, toast de erro, bancada vermelha e STORE desarmando.
