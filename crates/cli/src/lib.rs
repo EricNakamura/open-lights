@@ -700,6 +700,17 @@ fn run_loop(
     controller.open();
     log_artnet_plan(&selected, &patched, &controller);
 
+    // Log verboso: ligado por padrão no build de debug (`tauri dev`), sem
+    // mudar o comando. `OPENLIGHTS_LOG=0` silencia; `OPENLIGHTS_LOG=1` liga no
+    // release. Imprime comando aplicado, eventos (menos o stream de canais) e
+    // ticks lentos.
+    let verbose = std::env::var("OPENLIGHTS_LOG")
+        .map(|value| value != "0")
+        .unwrap_or(cfg!(debug_assertions));
+    if verbose {
+        eprintln!("openlights: log verboso ativo (OPENLIGHTS_LOG=0 silencia)");
+    }
+
     let mut clock = RealClock::new();
     let mut tick_index: u64 = 0;
     // Status real das saídas (issue 18): contadores de ArtDmx por universo.
@@ -710,6 +721,9 @@ fn run_loop(
         // Comandos aplicados na borda do tick (spec 06 §2).
         while let Some(command) = server.try_next_command() {
             command_log.record(tick_index, &command);
+            if verbose {
+                eprintln!("[cmd] {} (tick {tick_index})", command.name());
+            }
             let mut events = apply_command_ctx(&command, &mut timer, &mut context, tick_index);
             events.extend(run_project_request(
                 context.request.take(),
@@ -721,9 +735,23 @@ fn run_loop(
                 project,
                 fixtures_dir,
             ));
+            if verbose {
+                for event in &events {
+                    // O stream de canais (até 512 valores por universo) polui o
+                    // terminal; os demais eventos saem truncados em 400 chars.
+                    if matches!(event, Event::ChannelsValues { .. }) {
+                        continue;
+                    }
+                    let text = serde_json::to_string(event).unwrap_or_default();
+                    let short: String = text.chars().take(400).collect();
+                    let ellipsis = if text.chars().count() > 400 { "…" } else { "" };
+                    eprintln!("[event] {short}{ellipsis}");
+                }
+            }
             server.broadcast(&events);
         }
         let tick = clock.next_tick();
+        let work_started = std::time::Instant::now();
         let changed = timer.tick(tick.frame_dt_ms.round() as u32);
         tick_index += 1;
         // DMX no fio (o patch do .qxw manda no universo); blind congela.
@@ -778,6 +806,13 @@ fn run_loop(
                 }
                 server.broadcast(&events);
             }
+        }
+        // Tick lento = trabalho de função/edição passou do orçamento de 20 ms.
+        if verbose && work_started.elapsed().as_millis() >= 10 {
+            eprintln!(
+                "[tick] lento: {} ms (tick {tick_index})",
+                work_started.elapsed().as_millis()
+            );
         }
     }
 }

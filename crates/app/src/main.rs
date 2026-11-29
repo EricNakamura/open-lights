@@ -120,8 +120,21 @@ fn install_signal_exit() {
 #[cfg(not(unix))]
 fn install_signal_exit() {}
 
+/// Em debug (`tauri dev`), um panic sai com backtrace mesmo sem `RUST_BACKTRACE`.
+#[cfg(debug_assertions)]
+fn install_panic_backtrace() {
+    std::panic::set_hook(Box::new(|info| {
+        eprintln!("openlights: panic: {info}");
+        eprintln!("{}", std::backtrace::Backtrace::force_capture());
+    }));
+}
+
+#[cfg(not(debug_assertions))]
+fn install_panic_backtrace() {}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    install_panic_backtrace();
     hold_app_nap_activity();
     install_signal_exit();
 
@@ -153,6 +166,14 @@ fn main() {
         port: 0, // porta efêmera: a UI recebe a porta real pelo init script
         token: token.clone(),
         operate: args.iter().any(|arg| arg == "--operate"),
+        #[cfg(debug_assertions)]
+        commands_log: Some(
+            std::env::temp_dir()
+                .join("openlights-commands.jsonl")
+                .display()
+                .to_string(),
+        ),
+        #[cfg(not(debug_assertions))]
         commands_log: None,
         artnet: openlights_cli::ArtNetOptions {
             interface_ip: flag(&args, "--artnet-interface").and_then(|value| value.parse().ok()),

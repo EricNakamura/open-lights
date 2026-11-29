@@ -2280,6 +2280,7 @@ dependencies = [
  "openlights-artnet",
  "openlights-engine",
  "openlights-protocol",
+ "serde_json",
 ]
 
 [[package]]

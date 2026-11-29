@@ -1,0 +1,3 @@
+[env]
+# Panics do app/engine no terminal do `tauri dev` saem com backtrace.
+RUST_BACKTRACE = "1"
