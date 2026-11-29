@@ -18,7 +18,8 @@ use openlights_engine::rgbmatrix::ScriptCache;
 use openlights_engine::workspace::Workspace;
 use openlights_protocol::dispatch::{EditRequest, programmer_state};
 use openlights_protocol::{
-    CommandLog, DispatchContext, Event, ProjectRequest, ProtocolServer, apply_command_ctx,
+    dispatch::patch_universes_info, CommandLog, DispatchContext, Event, ProjectRequest,
+    ProtocolServer, apply_command_ctx,
 };
 
 #[derive(Debug, Clone)]
@@ -791,6 +792,25 @@ fn apply_edit(
             }
             Err(edit_error) => error(edit_error.to_string()),
         },
+        EditRequest::PatchAddUniverse => match edit::patch_add_universe(workspace) {
+            Ok(_) => {
+                // O universo novo tem que existir no timer (saída/stream).
+                reload_timer(workspace, defs, scripts, timer);
+                timer.set_project_dirty(true);
+                vec![patch_list_event(workspace)]
+            }
+            Err(edit_error) => error(edit_error.to_string()),
+        },
+        EditRequest::PatchRemoveUniverse { universe } => {
+            match edit::patch_remove_universe(workspace, universe) {
+                Ok(()) => {
+                    reload_timer(workspace, defs, scripts, timer);
+                    timer.set_project_dirty(true);
+                    vec![patch_list_event(workspace)]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
         EditRequest::DmxDump {
             name,
             nonzero_only,
@@ -846,6 +866,17 @@ fn groups_list(timer: &MasterTimer, workspace: &Workspace) -> Event {
 }
 
 /// Páginas de console do workspace (a UI guarda os elementos crus, como grupos).
+/// `patch.list` reemitido depois de criar/remover universo (issue 43).
+fn patch_list_event(workspace: &Workspace) -> Event {
+    let universes = workspace
+        .engine
+        .input_output_map
+        .as_ref()
+        .map(patch_universes_info)
+        .unwrap_or_default();
+    Event::PatchList { universes }
+}
+
 fn console_list(workspace: &Workspace) -> Event {
     Event::ConsoleList {
         pages: openlights_protocol::dispatch::console_pages_info(&workspace.engine.console_pages),
@@ -2006,6 +2037,52 @@ mod tests {
         let members: Vec<u32> = typed.heads.iter().map(|head| head.fixture).collect();
         // Sem fixtures antes: ids 0, 1, 2 — exatamente as criadas, sem previsão.
         assert_eq!(members, vec![0, 1, 2]);
+    }
+
+    /// Issue 43: criar/remover universo reemite `patch.list` com o estado novo.
+    #[test]
+    fn universe_lifecycle_reemits_patch_list() {
+        let mut workspace = legacy_workspace();
+        let mut defs = FixtureDefCache::new();
+        let scripts = ScriptCache::default();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+        let before = workspace
+            .engine
+            .input_output_map
+            .as_ref()
+            .unwrap()
+            .children_named("Universe")
+            .count();
+
+        let added = apply_edit(
+            EditRequest::PatchAddUniverse,
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
+        let event = added.iter().find_map(|event| match event {
+            Event::PatchList { universes } => Some(universes.len()),
+            _ => None,
+        });
+        assert_eq!(event, Some(before + 1));
+
+        let removed = apply_edit(
+            EditRequest::PatchRemoveUniverse {
+                universe: before as u32,
+            },
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
+        let event = removed.iter().find_map(|event| match event {
+            Event::PatchList { universes } => Some(universes.len()),
+            _ => None,
+        });
+        assert_eq!(event, Some(before));
     }
 
     #[test]

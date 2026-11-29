@@ -168,6 +168,12 @@ pub enum EditRequest {
         output_uni: Option<u16>,
         transmit_mode: Option<String>,
     },
+    /// Cria um universo vazio (issue 43).
+    PatchAddUniverse,
+    /// Remove um universo sem fixtures patchadas (issue 43).
+    PatchRemoveUniverse {
+        universe: u32,
+    },
     VcSetGeometry {
         id: u32,
         x: i32,
@@ -752,6 +758,14 @@ pub fn apply_command_ctx(
                 transmit_mode: transmit_mode.clone(),
             }));
         }
+        Command::PatchAddUniverse => {
+            context.request = Some(ProjectRequest::Edit(EditRequest::PatchAddUniverse));
+        }
+        Command::PatchRemoveUniverse { universe } => {
+            context.request = Some(ProjectRequest::Edit(EditRequest::PatchRemoveUniverse {
+                universe: *universe,
+            }));
+        }
         Command::FixtureAdd {
             manufacturer,
             model,
@@ -1036,35 +1050,7 @@ pub fn apply_command_ctx(
             let universes = context
                 .input_output_map
                 .as_ref()
-                .map(|map| {
-                    map.children_named("Universe")
-                        .enumerate()
-                        .map(|(index, universe)| {
-                            let id = universe
-                                .attr("ID")
-                                .and_then(|value| value.parse().ok())
-                                .unwrap_or(index as u32);
-                            let output = universe.children_named("Output").next();
-                            let params = output.and_then(|output| output.child("PluginParameters"));
-                            UniversePatchInfo {
-                                universe: id,
-                                name: universe.attr("Name").unwrap_or_default().to_string(),
-                                plugin: output
-                                    .and_then(|output| output.attr("Plugin"))
-                                    .map(str::to_string),
-                                output_ip: params
-                                    .and_then(|params| params.attr("outputIP"))
-                                    .map(str::to_string),
-                                output_uni: params
-                                    .and_then(|params| params.attr("outputUni"))
-                                    .and_then(|value| value.parse().ok()),
-                                transmit_mode: params
-                                    .and_then(|params| params.attr("transmitMode"))
-                                    .map(str::to_string),
-                            }
-                        })
-                        .collect()
-                })
+                .map(patch_universes_info)
                 .unwrap_or_default();
             events.push(Event::PatchList { universes });
         }
@@ -1092,6 +1078,38 @@ pub fn apply_command_ctx(
 
 /// `<ConsolePage>` crus → informação do protocolo (issue 12). Slots sem célula
 /// não aparecem — a grade os desenha vazios.
+/// `<InputOutputMap>` → informação dos universos (query.patch; o host reemite
+/// depois de editar o patch).
+pub fn patch_universes_info(map: &Element) -> Vec<UniversePatchInfo> {
+    map.children_named("Universe")
+        .enumerate()
+        .map(|(index, universe)| {
+            let id = universe
+                .attr("ID")
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(index as u32);
+            let output = universe.children_named("Output").next();
+            let params = output.and_then(|output| output.child("PluginParameters"));
+            UniversePatchInfo {
+                universe: id,
+                name: universe.attr("Name").unwrap_or_default().to_string(),
+                plugin: output
+                    .and_then(|output| output.attr("Plugin"))
+                    .map(str::to_string),
+                output_ip: params
+                    .and_then(|params| params.attr("outputIP"))
+                    .map(str::to_string),
+                output_uni: params
+                    .and_then(|params| params.attr("outputUni"))
+                    .and_then(|value| value.parse().ok()),
+                transmit_mode: params
+                    .and_then(|params| params.attr("transmitMode"))
+                    .map(str::to_string),
+            }
+        })
+        .collect()
+}
+
 pub fn console_pages_info(elements: &[Element]) -> Vec<ConsolePageInfo> {
     elements
         .iter()
@@ -2481,6 +2499,25 @@ mod tests {
                 id: 0,
                 mode: "6ch".into(),
             }))
+        );
+
+        // Universos: criar/remover viram pedidos tipados (issue 43).
+        context.request = None;
+        apply_command_ctx(&Command::PatchAddUniverse, &mut timer, &mut context, 0);
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::PatchAddUniverse))
+        );
+        context.request = None;
+        apply_command_ctx(
+            &Command::PatchRemoveUniverse { universe: 3 },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::PatchRemoveUniverse { universe: 3 }))
         );
 
         // As definições do contexto voltam na query.

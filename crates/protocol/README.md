@@ -90,6 +90,8 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `fixture.set_mode` | `id, mode` | Troca o modo da definição |
 | `fixture_def.import` | `filename, content` | Importa um `.qxf` (conteúdo cru; grava no diretório de definições e recarrega o catálogo — issue 17) |
 | `patch.set_output` | `universe, output_ip?, output_uni?, transmit_mode?` | Patch de saída Art-Net do universo |
+| `patch.add_universe` | — | Cria um universo vazio com o próximo id (issue 43); reemite `patch.list` |
+| `patch.remove_universe` | `universe` | Remove universo sem fixtures patchadas; recusa se houver (issue 43) |
 
 ### Funções, cenas e VC (edição de documento)
 

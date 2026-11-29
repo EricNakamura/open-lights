@@ -315,11 +315,37 @@ describe("SETUP · SIMPLES (S3)", () => {
     expect(genericSection.textContent).not.toContain("Strobo");
   });
 
-  it("tabs de universo vêm de state.universes", () => {
-    const { container } = setup({ universes: 2 });
+  it("criar e remover universos pela régua (issue 43)", () => {
+    const { container, sent, store } = setup({ universes: 2 });
     expect(container.textContent).toContain("Universo 1");
     expect(container.textContent).toContain("Universo 2");
-    expect(buttonContaining(container, "+ Novo universo").hasAttribute("disabled")).toBe(true);
+    const add = container.querySelector('[aria-label="Novo universo"]') as HTMLElement;
+    expect(add.hasAttribute("disabled")).toBe(false);
+    act(() => add.click());
+    expect(sent).toContainEqual({ cmd: "patch.add_universe" });
+
+    // Remoção em 2 toques: o 1º não emite; confirmar usa o id do patch.list.
+    act(() =>
+      (container.querySelector('[aria-label="Remover universo 1"]') as HTMLElement).click(),
+    );
+    expect(sent).not.toContainEqual({ cmd: "patch.remove_universe", universe: 0 });
+    act(() =>
+      (
+        container.querySelector('[aria-label="Confirmar remover universo"]') as HTMLElement
+      ).click(),
+    );
+    expect(sent).toContainEqual({ cmd: "patch.remove_universe", universe: 0 });
+
+    // patch.list atualiza a contagem da régua e da DESK.
+    act(() =>
+      store.apply({
+        event: "patch.list",
+        universes: [
+          { universe: 0, name: "Universe 1", plugin: null, output_ip: null, output_uni: null, transmit_mode: null },
+        ],
+      }),
+    );
+    expect(container.querySelector('[aria-label="Remover universo 1"]')).toBeNull();
   });
 
   it("DESK: canais por universo/banco, escreve e solta (issue 27)", () => {

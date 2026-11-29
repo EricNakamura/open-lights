@@ -769,6 +769,85 @@ fn set_child_text(element: &mut Element, tag: &str, text: &str, position: Option
     }
 }
 
+/// Cria um universo vazio com o próximo id (issue 43) e devolve o id.
+pub fn patch_add_universe(workspace: &mut Workspace) -> Result<u32, EditError> {
+    let map = workspace
+        .engine
+        .input_output_map
+        .as_mut()
+        .ok_or_else(|| EditError::Invalid("projeto sem InputOutputMap".into()))?;
+    let next = map
+        .children
+        .iter()
+        .filter_map(|node| match node {
+            Node::Element(element) if element.name == "Universe" => element
+                .attr("ID")
+                .and_then(|value| value.parse::<u32>().ok()),
+            _ => None,
+        })
+        .max()
+        .map_or(0, |max| max + 1);
+    let mut element = Element::new("Universe");
+    // Ordem de attrs do corpus (`<Universe Name="..." ID="...">`).
+    element
+        .attrs
+        .push(("Name".into(), format!("Universe {}", next + 1)));
+    element.attrs.push(("ID".into(), next.to_string()));
+    map.children.push(Node::Element(element));
+    Ok(next)
+}
+
+/// Remove o universo (issue 43): recusa se houver fixtures patchadas nele —
+/// nada é realocado por trás — e se for o único (o show precisa de um).
+pub fn patch_remove_universe(workspace: &mut Workspace, universe: u32) -> Result<(), EditError> {
+    if workspace
+        .engine
+        .fixtures
+        .iter()
+        .any(|fixture| fixture.universe() == universe)
+    {
+        return Err(EditError::Invalid(format!(
+            "universo {} tem fixtures patchadas — realoque antes",
+            universe + 1
+        )));
+    }
+    let map = workspace
+        .engine
+        .input_output_map
+        .as_mut()
+        .ok_or_else(|| EditError::Invalid("projeto sem InputOutputMap".into()))?;
+    let total = map
+        .children
+        .iter()
+        .filter(|node| matches!(node, Node::Element(element) if element.name == "Universe"))
+        .count();
+    let before = map.children.len();
+    map.children.retain(|node| {
+        !matches!(node, Node::Element(element)
+            if element.name == "Universe"
+                && element.attr("ID").and_then(|value| value.parse().ok()) == Some(universe))
+    });
+    if map.children.len() == before {
+        return Err(EditError::Invalid(format!(
+            "universo {} não existe",
+            universe + 1
+        )));
+    }
+    if total <= 1 {
+        // Restaura: o show precisa de pelo menos um universo.
+        let mut element = Element::new("Universe");
+        element
+            .attrs
+            .push(("Name".into(), format!("Universe {}", universe + 1)));
+        element.attrs.push(("ID".into(), universe.to_string()));
+        map.children.push(Node::Element(element));
+        return Err(EditError::Invalid(
+            "o show precisa de pelo menos um universo".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Patch de **saída** do universo (F2): Art-Net com IP/universo/modo do
 /// `PluginParameters`; cria o `<Output>` quando o universo não tem patch.
 pub fn patch_set_output(
@@ -1402,6 +1481,34 @@ mod tests {
             .expect("fixture")
             .element
             .clone()
+    }
+
+    #[test]
+    fn universe_add_remove_and_round_trip() {
+        let mut workspace = legacy(); // 4 universos, as 9 fixtures no universo 0
+        let next = patch_add_universe(&mut workspace).unwrap();
+        assert_eq!(next, 4);
+        let saved = workspace.save();
+        assert!(saved.contains("<Universe Name=\"Universe 5\" ID=\"4\"/>"));
+        assert_eq!(Workspace::load(&saved).unwrap().save(), saved); // R1
+
+        // Remover o novo (vazio) funciona.
+        patch_remove_universe(&mut workspace, 4).unwrap();
+        // Universo com fixtures: recusa (decisão do Eric — nada é realocado).
+        assert!(patch_remove_universe(&mut workspace, 0).is_err());
+        // Universos vazios saem; o último fica (a regra "total <= 1" barra
+        // remover quando só resta um).
+        assert!(patch_remove_universe(&mut workspace, 1).is_ok());
+        assert!(patch_remove_universe(&mut workspace, 2).is_ok());
+        assert!(patch_remove_universe(&mut workspace, 3).is_ok()); // resta só o 0
+        assert!(patch_remove_universe(&mut workspace, 99).is_err());
+
+        // Num show sem fixtures, o último universo não sai.
+        let mut empty = Workspace::load(
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine><InputOutputMap><Universe Name=\"Universe 1\" ID=\"0\"/></InputOutputMap></Engine></Workspace>",
+        )
+        .unwrap();
+        assert!(patch_remove_universe(&mut empty, 0).is_err());
     }
 
     #[test]

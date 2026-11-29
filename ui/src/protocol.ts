@@ -250,6 +250,8 @@ export type Command =
   | { cmd: "fixture.delete"; id: number }
   | { cmd: "fixture.set_mode"; id: number; mode: string }
   | { cmd: "patch.set_output"; universe: number; output_ip?: string; output_uni?: number; transmit_mode?: string }
+  | { cmd: "patch.add_universe" }
+  | { cmd: "patch.remove_universe"; universe: number }
   | { cmd: "scene.create"; name: string; page?: number; slot?: number }
   | { cmd: "scene.set_value"; id: number; fixture: number; channel: number; value: number }
   | { cmd: "scene.remove_value"; id: number; fixture: number; channel: number }

@@ -121,6 +121,8 @@ export function SetupScreen({
               conflicts={conflicts}
               groups={state.groups}
               universes={state.universes}
+              patch={state.patch}
+              client={client}
             />
           )}
         </div>

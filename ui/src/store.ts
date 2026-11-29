@@ -247,7 +247,13 @@ export function reduce(state: AppState, event: Event): AppState {
     case "locate.state":
       return { ...state, locate: event.fixtures };
     case "patch.list":
-      return { ...state, patch: event.universes };
+      return {
+        ...state,
+        patch: event.universes,
+        // Fonte única: o patch.list é reemitido ao criar/remover universo (43);
+        // o `universes` do event.state inicial é só o boot.
+        universes: event.universes.length,
+      };
     case "fixture_defs.list":
       return { ...state, fixtureDefs: event.defs };
     case "output.state": {

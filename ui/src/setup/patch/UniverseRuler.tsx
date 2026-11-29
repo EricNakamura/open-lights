@@ -2,7 +2,7 @@
 //! ticks a cada 32 canais e blocos dos cards com legenda por grupo.
 
 import { useState } from "react";
-import type { FixtureInfo, GroupInfo } from "../../protocol";
+import type { EngineClient, FixtureInfo, GroupInfo, UniversePatchInfo } from "../../protocol";
 import {
   blockColor,
   cardGroup,
@@ -24,15 +24,21 @@ export function UniverseRuler({
   conflicts,
   groups,
   universes,
+  patch,
+  client,
 }: {
   fixtures: FixtureInfo[];
   cards: PatchCard[];
   conflicts: PatchConflict[];
   groups: GroupInfo[];
   universes: number;
+  /// Universos do `patch.list` (nome/ID reais) para o remove (issue 43).
+  patch: UniversePatchInfo[];
+  client: EngineClient;
 }) {
   const [selected, setSelected] = useState(1);
   const [zoom, setZoom] = useState(100);
+  const [removing, setRemoving] = useState(false);
   const count = Math.max(1, universes);
   const active = Math.min(selected, count);
   const universeCards = cards
@@ -84,24 +90,66 @@ export function UniverseRuler({
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-1.5">
           {Array.from({ length: count }, (_, index) => index + 1).map((universe) => (
-            <button
-              key={universe}
-              onClick={() => setSelected(universe)}
-              className={`h-8 cursor-pointer rounded-md px-3 text-[10px] font-medium tracking-[0.06em] uppercase ${
-                universe === active ? "bg-track text-ink" : "text-dim hover:text-muted"
-              }`}
-            >
-              Universo {universe}
-            </button>
+            <span key={universe} className="flex items-center gap-1">
+              <button
+                onClick={() => {
+                  setSelected(universe);
+                  setRemoving(false);
+                }}
+                className={`h-8 cursor-pointer rounded-md px-3 text-[10px] font-medium tracking-[0.06em] uppercase ${
+                  universe === active ? "bg-track text-ink" : "text-dim hover:text-muted"
+                }`}
+              >
+                Universo {universe}
+              </button>
+              {count > 1 && universe === active && (
+                <button
+                  type="button"
+                  aria-label={`Remover universo ${universe}`}
+                  title="Remover universo (recusa se houver fixtures)"
+                  onClick={() => setRemoving(true)}
+                  className="h-6 w-6 cursor-pointer rounded border border-danger/50 text-[11px] text-danger hover:bg-danger/10"
+                >
+                  ×
+                </button>
+              )}
+            </span>
           ))}
           <button
             type="button"
-            disabled
-            title="TODO: universos fixos no engine v1"
-            className="h-8 cursor-not-allowed px-2 text-[10px] tracking-[0.06em] text-dim uppercase"
+            aria-label="Novo universo"
+            title="Criar universo"
+            onClick={() => client.send({ cmd: "patch.add_universe" })}
+            className="h-8 cursor-pointer px-2 text-[10px] tracking-[0.06em] text-edit uppercase hover:bg-edit/10"
           >
             + Novo universo
           </button>
+          {removing && (
+            <span className="flex items-center gap-1.5 rounded border border-danger/60 bg-danger/10 px-2 py-1">
+              <span className="text-[9px] text-danger">remover universo {active}?</span>
+              <button
+                type="button"
+                aria-label="Confirmar remover universo"
+                onClick={() => {
+                  const id = patch[active - 1]?.universe ?? active - 1;
+                  client.send({ cmd: "patch.remove_universe", universe: id });
+                  setRemoving(false);
+                  setSelected(Math.max(1, active - 1));
+                }}
+                className="h-6 cursor-pointer rounded bg-danger px-2 text-[9px] text-app uppercase"
+              >
+                Remover
+              </button>
+              <button
+                type="button"
+                aria-label="Cancelar remover universo"
+                onClick={() => setRemoving(false)}
+                className="h-6 w-6 cursor-pointer rounded border border-line bg-control text-[9px] text-dim"
+              >
+                ✕
+              </button>
+            </span>
+          )}
         </div>
 
         <div className="ml-auto flex items-center gap-4">

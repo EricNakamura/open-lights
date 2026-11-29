@@ -178,6 +178,12 @@ pub enum Command {
         output_uni: Option<u16>,
         transmit_mode: Option<String>,
     },
+    /// Cria um universo vazio (issue 43).
+    #[serde(rename = "patch.add_universe")]
+    PatchAddUniverse,
+    /// Remove um universo sem fixtures patchadas (issue 43).
+    #[serde(rename = "patch.remove_universe")]
+    PatchRemoveUniverse { universe: u32 },
     /// Adiciona/apaga fixture e troca o modo (definição resolvida no host).
     #[serde(rename = "fixture.add")]
     FixtureAdd {
@@ -376,6 +382,8 @@ impl Command {
             Command::DmxDumpToScene { .. } => "dmxdump.to_scene",
             Command::FixtureSetPatch { .. } => "fixture.set_patch",
             Command::PatchSetOutput { .. } => "patch.set_output",
+            Command::PatchAddUniverse => "patch.add_universe",
+            Command::PatchRemoveUniverse { .. } => "patch.remove_universe",
             Command::FixtureAdd { .. } => "fixture.add",
             Command::FixtureDelete { .. } => "fixture.delete",
             Command::FixtureSetMode { .. } => "fixture.set_mode",

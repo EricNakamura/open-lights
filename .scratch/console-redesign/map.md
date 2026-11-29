@@ -134,3 +134,5 @@ Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível ent
 - **29/nov/2026 — issue 35 fechada (gerenciar grupos)**: menu no botão do grupo — Renomear… (group.rename novo: schema/dispatch/host/engine), Editar fixtures… (modal toggle → group.set_fixtures) e Apagar (2 toques). Testes: engine 134, protocol 24, cli 13, UI 85, tsc limpo.
 
 - **29/nov/2026 — issue 41 fechada (fixture.add + grupo)**: `fixture.add {group?}` — host appenda a fixture criada no mesmo EditRequest (id devolvido pelo `fixture_add`) e reemite fixtures.list + groups.list; popover sem previsão de ids. Decisão do Eric: host vincula. Testes: engine 134, protocol 24, cli 14, UI 85, tsc limpo.
+
+- **29/nov/2026 — issue 43 fechada (criar/remover universos)**: `patch.add_universe`/`patch.remove_universe` novos (schema/dispatch/host/engine, reemitem patch.list e reinstanciam o timer); régua com + e × em 2 toques; store deriva `universes` do patch.list. Decisão do Eric: remover com fixtures recusa, nada realocado; último universo não sai. Testes: engine 135, protocol 24, cli 15, UI 85, tsc limpo.
