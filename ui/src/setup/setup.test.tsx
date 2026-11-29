@@ -156,7 +156,7 @@ describe("SETUP · SIMPLES (S3)", () => {
     for (const label of ["Par LED RGB", "Par LED RGBW", "Dimmer/Fresnel", "Máquina de Fumaça", "Strobo"]) {
       expect(text).toContain(label);
     }
-    expect(text).toContain("BIBLIOTECA DO SHOW");
+    expect(text).toContain("BIBLIOTECA DE FIXTURES");
     expect(text).toContain("Beam 7R");
     expect(text).toContain("16 ch");
 
@@ -165,9 +165,44 @@ describe("SETUP · SIMPLES (S3)", () => {
     )!;
     expect(genericSection.textContent).toContain("6");
     const librarySection = [...container.querySelectorAll("section")].find((section) =>
-      section.textContent?.includes("BIBLIOTECA DO SHOW"),
+      section.textContent?.includes("BIBLIOTECA DE FIXTURES"),
     )!;
-    expect(librarySection.textContent).toContain("5");
+    // Definições (uma linha por modo) + o tipo patchado sem def (Beam 7R).
+    expect(librarySection.textContent).toContain("7");
+
+    // Uma definição carregada mas ainda não patchada aparece para adicionar.
+    const withNew = setup({
+      defs: [...DEFS, { manufacturer: "Novo", model: "Par X", modes: [{ name: "5ch", channels: 5 }] }],
+    });
+    expect(withNew.container.textContent).toContain("Par X");
+    act(() =>
+      (
+        withNew.container.querySelector('[aria-label="Adicionar Par X 5ch"]') as HTMLElement
+      ).click(),
+    );
+    const addDialog = withNew.container.querySelector('[role="dialog"]')!;
+    expect(addDialog.textContent).toContain("Par X · 5 ch");
+
+  });
+
+  it("Abrir projeto pelo caminho (o WebView não expõe o path do file input)", () => {
+    const { container, sent } = setup();
+    act(() => button(container, "Abrir").click());
+    const input = container.querySelector('input[aria-label="Caminho do projeto"]') as HTMLInputElement;
+    expect(input.value).toBe("/tmp/shows/Culto_Domingo_Noite.qxw");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(input, "/tmp/Outro.qxw");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() =>
+      (
+        [...container.querySelectorAll("button")].find(
+          (button) => button.textContent === "Abrir" && button.getAttribute("type") === "submit",
+        ) as HTMLElement
+      ).click(),
+    );
+    expect(sent).toContainEqual({ cmd: "engine.load_project", path: "/tmp/Outro.qxw" });
   });
 
   it("cards agrupados, guia de endereçamento e painel DIP da unidade", () => {
@@ -403,6 +438,7 @@ describe("SETUP · SIMPLES (S3)", () => {
               byte: null,
               capabilities: [],
               channel_type: null,
+              modifiers: [],
             },
           ],
           modes: [
@@ -433,6 +469,34 @@ describe("SETUP · SIMPLES (S3)", () => {
     expect(saved).toMatchObject({
       cmd: "fixture_def.save",
       def: { model: "Par LED RGB v2", source: "Generic - Par LED RGB.qxf" },
+    });
+
+    // Modificadores do canal (INV/SWAP/CURVE) vão no save.
+    act(() =>
+      (container.querySelector('[aria-label="Invert do canal 0"]') as HTMLElement).click(),
+    );
+    act(() => button(container, "Salvar .qxf").click());
+    const withModifier = sent
+      .filter((command) => command.cmd === "fixture_def.save")
+      .at(-1) as { def: { channels: { modifiers: string[] }[] } };
+    expect(withModifier.def.channels[0].modifiers).toContain("Invert");
+
+    // Excluir o .qxf pede 2 toques (o 1º não emite).
+    act(() => button(container, "Excluir .qxf").click());
+    expect(sent).not.toContainEqual({
+      cmd: "fixture_def.delete",
+      manufacturer: "Genérico",
+      model: "Par LED RGB v2",
+    });
+    act(() =>
+      (
+        container.querySelector('[aria-label="Confirmar exclusão do .qxf"]') as HTMLElement
+      ).click(),
+    );
+    expect(sent).toContainEqual({
+      cmd: "fixture_def.delete",
+      manufacturer: "Genérico",
+      model: "Par LED RGB v2",
     });
 
     // Nova definição abre um rascunho vazio.

@@ -231,6 +231,7 @@ fn fixture_def_edit(def: &openlights_engine::fixture_def::FixtureDef) -> Fixture
                 let mut colour = None;
                 let mut byte = None;
                 let mut capabilities = Vec::new();
+                let mut modifiers = Vec::new();
                 for node in &channel.children {
                     let Node::Element(element) = node else {
                         continue;
@@ -255,6 +256,14 @@ fn fixture_def_edit(def: &openlights_engine::fixture_def::FixtureDef) -> Fixture
                                 .and_then(|value| value.parse().ok())
                                 .unwrap_or(0),
                         }),
+                        "ChannelModifier" => {
+                            if let Some(modifier) = element
+                                .attr("Modifier")
+                                .or_else(|| element.attr("Type"))
+                            {
+                                modifiers.push(modifier.to_string());
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -267,6 +276,7 @@ fn fixture_def_edit(def: &openlights_engine::fixture_def::FixtureDef) -> Fixture
                     byte,
                     capabilities,
                     channel_type: channel.channel_type.clone(),
+                    modifiers,
                 }
             })
             .collect(),
@@ -379,16 +389,15 @@ fn fixture_def_build(
                 element.children.push(Node::Text(capability.name.clone()));
                 children.push(Node::Element(element));
             }
-        } else if let Some(source) = original.and_then(|def| {
-            def.channels.iter().find(|source| source.name == name)
-        }) {
-            // Filhos desconhecidos (ChannelModifier) sobrevivem ao edit.
-            children = source
-                .children
-                .iter()
-                .filter(|node| matches!(node, Node::Element(element) if element.name == "ChannelModifier"))
-                .cloned()
-                .collect();
+        }
+        for modifier in &channel.modifiers {
+            let modifier = modifier.trim();
+            if modifier.is_empty() {
+                continue;
+            }
+            let mut element = Element::new("ChannelModifier");
+            element.attrs.push(("Modifier".into(), modifier.to_string()));
+            children.push(Node::Element(element));
         }
         channels.push(Channel {
             name,
@@ -552,6 +561,51 @@ fn fixture_def_save(
         },
         fixtures_list(timer),
     ]
+}
+
+fn fixture_def_delete(
+    defs: &mut FixtureDefCache,
+    workspace: &Workspace,
+    timer: &mut MasterTimer,
+    scripts: &ScriptCache,
+    fixtures_dir: Option<&str>,
+    manufacturer: &str,
+    model: &str,
+) -> Vec<Event> {
+    let error = |reason: String| {
+        vec![Event::Error {
+            command: "fixture_def.delete".into(),
+            reason,
+        }]
+    };
+    if workspace
+        .engine
+        .fixtures
+        .iter()
+        .any(|fixture| fixture.manufacturer() == manufacturer && fixture.model() == model)
+    {
+        return error(format!(
+            "há fixtures patchadas com {manufacturer}/{model}; apague-as antes"
+        ));
+    }
+    let Some(def) = defs.get(&(manufacturer.to_string(), model.to_string())) else {
+        return error(format!("definição {manufacturer}/{model} não encontrada"));
+    };
+    let Some(source) = def.source.clone() else {
+        return error("definição sem arquivo de origem".into());
+    };
+    let Some(dir) = fixtures_dir else {
+        return error("sem diretório de definições: rode o engine com --fixtures".into());
+    };
+    let path = std::path::Path::new(dir).join(&source);
+    if let Err(cause) = std::fs::remove_file(&path) {
+        return error(format!("não consegui apagar {}: {cause}", path.display()));
+    }
+    *defs = load_defs(Some(dir));
+    reload_timer(workspace, defs, scripts, timer);
+    vec![Event::FixtureDefsList {
+        defs: fixture_def_infos(defs),
+    }]
 }
 
 fn fixture_def_meta(fixtures_dir: Option<&str>) -> Event {
@@ -1344,6 +1398,18 @@ fn apply_edit(
         EditRequest::FixtureDefSave { def } => {
             fixture_def_save(defs, workspace, timer, scripts, fixtures_dir, &def)
         }
+        EditRequest::FixtureDefDelete {
+            manufacturer,
+            model,
+        } => fixture_def_delete(
+            defs,
+            workspace,
+            timer,
+            scripts,
+            fixtures_dir,
+            &manufacturer,
+            &model,
+        ),
         EditRequest::FixtureDefImport { filename, content } => fixture_def_import(
             workspace,
             timer,
@@ -2542,6 +2608,7 @@ mod tests {
                     byte: None,
                     capabilities: vec![],
                     channel_type: None,
+                    modifiers: vec![],
                 },
                 FixtureChannelEdit {
                     name: "Tilt".into(),
@@ -2552,6 +2619,7 @@ mod tests {
                     byte: None,
                     capabilities: vec![],
                     channel_type: None,
+                    modifiers: vec![],
                 },
                 FixtureChannelEdit {
                     name: "Dimmer".into(),
@@ -2562,6 +2630,7 @@ mod tests {
                     byte: None,
                     capabilities: vec![],
                     channel_type: None,
+                    modifiers: vec![],
                 },
                 FixtureChannelEdit {
                     name: "Shutter".into(),
@@ -2585,6 +2654,7 @@ mod tests {
                         },
                     ],
                     channel_type: None,
+                    modifiers: vec![],
                 },
             ],
             modes: vec![
@@ -2665,6 +2735,38 @@ mod tests {
             1,
             "não deveria criar um segundo .qxf"
         );
+
+        // Apagar com fixture patchada é recusado.
+        let patched = Workspace::load(
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine>\
+<Fixture><Manufacturer>Open</Manufacturer><Model>Test Head 2</Model><Mode>4ch</Mode><ID>0</ID><Name>H</Name><Universe>0</Universe><Address>0</Address><Channels>4</Channels></Fixture>\
+</Engine></Workspace>",
+        )
+        .unwrap();
+        let events = fixture_def_delete(
+            &mut defs,
+            &patched,
+            &mut timer,
+            &ScriptCache::default(),
+            Some(&dir_str),
+            "Open",
+            "Test Head 2",
+        );
+        assert!(events.iter().any(|event| matches!(event, Event::Error { .. })));
+
+        // Sem fixture patchada, apaga o arquivo e recarrega o catálogo.
+        let events = fixture_def_delete(
+            &mut defs,
+            &workspace,
+            &mut timer,
+            &ScriptCache::default(),
+            Some(&dir_str),
+            "Open",
+            "Test Head 2",
+        );
+        assert!(!events.iter().any(|event| matches!(event, Event::Error { .. })), "{events:?}");
+        assert!(!path.exists(), "o .qxf deveria ter sido apagado");
+        assert!(defs.is_empty(), "o catálogo deveria estar vazio");
 
         // Validação: definição sem modo é recusada.
         let mut invalid = edited.clone();

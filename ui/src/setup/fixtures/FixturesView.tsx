@@ -27,6 +27,7 @@ function emptyChannel(name = "Dimmer"): FixtureChannelEdit {
     byte: null,
     capabilities: [],
     channel_type: null,
+    modifiers: [],
   };
 }
 
@@ -47,6 +48,7 @@ export function FixturesView({ store, client }: { store: AppStore; client: Engin
   const [draft, setDraft] = useState<FixtureDefEdit>(() => emptyDef());
   const [creating, setCreating] = useState(true);
   const [search, setSearch] = useState("");
+  const [deleteArmed, setDeleteArmed] = useState(false);
 
   useEffect(() => {
     if (!meta) client.send({ cmd: "query.fixture_def_meta" });
@@ -264,10 +266,50 @@ export function FixturesView({ store, client }: { store: AppStore; client: Engin
             {draft.source ?? "novo arquivo"}
             {meta?.fixturesDir ? ` · ${meta.fixturesDir}` : ""}
           </span>
+          {draft.source &&
+            (deleteArmed ? (
+              <span className="ml-auto flex items-center gap-1">
+                <button
+                  type="button"
+                  aria-label="Confirmar exclusão do .qxf"
+                  onClick={() => {
+                    client.send({
+                      cmd: "fixture_def.delete",
+                      manufacturer: draft.manufacturer,
+                      model: draft.model,
+                    });
+                    setDeleteArmed(false);
+                    setCreating(true);
+                    setDraft(emptyDef());
+                  }}
+                  className="h-8 cursor-pointer rounded bg-danger px-3 text-[9px] font-medium tracking-[0.08em] text-app uppercase"
+                >
+                  Excluir mesmo
+                </button>
+                <button
+                  type="button"
+                  aria-label="Cancelar exclusão do .qxf"
+                  onClick={() => setDeleteArmed(false)}
+                  className="h-8 w-8 cursor-pointer rounded border border-line bg-control text-[10px] text-dim"
+                >
+                  ✕
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                aria-label="Excluir .qxf"
+                title="Apaga o arquivo (recusa se houver fixtures patchadas)"
+                onClick={() => setDeleteArmed(true)}
+                className="ml-auto h-8 cursor-pointer rounded border border-danger/60 px-3 text-[9px] font-medium tracking-[0.08em] text-danger uppercase hover:bg-danger/10"
+              >
+                Excluir .qxf
+              </button>
+            ))}
           <button
             type="button"
             onClick={save}
-            className="ml-auto h-8 cursor-pointer rounded bg-edit px-4 text-[9px] font-medium tracking-[0.08em] text-app uppercase"
+            className={`${draft.source ? "" : "ml-auto"} h-8 cursor-pointer rounded bg-edit px-4 text-[9px] font-medium tracking-[0.08em] text-app uppercase`}
           >
             Salvar .qxf
           </button>
@@ -374,6 +416,36 @@ export function FixturesView({ store, client }: { store: AppStore; client: Engin
                     >
                       ✕
                     </button>
+                  </div>
+                  <div className="mt-1 flex items-center gap-1.5 pl-1">
+                    <span className="text-[8px] tracking-[0.08em] text-dim uppercase">
+                      Modificadores
+                    </span>
+                    {(["Invert", "Swap", "Curve"] as const).map((modifier) => {
+                      const active = channel.modifiers.includes(modifier);
+                      return (
+                        <button
+                          key={modifier}
+                          type="button"
+                          aria-pressed={active}
+                          aria-label={`${modifier} do canal ${index}`}
+                          onClick={() =>
+                            patchChannel(index, {
+                              modifiers: active
+                                ? channel.modifiers.filter((entry) => entry !== modifier)
+                                : [...channel.modifiers, modifier],
+                            })
+                          }
+                          className={`h-5 cursor-pointer rounded border px-1.5 text-[8px] uppercase ${
+                            active
+                              ? "border-edit bg-edit/20 text-edit"
+                              : "border-line text-dim hover:text-muted"
+                          }`}
+                        >
+                          {modifier === "Invert" ? "INV" : modifier}
+                        </button>
+                      );
+                    })}
                   </div>
                   {custom && (
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 pl-1">

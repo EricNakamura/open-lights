@@ -331,6 +331,12 @@ pub enum Command {
     /// Grava uma definição editada/criada no diretório `--fixtures`.
     #[serde(rename = "fixture_def.save")]
     FixtureDefSave { def: FixtureDefEdit },
+    /// Apaga o `.qxf` (recusa se houver fixtures patchadas com ele).
+    #[serde(rename = "fixture_def.delete")]
+    FixtureDefDelete {
+        manufacturer: String,
+        model: String,
+    },
     /// Importa uma definição `.qxf` (conteúdo cru; o host grava no diretório de
     /// definições e recarrega o catálogo — issue 17).
     #[serde(rename = "fixture_def.import")]
@@ -432,6 +438,7 @@ impl Command {
             Command::QueryFixtureDef { .. } => "query.fixture_def",
             Command::QueryFixtureDefMeta => "query.fixture_def_meta",
             Command::FixtureDefSave { .. } => "fixture_def.save",
+            Command::FixtureDefDelete { .. } => "fixture_def.delete",
             Command::FixtureDefImport { .. } => "fixture_def.import",
             Command::QueryScene { .. } => "query.scene",
             Command::QueryRgbMatrix { .. } => "query.rgbmatrix",
@@ -908,6 +915,8 @@ pub struct FixtureChannelEdit {
     pub capabilities: Vec<FixtureCapabilityEdit>,
     /// Campo interno do engine (preservado; não editável na UI).
     pub channel_type: Option<String>,
+    /// `<ChannelModifier>` do canal (`Invert`/`Swap`/`Curve`; preserva outros).
+    pub modifiers: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -226,16 +226,16 @@ function TechRow({
       </td>
       <td className="px-2 py-1.5 font-mono text-[10px] text-dim">{fixture.channels} ch</td>
       <td className="px-2 py-1.5">
-        <span className="font-mono text-[10px] text-edit" aria-label={`Inverter pan de ${label}`}>{hasPanInvert ? "✓" : "—"}</span>
+        <span className="font-mono text-[10px] text-edit" title="Definição do aparelho (SETUP › FIXTURES)" aria-label={`Inverter pan de ${label}`}>{hasPanInvert ? "✓" : "—"}</span>
       </td>
       <td className="px-2 py-1.5">
-        <span className="font-mono text-[10px] text-edit" aria-label={`Inverter tilt de ${label}`}>{hasTiltInvert ? "✓" : "—"}</span>
+        <span className="font-mono text-[10px] text-edit" title="Definição do aparelho (SETUP › FIXTURES)" aria-label={`Inverter tilt de ${label}`}>{hasTiltInvert ? "✓" : "—"}</span>
       </td>
       <td className="px-2 py-1.5">
-        <span className="font-mono text-[10px] text-edit" aria-label={`Swapar pan/tilt de ${label}`}>{hasSwap ? "✓" : "—"}</span>
+        <span className="font-mono text-[10px] text-edit" title="Definição do aparelho (SETUP › FIXTURES)" aria-label={`Swapar pan/tilt de ${label}`}>{hasSwap ? "✓" : "—"}</span>
       </td>
       <td className="px-2 py-1.5">
-        <span className="font-mono text-[10px] text-dim" aria-label={`Curva dimmer de ${label}`}>{hasCurve ? "Curve" : "Linear"}</span>
+        <span className="font-mono text-[10px] text-dim" title="Definição do aparelho (SETUP › FIXTURES)" aria-label={`Curva dimmer de ${label}`}>{hasCurve ? "Curve" : "Linear"}</span>
       </td>
       <td className="px-2 py-1.5">
         <div className="flex items-center gap-1">

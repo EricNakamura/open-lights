@@ -26,12 +26,6 @@ export function BulkBar({
       <span className="mr-2 text-[10px] font-medium tracking-[0.06em] text-edit uppercase">
         {count} {count === 1 ? "selecionado" : "selecionados"}
       </span>
-      <BulkButton disabled title="Definição da fixture (ChannelModifier)">
-        Inverter pan
-      </BulkButton>
-      <BulkButton disabled title="Definição da fixture (ChannelModifier)">
-        Inverter tilt
-      </BulkButton>
       <BulkButton
         disabled={disabled || modes.length === 0}
         onClick={() => {

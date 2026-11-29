@@ -98,10 +98,27 @@ interface LibraryRow {
   channels: number;
 }
 
-/// `state.fixtures` agrupadas por (fabricante, modelo, modo).
-function libraryRows(fixtures: FixtureInfo[]): LibraryRow[] {
+/// Biblioteca: **todas as definições** disponíveis (uma linha por modo), mais
+/// os tipos patchados sem definição carregada (arquivo legado). Antes ela
+/// listava só o que já estava patchado — uma definição importada/criada não
+/// aparecia para ser adicionada (QA do SETUP).
+function libraryRows(defs: FixtureDefInfo[], fixtures: FixtureInfo[]): LibraryRow[] {
   const rows: LibraryRow[] = [];
   const seen = new Set<string>();
+  for (const def of defs) {
+    for (const mode of def.modes) {
+      const key = `${def.manufacturer}|${def.model}|${mode.name}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rows.push({
+        key,
+        model: def.model,
+        manufacturer: def.manufacturer,
+        mode: mode.name,
+        channels: mode.channels,
+      });
+    }
+  }
   for (const fixture of fixtures) {
     const key = `${fixture.manufacturer}|${fixture.model}|${fixture.mode}`;
     if (seen.has(key)) continue;
@@ -114,6 +131,12 @@ function libraryRows(fixtures: FixtureInfo[]): LibraryRow[] {
       channels: fixture.channels,
     });
   }
+  rows.sort(
+    (a, b) =>
+      a.manufacturer.localeCompare(b.manufacturer) ||
+      a.model.localeCompare(b.model) ||
+      a.mode.localeCompare(b.mode),
+  );
   return rows;
 }
 
@@ -132,7 +155,7 @@ export function Library({
   const fileInput = useRef<HTMLInputElement>(null);
   const search = query.trim().toLowerCase();
   const allGenerics = useMemo(() => genericRows(defs), [defs]);
-  const allLibrary = useMemo(() => libraryRows(fixtures), [fixtures]);
+  const allLibrary = useMemo(() => libraryRows(defs, fixtures), [defs, fixtures]);
   const matches = (row: { label?: string; model: string; manufacturer: string; mode: string; channels: number }) => {
     if (!search) return true;
     const text = `${row.label ?? ""} ${row.model} ${row.manufacturer} ${row.mode} ${row.channels}ch`.toLowerCase();
@@ -220,7 +243,7 @@ export function Library({
       </section>
 
       <section className="flex flex-col gap-2">
-        <SectionHead label="BIBLIOTECA DO SHOW" meta={`${library.length}`} />
+        <SectionHead label="BIBLIOTECA DE FIXTURES" meta={`${library.length}`} />
         {library.length === 0 ? (
           <p className="px-1 text-[10px] text-dim">nenhum fixture encontrado</p>
         ) : (

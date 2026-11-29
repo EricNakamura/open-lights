@@ -12,6 +12,7 @@ import { FixturesView } from "./fixtures/FixturesView";
 import { AddFixtureModal } from "./modals/AddFixtureModal";
 import { FirstRunModal } from "./modals/FirstRunModal";
 import { OutputsModal } from "./modals/OutputsModal";
+import { Modal } from "./modals/Modal";
 import { PatchArea } from "./patch/PatchArea";
 import { UniverseRuler } from "./patch/UniverseRuler";
 import { TechView } from "./tech/TechView";
@@ -39,6 +40,7 @@ export function SetupScreen({
   const [outputsOpen, setOutputsOpen] = useState(false);
   const [addTarget, setAddTarget] = useState<AddTarget | null>(null);
   const [firstRunOpen, setFirstRunOpen] = useState(false);
+  const [openProject, setOpenProject] = useState(false);
 
   // O engine guarda universo/endereço 0-based; a tela usa 1-based (A001).
   const displayFixtures = useMemo(
@@ -88,6 +90,7 @@ export function SetupScreen({
         onBack={onBack}
         onOutputs={() => setOutputsOpen(true)}
         onSave={() => client.send({ cmd: "engine.save_project" })}
+        onOpen={() => setOpenProject(true)}
       />
 
       <div className="flex min-h-0 flex-1">
@@ -137,6 +140,14 @@ export function SetupScreen({
         )}
       </div>
 
+      {openProject && (
+        <OpenProjectModal
+          current={state.projectPath}
+          client={client}
+          onClose={() => setOpenProject(false)}
+        />
+      )}
+
       {outputsOpen && (
         <OutputsModal
           patch={state.patch}
@@ -164,4 +175,59 @@ export function SetupScreen({
 function projectName(path: string): string {
   const file = path.split(/[\\/]/).pop() ?? "";
   return file.replace(/\.qxw$/i, "") || "SEM PROJETO";
+}
+
+/// Abrir projeto pelo caminho (o engine carrega do disco; o WebView não expõe
+/// o caminho de um `<input type=file>`, então o campo é o caminho local).
+function OpenProjectModal({
+  current,
+  client,
+  onClose,
+}: {
+  current: string;
+  client: EngineClient;
+  onClose: () => void;
+}) {
+  const [path, setPath] = useState(current);
+  return (
+    <Modal title="Abrir projeto" width="w-[520px]" onClose={onClose}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          const trimmed = path.trim();
+          if (!trimmed) return;
+          client.send({ cmd: "engine.load_project", path: trimmed });
+          onClose();
+        }}
+        className="flex flex-col gap-2"
+      >
+        <label className="flex flex-col gap-1 text-[9px] tracking-[0.08em] text-dim uppercase">
+          Caminho do .qxw
+          <input
+            autoFocus
+            aria-label="Caminho do projeto"
+            value={path}
+            onChange={(event) => setPath(event.target.value)}
+            placeholder="/Users/…/Show.qxw"
+            className="h-8 rounded border border-line bg-field px-2 font-mono text-[10px] text-ink"
+          />
+        </label>
+        <div className="mt-2 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-8 cursor-pointer rounded border border-line px-3 text-[9px] font-medium tracking-[0.08em] text-ink-label uppercase hover:border-hover"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            className="h-8 cursor-pointer rounded bg-edit px-4 text-[9px] font-medium tracking-[0.08em] text-app uppercase"
+          >
+            Abrir
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
 }

@@ -94,6 +94,10 @@ pub enum EditRequest {
     FixtureDefSave {
         def: crate::schema::FixtureDefEdit,
     },
+    FixtureDefDelete {
+        manufacturer: String,
+        model: String,
+    },
     /// Propriedade do EFX (F3).
     EfxSetProperty {
         id: u32,
@@ -972,6 +976,15 @@ pub fn apply_command_ctx(
         Command::FixtureDefSave { def } => {
             context.request = Some(ProjectRequest::Edit(EditRequest::FixtureDefSave {
                 def: def.clone(),
+            }));
+        }
+        Command::FixtureDefDelete {
+            manufacturer,
+            model,
+        } => {
+            context.request = Some(ProjectRequest::Edit(EditRequest::FixtureDefDelete {
+                manufacturer: manufacturer.clone(),
+                model: model.clone(),
             }));
         }
         Command::QueryPalettes => {

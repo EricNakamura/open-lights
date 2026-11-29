@@ -15,6 +15,7 @@ export function SetupHeader({
   onBack,
   onOutputs,
   onSave,
+  onOpen,
 }: {
   projectName: string;
   dirty: boolean;
@@ -25,6 +26,7 @@ export function SetupHeader({
   onBack: () => void;
   onOutputs: () => void;
   onSave: () => void;
+  onOpen: () => void;
 }) {
   return (
     <header className="flex h-[60px] shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
@@ -46,6 +48,13 @@ export function SetupHeader({
           {dirty && <span className="my-2 mr-2 w-[3px] rounded-full bg-edit" title="Projeto alterado" />}
         </div>
 
+        <button
+          onClick={onOpen}
+          title="Abrir outro projeto .qxw"
+          className="h-[34px] cursor-pointer rounded-md border border-line bg-control px-4 text-[10.5px] font-medium tracking-[0.08em] text-ink-label uppercase hover:border-hover"
+        >
+          Abrir
+        </button>
         <button
           onClick={onSave}
           disabled={!dirty}

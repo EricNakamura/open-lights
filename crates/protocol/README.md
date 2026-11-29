@@ -95,6 +95,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `fixture.set_patch` | `id, universe?, address?, name?` | Patch/nome (endereço 0-based; sobreposição é permitida) |
 | `fixture.set_mode` | `id, mode` | Troca o modo da definição |
 | `fixture_def.import` | `filename, content` | Importa um `.qxf` (conteúdo cru; grava no diretório de definições e recarrega o catálogo — issue 17) |
+| `fixture_def.delete` | `manufacturer, model` | Apaga o `.qxf` do `--fixtures` (recusa se houver fixtures patchadas com ele) |
 | `fixture_def.save` | `def{source?, manufacturer, model, type_name, channels[], modes[]}` | Grava a definição editada no diretório `--fixtures` (sobrescreve o `source`), recarrega o catálogo e re-instancia o runtime |
 | `patch.set_output` | `universe, output_ip?, output_uni?, transmit_mode?` | Patch de saída Art-Net do universo |
 | `patch.add_universe` | — | Cria um universo vazio com o próximo id (issue 43); reemite `patch.list` |

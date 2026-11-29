@@ -232,6 +232,8 @@ export interface FixtureChannelEdit {
   byte: number | null;
   capabilities: FixtureCapabilityEdit[];
   channel_type: string | null;
+  /// `<ChannelModifier>` do canal (`Invert`/`Swap`/`Curve`).
+  modifiers: string[];
 }
 
 export interface FixtureModeEdit {
@@ -323,6 +325,7 @@ export type Command =
   | { cmd: "query.fixture_def" ; manufacturer: string; model: string }
   | { cmd: "query.fixture_def_meta" }
   | { cmd: "fixture_def.save"; def: FixtureDefEdit }
+  | { cmd: "fixture_def.delete"; manufacturer: string; model: string }
   | { cmd: "fixture_def.import"; filename: string; content: string }
   | { cmd: "query.groups" }
   | { cmd: "query.palettes" }
