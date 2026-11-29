@@ -2,7 +2,7 @@
 //! `patch.list`; o STATUS usa o `output.state` real (issue 18). Na v1 só
 //! Art-Net está habilitado.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { EngineClient, UniversePatchInfo } from "../../protocol";
 import type { AppState } from "../../store";
 import { Modal } from "./Modal";
@@ -38,6 +38,8 @@ export function OutputsModal({
   onClose: () => void;
 }) {
   const [drafts, setDrafts] = useState(() => initialDrafts(patch));
+  // patch.list pode mudar com o modal aberto (criar/remover universo) — resync.
+  useEffect(() => setDrafts(initialDrafts(patch)), [patch]);
 
   const update = (universe: number, change: Partial<Draft>) =>
     setDrafts((current) => ({
@@ -48,15 +50,20 @@ export function OutputsModal({
   const apply = () => {
     for (const row of patch) {
       const draft = drafts[row.universe];
-      const ip = draft.ip.trim();
-      const uni = draft.uni.trim() === "" ? undefined : Number(draft.uni);
-      client.send({
+      const original = initialDrafts([row])[row.universe];
+      // Só o que mudou; campo vazio = remover o destino (issue 47).
+      const changes: { cmd: "patch.set_output"; universe: number; output_ip?: string; output_uni?: number; transmit_mode?: string } = {
         cmd: "patch.set_output",
         universe: row.universe,
-        ...(ip ? { output_ip: ip } : {}),
-        ...(uni !== undefined && Number.isFinite(uni) ? { output_uni: uni } : {}),
-        ...(draft.mode ? { transmit_mode: draft.mode } : {}),
-      });
+      };
+      if (draft.ip !== original.ip) changes.output_ip = draft.ip.trim();
+      if (draft.uni !== original.uni && draft.uni.trim() !== "") {
+        const uni = Number(draft.uni);
+        if (Number.isFinite(uni)) changes.output_uni = uni;
+      }
+      if (draft.mode !== original.mode) changes.transmit_mode = draft.mode;
+      if (changes.output_ip === undefined && changes.output_uni === undefined && changes.transmit_mode === undefined) continue;
+      client.send(changes);
     }
     client.send({ cmd: "query.patch" });
     onClose();

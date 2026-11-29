@@ -375,13 +375,33 @@ describe("SETUP · TÉCNICO + modais (S4)", () => {
       output_uni: 3,
       transmit_mode: "Partial",
     });
-    expect(sent).toContainEqual({
-      cmd: "patch.set_output",
-      universe: 1,
-      transmit_mode: "Full",
-    });
+    // Nada mudou no universo 1: nenhum comendo é enviado (issue 47).
+    expect(sent).not.toContainEqual({ cmd: "patch.set_output", universe: 1 });
     expect(sent).toContainEqual({ cmd: "query.patch" });
     expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("modal SAÍDAS: aplicar sem mexer em nada não emite; limpar IP remove destino (issue 47)", () => {
+    // patch vem do setup com output_ip/uni/mode já preenchidos (universo 0).
+    const { container, sent } = setup({ universes: 2 });
+    const open = () => act(() => buttonContaining(container, "Saídas DMX / Rede").click());
+
+    open();
+    act(() => button(container, "Aplicar").click());
+    expect(sent).toEqual([{ cmd: "query.patch" }]); // nenhum patch.set_output
+
+    // Limpar o IP e confirmar: output_ip="" remove o destino no host.
+    sent.length = 0;
+    open();
+    const dialog = container.querySelector<HTMLElement>('[role="dialog"]')!;
+    setInput(input(dialog, "IP do universo 1"), "");
+    act(() => button(dialog, "Aplicar").click());
+    expect(sent).toContainEqual({
+      cmd: "patch.set_output",
+      universe: 0,
+      output_ip: "",
+    });
+    expect(sent).not.toContainEqual({ cmd: "patch.set_output", universe: 1 });
   });
 
   it("modais fecham com esc, X e click fora", () => {

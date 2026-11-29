@@ -37,6 +37,7 @@
 - **Issue 35 fechada (gerenciar grupos)**: menu no botão do grupo — Renomear… (`group.rename` novo ponta a ponta), Editar fixtures… (modal toggle → `group.set_fixtures`) e Apagar (2 toques). Testes: engine 134, protocol 24, cli 13, UI 85, tsc limpo.
 - **Issue 41 fechada (fixture.add + grupo)**: `fixture.add {group?}` — host vincula a fixture criada no mesmo EditRequest (sem previsão de ids no popover). Testes: engine 134, protocol 24, cli 14, UI 85, tsc limpo.
 - **Issue 43 fechada (criar/remover universos)**: `patch.add_universe`/`patch.remove_universe` novos (reemitem `patch.list`, reinstanciam o timer); régua com + e × em 2 toques; store deriva `universes` do `patch.list` (reduz stalkness da 45). Decisão do Eric: remover com fixtures recusa; último universo não sai. Testes: engine 135, protocol 24, cli 15, UI 85, tsc limpo.
+- **Issue 47 fechada (modal SAÍDAS)**: envio só do que mudou (apply vazio = nenhum `patch.set_output`/`<Output>`), IP vazio limpa `outputIP`+`outputUni`, drafts resync com `patch.list`. Limitação: limpar só o `outputUni` não tem representação. Testes: engine 136, protocol 24, cli 15, UI 86, tsc limpo.
 
 ## Tentativas descartadas / problemas
 
@@ -49,6 +50,6 @@
 
 ## Próximo passo exato
 
-- **QA de interface — lote 1 fechado** (31/32/33/36/37/44 + item 1 da 38), **30**, **39**, **46**, **49**, **40**, **34**, **35**, **41** e **43** (universos) fechadas. **Restantes**: **42** (polimentos SETUP), **45** (universos stale — em parte resolvida pela 43), **47** (modal SAÍDAS), **48** (DESK) e itens 2–8 da **38**.
+- **QA de interface — lote 1 fechado** (31/32/33/36/37/44 + item 1 da 38), **30**, **39**, **46**, **49**, **40**, **34**, **35**, **41**, **43** e **47** (modal SAÍDAS) fechadas. **Restantes**: **42** (polimentos SETUP), **45** (universos stale — em parte resolvida pela 43), **48** (DESK) e itens 2–8 da **38**.
 - **Issues restantes do esforço**: **21** (Zoom/Position3D em `values_from_fixtures` — Position3D precisa da matriz do monitor; **edição de paletas na UI**: decidir onde vive + STORE/UPDATE com origem paleta), **23** (INV/SWAP/CURVA = `ChannelModifier` da **definição** no fork, não flag do patch — porte do parse + caminho de escrita; TROCAR MODO em lote = UI com seletor) e **17** (importar `.GDTF`: container zip + tabela de atributos, referência `plugins/gdtf` do fork).
 - **Verificação visual pendente no app real** (acumulada): menu da célula (Carregar/Renomear/Apagar; posição clampada + teclado novos da lib — issues 28/29), UPDATE do dock, TEMPO do drawer, editor de matriz, DESK, status das saídas e o assistente "gerar console"; **lote 1 do QA**: Salvar/Ctrl+S, indicador de conexão, toast de erro, bancada vermelha e STORE desarmando.

@@ -1,8 +1,16 @@
 # Modal SAÍDAS: APLICAR persiste defaults, cria outputs e não dá para limpar
 
 Type: implement
-Status: needs-triage
+Status: done (29/nov/2026)
 Blocked by: —
+
+## Relatório — 29/nov/2026
+
+- **Mudou**: modal SAÍDAS agora compara cada campo com o valor original — **nenhum `patch.set_output`** se nada mudou (nem `<Output>` criado); só os campos alterados vão no comando; IP vazio limpa o destino (`output_ip=""` → o host remove `outputIP` **e** `outputUni` no `<PluginParameters>`). Drafts são re-sincronizados quando `patch.list` muda com o modal aberto.
+- **Arquivos**: `ui/src/setup/modals/OutputsModal.tsx`, `crates/engine/src/edit.rs` (`patch_set_output` + teste de apply vazio/limpar/round-trip), `ui/src/setup/setup-s4.test.tsx` (teste de "nada mudou" e "limpar IP").
+- **Verificação**: cargo (engine/protocol/cli) → 136/24/15 verdes; `npm --prefix ui test` → 86 (1 novo); `npx tsc -b` → limpo.
+- **Gotchas**: limitação assumida — limpar **só** o `outputUni` (mantendo IP) não tem representação no comando; limpar o IP remove o destino inteiro. Reportar erro de IP inválido segue no `ErrorToast` (issue 32); o seletor de protocolo continua no-op (item 1 da 42).
+- **Próximo**: nil — fechada. Verificação visual no app real segue acumulada.
 
 ## Achados (QA de interface, 26/nov/2026 — verificado)
 

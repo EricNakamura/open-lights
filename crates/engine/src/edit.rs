@@ -889,56 +889,64 @@ pub fn patch_set_output(
         )));
     };
 
-    let output_index = universe_element
-        .children
-        .iter()
-        .position(|node| matches!(node, Node::Element(child) if child.name == "Output"));
-    let index = match output_index {
-        Some(index) => index,
-        None => {
-            let mut output = Element::new("Output");
-            output.attrs.push(("Plugin".into(), "ArtNet".into()));
-            output.attrs.push(("UID".into(), String::new()));
-            output.attrs.push(("Line".into(), "0".into()));
-            universe_element.children.push(Node::Element(output));
-            universe_element.children.len() - 1
-        }
-    };
-    let Node::Element(output) = &mut universe_element.children[index] else {
-        unreachable!()
-    };
-    set_attr(output, "Plugin", "ArtNet");
-    let parameters =
-        match output.children.iter().position(
-            |node| matches!(node, Node::Element(child) if child.name == "PluginParameters"),
-        ) {
-            Some(index) => match &mut output.children[index] {
-                Node::Element(element) => element,
-                _ => unreachable!(),
-            },
+    if output_ip.is_some() || output_uni.is_some() || transmit_mode.is_some() {
+        let output_index = universe_element
+            .children
+            .iter()
+            .position(|node| matches!(node, Node::Element(child) if child.name == "Output"));
+        let index = match output_index {
+            Some(index) => index,
             None => {
-                output
-                    .children
-                    .push(Node::Element(Element::new("PluginParameters")));
-                match output.children.last_mut() {
-                    Some(Node::Element(element)) => element,
-                    _ => unreachable!(),
-                }
+                let mut output = Element::new("Output");
+                output.attrs.push(("Plugin".into(), "ArtNet".into()));
+                output.attrs.push(("UID".into(), String::new()));
+                output.attrs.push(("Line".into(), "0".into()));
+                universe_element.children.push(Node::Element(output));
+                universe_element.children.len() - 1
             }
         };
-    if let Some(ip) = output_ip {
-        ip.parse::<std::net::Ipv4Addr>()
-            .map_err(|_| EditError::Invalid(format!("IP inválido: {ip}")))?;
-        set_attr(parameters, "outputIP", ip);
-    }
-    if let Some(uni) = output_uni {
-        set_attr(parameters, "outputUni", &uni.to_string());
-    }
-    if let Some(mode) = transmit_mode {
-        if !matches!(mode, "Full" | "Partial" | "Standard") {
-            return Err(EditError::Invalid(format!("transmitMode inválido: {mode}")));
+        let Node::Element(output) = &mut universe_element.children[index] else {
+            unreachable!()
+        };
+        set_attr(output, "Plugin", "ArtNet");
+        let parameters =
+            match output.children.iter().position(
+                |node| matches!(node, Node::Element(child) if child.name == "PluginParameters"),
+            ) {
+                Some(index) => match &mut output.children[index] {
+                    Node::Element(element) => element,
+                    _ => unreachable!(),
+                },
+                None => {
+                    output
+                        .children
+                        .push(Node::Element(Element::new("PluginParameters")));
+                    match output.children.last_mut() {
+                        Some(Node::Element(element)) => element,
+                        _ => unreachable!(),
+                    }
+                }
+            };
+        if let Some(ip) = output_ip {
+            // Vazio = limpar o destino (issue 47).
+            if ip.is_empty() {
+                // Vazio = limpar o destino inteiro (issue 47).
+                parameters.attrs.retain(|(key, _)| key != "outputIP" && key != "outputUni");
+            } else {
+                ip.parse::<std::net::Ipv4Addr>()
+                    .map_err(|_| EditError::Invalid(format!("IP inválido: {ip}")))?;
+                set_attr(parameters, "outputIP", ip);
+            }
         }
-        set_attr(parameters, "transmitMode", mode);
+        if let Some(uni) = output_uni {
+            set_attr(parameters, "outputUni", &uni.to_string());
+        }
+        if let Some(mode) = transmit_mode {
+            if !matches!(mode, "Full" | "Partial" | "Standard") {
+                return Err(EditError::Invalid(format!("transmitMode inválido: {mode}")));
+            }
+            set_attr(parameters, "transmitMode", mode);
+        }
     }
     Ok(())
 }
@@ -1481,6 +1489,45 @@ mod tests {
             .expect("fixture")
             .element
             .clone()
+    }
+
+    #[test]
+    fn patch_set_output_only_when_changed_and_clears_destination() {
+        let mut workspace = legacy();
+        // O univ 1 do corpus não tem <Output>; aplicar vazio não deve criar.
+        patch_set_output(&mut workspace, 1, None, None, None).unwrap();
+        let map = workspace.engine.input_output_map.as_ref().unwrap();
+        let univ = map
+            .children_named("Universe")
+            .find(|element| element.attr("ID") == Some("1"))
+            .unwrap();
+        assert_eq!(univ.children_named("Output").count(), 0);
+
+        // Definir e depois limpar: o IP/uni saem do XML, round-trip preserva.
+        patch_set_output(&mut workspace, 1, Some("10.0.0.5"), Some(2), Some("Standard")).unwrap();
+        patch_set_output(&mut workspace, 1, Some(""), None, None).unwrap();
+        let saved = workspace.save();
+        let univ = Workspace::load(&saved)
+            .unwrap()
+            .engine
+            .input_output_map
+            .as_ref()
+            .unwrap()
+            .children_named("Universe")
+            .find(|element| element.attr("ID") == Some("1"))
+            .unwrap()
+            .clone();
+        let params = univ
+            .children_named("Output")
+            .next()
+            .unwrap()
+            .child("PluginParameters")
+            .unwrap()
+            .clone();
+        assert_eq!(params.attr("outputIP"), None);
+        assert_eq!(params.attr("outputUni"), None);
+        assert_eq!(params.attr("transmitMode"), Some("Standard"));
+        assert_eq!(Workspace::load(&saved).unwrap().save(), saved); // R1
     }
 
     #[test]
