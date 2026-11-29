@@ -86,9 +86,15 @@ export function ShowScreen({
     <div className="flex h-full min-h-0">
       <Pools
         groups={state.groups}
+        fixtures={state.fixtures}
         selection={state.programmer.selection}
         onToggleGroup={toggleGroup}
         onAddGroup={addGroup}
+        onRenameGroup={(id, name) => client.send({ cmd: "group.rename", id, name })}
+        onDeleteGroup={(id) => client.send({ cmd: "group.delete", id })}
+        onSetGroupFixtures={(id, fixtures) =>
+          client.send({ cmd: "group.set_fixtures", id, fixtures })
+        }
         palettes={state.palettes}
         onApplyPalette={applyPalette}
       />

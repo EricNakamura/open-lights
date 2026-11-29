@@ -589,6 +589,32 @@ pub fn group_set_fixtures(
     Ok(())
 }
 
+/// Renomeia o grupo: troca o texto do `<Name>` (issue 35).
+pub fn group_rename(workspace: &mut Workspace, id: u32, name: &str) -> Result<(), EditError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(EditError::Invalid("nome vazio".into()));
+    }
+    let group = workspace
+        .engine
+        .fixture_groups
+        .iter_mut()
+        .find(|group| group_id(group) == Some(id))
+        .ok_or_else(|| EditError::Invalid(format!("grupo {id} não existe")))?;
+    match group
+        .children
+        .iter_mut()
+        .find(|node| matches!(node, Node::Element(child) if child.name == "Name"))
+    {
+        Some(Node::Element(name_child)) => {
+            name_child.children.clear();
+            name_child.children.push(Node::Text(name.to_string()));
+            Ok(())
+        }
+        _ => Err(EditError::Invalid(format!("grupo {id} sem <Name>"))),
+    }
+}
+
 /// Apaga o grupo (os heads vão junto).
 pub fn group_delete(workspace: &mut Workspace, id: u32) -> Result<(), EditError> {
     let before = workspace.engine.fixture_groups.len();
@@ -1475,6 +1501,15 @@ mod tests {
         assert_eq!(element.child("Size").unwrap().attr("Y"), Some("0"));
         assert_eq!(element.children_named("Head").count(), 0);
 
+        // Rename (issue 35): troca o <Name>; vazio e grupo inexistente são erro.
+        group_rename(&mut workspace, id, "  Palco Novo ").unwrap();
+        assert_eq!(
+            group_of(&workspace, id).child("Name").unwrap().text(),
+            "Palco Novo"
+        );
+        assert!(group_rename(&mut workspace, id, "   ").is_err());
+        assert!(group_rename(&mut workspace, 99, "X").is_err());
+
         // Duplicata ignorada, ordem preservada; grade n×1 com texto do head 0.
         group_set_fixtures(&mut workspace, id, &[2, 1, 2]).unwrap();
         let element = group_of(&workspace, id);
@@ -1504,7 +1539,7 @@ mod tests {
         let reloaded = Workspace::load(&saved).unwrap();
         let typed = crate::doc::fixture_group_from_element(&group_of(&reloaded, id));
         assert_eq!(typed.id, id);
-        assert_eq!(typed.name, "Grupo 3");
+        assert_eq!(typed.name, "Palco Novo");
         assert_eq!(typed.size, (2, 1));
         assert_eq!(
             typed

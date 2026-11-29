@@ -130,3 +130,5 @@ Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível ent
 - **29/nov/2026 — issue 40 fechada (confirmações destrutivas)**: 2 toques inline no excluir em lote (com o alcance: "cenas que os usam perdem os valores"), excluir por linha, reset universo e resolver automático; 1º toque arma, ✕ cancela sem emitir. `.qxf` com nome existente (overwrite silencioso) ficou como follow-up de decisão. Testes: UI 83, tsc limpo.
 
 - **29/nov/2026 — issue 34 fechada (páginas do console)**: navegação ‹/› local + `console.add_page` (schema/dispatch/host/engine; página vazia sobrevive ao round-trip); menu da célula com Mover para… (armado-e-clicar, destino ocupado = troca) e Desvincular; célula vazia com Vincular função… (modal). Decisão do Eric: navegar + criar na UI. Fill de soltas só na primeira página. Testes: engine 134, protocol 24, cli 13, UI 84, tsc limpo.
+
+- **29/nov/2026 — issue 35 fechada (gerenciar grupos)**: menu no botão do grupo — Renomear… (group.rename novo: schema/dispatch/host/engine), Editar fixtures… (modal toggle → group.set_fixtures) e Apagar (2 toques). Testes: engine 134, protocol 24, cli 13, UI 85, tsc limpo.

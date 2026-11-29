@@ -241,6 +241,7 @@ export type Command =
   | { cmd: "group.create"; name: string }
   | { cmd: "group.set_fixtures"; id: number; fixtures: number[] }
   | { cmd: "group.delete"; id: number }
+  | { cmd: "group.rename"; id: number; name: string }
   | { cmd: "group.set_master"; id: number; value: number }
   | { cmd: "fixture.locate"; fixtures: number[]; on: boolean }
   | { cmd: "query.locate" }

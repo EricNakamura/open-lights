@@ -313,6 +313,84 @@ describe("SHOW · LIVE (S1)", () => {
     expect(container.querySelector('form[aria-label="Criar grupo"]')).toBeNull();
   });
 
+  it("gerenciar grupos: renomear, editar fixtures e apagar (issue 35)", () => {
+    const { container, sent, store } = setup();
+    store.apply({
+      event: "fixtures.list",
+      fixtures: [
+        { id: 0, name: "Par 01", universe: 0, address: 0, channels: 7, mode: "7ch", manufacturer: "G", model: "Par" },
+        { id: 1, name: "Par 02", universe: 0, address: 7, channels: 7, mode: "7ch", manufacturer: "G", model: "Par" },
+      ],
+    });
+    const group = () =>
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "FRONTAL",
+      )!;
+    act(() =>
+      group().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+    );
+    const menuItem = (label: string): HTMLElement | undefined =>
+      [...container.querySelectorAll('[role="menuitem"]')].find(
+        (item) => item.textContent === label,
+      ) as HTMLElement | undefined;
+
+    // Renomear: input inline preenchido; submit vazio não emite, nome novo emite.
+    act(() => menuItem("Renomear…")!.click());
+    const form = container.querySelector('form[aria-label="Renomear grupo"]')!;
+    expect(form).toBeTruthy();
+    const input = form.querySelector('input[aria-label="Nome do grupo"]') as HTMLInputElement;
+    expect(input.value).toBe("FRONTAL");
+    const renamed = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      renamed.call(input, "   ");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    expect(sent).toEqual([]);
+    act(() => {
+      renamed.call(input, "PALCO NOVO");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    expect(sent).toContainEqual({ cmd: "group.rename", id: 0, name: "PALCO NOVO" });
+
+    // Editar fixtures: modal com o grupo pré-marcado; o toggle remove e o
+    // Aplicar manda o conjunto inteiro.
+    act(() =>
+      group().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+    );
+    act(() => menuItem("Editar fixtures…")!.click());
+    const dialog = container.querySelector('[aria-label="Editar fixtures de FRONTAL"]')!;
+    expect(dialog).toBeTruthy();
+    const include = dialog.querySelector('[aria-label="Incluir Par 02"]') as HTMLInputElement;
+    expect(include.checked).toBe(true);
+    act(() => include.click());
+    const apply = [...dialog.querySelectorAll("button")].find(
+      (button) => button.textContent === "Aplicar",
+    )!;
+    act(() => apply.click());
+    expect(sent).toContainEqual({ cmd: "group.set_fixtures", id: 0, fixtures: [0] });
+
+    // Apagar: menu arma a confirmação; ✕ cancela sem emitir; Apagar emite.
+    act(() =>
+      group().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+    );
+    act(() => menuItem("Apagar")!.click());
+    expect(container.textContent).toContain("apagar?");
+    const cancel = container.querySelector('[aria-label="Cancelar apagar"]') as HTMLElement;
+    act(() => cancel.click());
+    expect(sent).not.toContainEqual({ cmd: "group.delete", id: 0 });
+    act(() =>
+      group().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+    );
+    act(() => menuItem("Apagar")!.click());
+    const confirm = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Apagar",
+    )!;
+    act(() => confirm.click());
+    expect(sent).toContainEqual({ cmd: "group.delete", id: 0 });
+  });
+
   it("+ da grade (sem grupos) abre a nomeação e cancela com Esc", () => {
     const { container, sent, store } = setup();
     act(() => store.apply({ event: "groups.list", groups: [] }));

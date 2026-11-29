@@ -202,6 +202,9 @@ pub enum Command {
     GroupSetFixtures { id: u32, fixtures: Vec<u32> },
     #[serde(rename = "group.delete")]
     GroupDelete { id: u32 },
+    /// Renomeia o grupo (issue 35).
+    #[serde(rename = "group.rename")]
+    GroupRename { id: u32, name: String },
     /// Master dimmer do grupo (bancada; 255 = sem master).
     #[serde(rename = "group.set_master")]
     GroupSetMaster { id: u32, value: u8 },
@@ -382,6 +385,7 @@ impl Command {
             Command::GroupCreate { .. } => "group.create",
             Command::GroupSetFixtures { .. } => "group.set_fixtures",
             Command::GroupDelete { .. } => "group.delete",
+            Command::GroupRename { .. } => "group.rename",
             Command::GroupSetMaster { .. } => "group.set_master",
             Command::FixtureLocate { .. } => "fixture.locate",
             Command::QueryLocate => "query.locate",

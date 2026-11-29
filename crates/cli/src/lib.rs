@@ -667,6 +667,13 @@ fn apply_edit(
             }
             Err(edit_error) => error(edit_error.to_string()),
         },
+        EditRequest::GroupRename { id, name } => match edit::group_rename(workspace, id, &name) {
+            Ok(()) => {
+                timer.set_project_dirty(true);
+                vec![groups_list(timer, workspace)]
+            }
+            Err(edit_error) => error(edit_error.to_string()),
+        },
         EditRequest::ConsoleSetCell {
             page,
             slot,

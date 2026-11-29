@@ -127,6 +127,11 @@ pub enum EditRequest {
     GroupDelete {
         id: u32,
     },
+    /// Renomeia o grupo (issue 35).
+    GroupRename {
+        id: u32,
+        name: String,
+    },
     /// Vincula/limpa um slot da página de console (issue 12).
     ConsoleSetCell {
         page: u32,
@@ -849,6 +854,22 @@ pub fn apply_command_ctx(
                 context.request = Some(ProjectRequest::Edit(EditRequest::GroupDelete { id: *id }));
             }
         }
+        Command::GroupRename { id, name } => {
+            if !context
+                .fixture_groups
+                .iter()
+                .any(|group| group_has_id(group, *id))
+            {
+                error(&mut events, format!("grupo {id} não existe"));
+            } else if name.trim().is_empty() {
+                error(&mut events, "nome vazio".to_string());
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::GroupRename {
+                    id: *id,
+                    name: name.clone(),
+                }));
+            }
+        }
         Command::QueryConsole => {
             events.push(Event::ConsoleList {
                 pages: console_pages_info(&context.console_pages),
@@ -1444,6 +1465,37 @@ mod tests {
             context.request,
             Some(ProjectRequest::Edit(EditRequest::GroupDelete { id: 0 }))
         );
+
+        // rename → pedido tipado; nome vazio e grupo inexistente são erro (issue 35).
+        context.request = None;
+        apply_command_ctx(
+            &Command::GroupRename {
+                id: 0,
+                name: "Palco Novo".into(),
+            },
+            &mut timer,
+            &mut context,
+            5,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::GroupRename {
+                id: 0,
+                name: "Palco Novo".into()
+            }))
+        );
+        context.request = None;
+        let events = apply_command_ctx(
+            &Command::GroupRename {
+                id: 0,
+                name: "  ".into(),
+            },
+            &mut timer,
+            &mut context,
+            6,
+        );
+        assert!(context.request.is_none());
+        assert!(events.iter().any(|event| matches!(event, Event::Error { .. })));
 
         // Observadores só leem: as mutações não são `read_only`.
         assert!(Command::QueryGroups.is_read_only());

@@ -34,6 +34,7 @@
 - **Issue 49 fechada (panic)**: botão PANIC no TopBar ao lado do BLACKOUT, 2 toques inline, emite `engine.stop_all`; `fade_and_stop_all` ficou de fora (follow-up se pedido). Testes: UI 83 (2 novos), tsc limpo.
 - **Issue 40 fechada (confirmações destrutivas)**: 2 toques inline no excluir em lote/linha, reset universo e resolver automático do SETUP (1º toque arma, ✕ cancela sem emitir); `.qxf` overwrite silencioso ficou como follow-up. Testes: UI 83, tsc limpo.
 - **Issue 34 fechada (páginas do console)**: navegação ‹/› local + `console.add_page` (schema/dispatch/host/engine; página vazia sobrevive ao round-trip); menu da célula com Mover para… (armado-e-clicar, destino ocupado = troca) e Desvincular; célula vazia com Vincular função… (modal). Decisão do Eric: navegar + criar na UI. Fill de soltas só na primeira página. Testes: engine 134, protocol 24, cli 13, UI 84, tsc limpo.
+- **Issue 35 fechada (gerenciar grupos)**: menu no botão do grupo — Renomear… (`group.rename` novo ponta a ponta), Editar fixtures… (modal toggle → `group.set_fixtures`) e Apagar (2 toques). Testes: engine 134, protocol 24, cli 13, UI 85, tsc limpo.
 
 ## Tentativas descartadas / problemas
 
@@ -46,6 +47,6 @@
 
 ## Próximo passo exato
 
-- **QA de interface — lote 1 fechado** (31/32/33/36/37/44 + item 1 da 38), **30** (drawer), **39** (unsubscribe), **46** (vencedor do conflito), **49** (panic), **40** (confirmações) e **34** (páginas: navegar/criar/mover/desvincular/vincular) fechadas. **Restantes**: **35** (grupos), **41** (`fixture.add` ids), **42** (polimentos SETUP), **43/45** (universos), **47** (modal SAÍDAS), **48** (DESK) e itens 2–8 da **38**.
+- **QA de interface — lote 1 fechado** (31/32/33/36/37/44 + item 1 da 38), **30** (drawer), **39** (unsubscribe), **46** (vencedor do conflito), **49** (panic), **40** (confirmações) e **34** (páginas) fechadas. **Restantes**: **41** (`fixture.add` ids), **42** (polimentos SETUP), **43/45** (universos), **47** (modal SAÍDAS), **48** (DESK) e itens 2–8 da **38**.
 - **Issues restantes do esforço**: **21** (Zoom/Position3D em `values_from_fixtures` — Position3D precisa da matriz do monitor; **edição de paletas na UI**: decidir onde vive + STORE/UPDATE com origem paleta), **23** (INV/SWAP/CURVA = `ChannelModifier` da **definição** no fork, não flag do patch — porte do parse + caminho de escrita; TROCAR MODO em lote = UI com seletor) e **17** (importar `.GDTF`: container zip + tabela de atributos, referência `plugins/gdtf` do fork).
 - **Verificação visual pendente no app real** (acumulada): menu da célula (Carregar/Renomear/Apagar; posição clampada + teclado novos da lib — issues 28/29), UPDATE do dock, TEMPO do drawer, editor de matriz, DESK, status das saídas e o assistente "gerar console"; **lote 1 do QA**: Salvar/Ctrl+S, indicador de conexão, toast de erro, bancada vermelha e STORE desarmando.
