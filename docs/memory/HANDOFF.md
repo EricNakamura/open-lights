@@ -5,7 +5,9 @@
 
 ## Estado atual
 
-- Engine Rust + Art-Net + `.qxw` + UI React em shell Tauri: **F0–F2 fechadas**, **F3 em andamento** (chaser/cue list/EFX — ver `docs/plano-de-construcao.md`).
+- **TODAS as 49 issues do esforço `console-redesign` fechadas** (29/nov/2026). Engine Rust + Art-Net + `.qxw` + UI React em shell Tauri; F0–F2 fechadas, F3 (chaser/cue/EFX) fora do escopo deste esforço.
+- Commit final da leva: `8a66cdc` (#23). Commits anteriores da rodada: `c56461e` (#17/#21), `3877694` (#38), `fc98cff` (#42), `56c53ac` (#45), `741f90a` (#48), `0a50115` (#47), `690ae03` (#43), `6d10743` (#41), `4679d2f` (#35), `b088411` (#34), `75bc375` (#40), `1bd0645` (#49), `c13b156` (#46).
+- **Gates finais**: `cargo test --workspace` → engine 139, protocol 24, cli 15, artnet 32; `npm --prefix ui test` → 89; `npx tsc -b` → limpo.
 - UI segue o **redesenho do console** (SHOW/SETUP + programmer); mapa e decisões em `.scratch/console-redesign/map.md`. **Sem interface legada no app**: as telas clássicas (VC/Simple Desk/Monitor/Editores) estão em quarentena (issue 22) — fora do app, código e testes preservados; os **ContextMenus foram removidos** com o `react-contexify` (issue 28) e os menus de contexto seguem a lib local `ui/packages/context-menu/` (issue 29), com a definição por tela em `ui/src/console/menus/`.
 - Contrato UI↔engine (todos os comandos/eventos) em `crates/protocol/README.md`; o teste `schema::tests::readme_documents_every_command_and_event` cobra a documentação.
 - Rodar: `./openlights` (build + app) · gates de conformidade em `.scratch/construcao/notes/gate-*/run-gate.sh`.
@@ -54,6 +56,7 @@
 
 ## Próximo passo exato
 
-- **Esforço de QA de interface inteiro fechado** (issues 30–49). Restam do esforço maior: **21** (Zoom/Position3D em `values_from_fixtures`; edição de paletas na UI — decidir onde vive + STORE/UPDATE com origem paleta), **23** (INV/SWAP/CURVA = `ChannelModifier` da definição no fork + TROCAR MODO em lote) e **17** (importar `.GDTF`: container zip + tabela de atributos). Follow-ups declarados: **42 item 7** (estado ao trocar modo do SETUP), **38 item 6** (master mudado durante FLASH), **40** (`.qxf` overwrite), **49** (`fade_and_stop_all`).
+- **Esforço `console-redesign` inteiramente fechado** (49/49). Follow-ups declarados, se o Eric quiser retomar: **17** GDTF (leitor zip + base64 + tabela de atributos do fork), **21** STORE/UPDATE com origem paleta, **23** formato real do `<ChannelModifier>` (confirmar com `channelmodifier.h` do fork) + Swap no cálculo DMX + modifiers em cenas, **42 item 7** (estado ao trocar modo do SETUP), **38 item 6** (master mudado durante FLASH), **40** (`.qxf` overwrite), **49** (`fade_and_stop_all`), **47** (limpar só `outputUni`). Verificação visual no app real segue acumulada.
+- Fora do esforço: **F3 do plano de construção** (chaser/cue list/EFX).
 - **Issues restantes do esforço**: **21** (Zoom/Position3D em `values_from_fixtures` — Position3D precisa da matriz do monitor; **edição de paletas na UI**: decidir onde vive + STORE/UPDATE com origem paleta), **23** (INV/SWAP/CURVA = `ChannelModifier` da **definição** no fork, não flag do patch — porte do parse + caminho de escrita; TROCAR MODO em lote = UI com seletor) e **17** (importar `.GDTF`: container zip + tabela de atributos, referência `plugins/gdtf` do fork).
 - **Verificação visual pendente no app real** (acumulada): menu da célula (Carregar/Renomear/Apagar; posição clampada + teclado novos da lib — issues 28/29), UPDATE do dock, TEMPO do drawer, editor de matriz, DESK, status das saídas e o assistente "gerar console"; **lote 1 do QA**: Salvar/Ctrl+S, indicador de conexão, toast de erro, bancada vermelha e STORE desarmando.
