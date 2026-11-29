@@ -230,6 +230,10 @@ export type Command =
   | { cmd: "programmer.set_value"; fixture: number; channel: number; value: number }
   | { cmd: "programmer.reset_value"; fixture: number; channel?: number }
   | { cmd: "programmer.apply_palette"; id: number }
+  | { cmd: "palette.create"; palette_type: string; name: string; value: string }
+  | { cmd: "palette.rename"; id: number; name: string }
+  | { cmd: "palette.set_value"; id: number; value: string }
+  | { cmd: "palette.delete"; id: number }
   | { cmd: "programmer.set_dimmer"; value: number }
   | { cmd: "programmer.set_color"; red: number; green: number; blue: number; white: number }
   | { cmd: "programmer.set_pan_tilt"; pan?: number; tilt?: number }

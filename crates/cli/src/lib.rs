@@ -719,6 +719,38 @@ fn apply_edit(
             }
             Err(edit_error) => error(edit_error.to_string()),
         },
+        EditRequest::PaletteCreate {
+            palette_type,
+            name,
+            value,
+        } => {
+            edit::palette_create(workspace, &palette_type, &name, &value);
+            timer.set_project_dirty(true);
+            vec![palettes_list(workspace)]
+        }
+        EditRequest::PaletteRename { id, name } => match edit::palette_rename(workspace, id, &name) {
+            Ok(()) => {
+                timer.set_project_dirty(true);
+                vec![palettes_list(workspace)]
+            }
+            Err(edit_error) => error(edit_error.to_string()),
+        },
+        EditRequest::PaletteSetValue { id, value } => {
+            match edit::palette_set_value(workspace, id, &value) {
+                Ok(()) => {
+                    timer.set_project_dirty(true);
+                    vec![palettes_list(workspace)]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
+        EditRequest::PaletteDelete { id } => match edit::palette_delete(workspace, id) {
+            Ok(()) => {
+                timer.set_project_dirty(true);
+                vec![palettes_list(workspace)]
+            }
+            Err(edit_error) => error(edit_error.to_string()),
+        },
         EditRequest::ConsoleSetCell {
             page,
             slot,
@@ -859,6 +891,24 @@ fn reload_timer(
         new_timer.set_mode(Mode::Operate);
     }
     *timer = new_timer;
+}
+
+/// Paletas do **workspace** (o runtime só aplica; a UI edita via comandos).
+fn palettes_list(workspace: &Workspace) -> Event {
+    Event::PalettesList {
+        palettes: workspace
+            .engine
+            .palettes
+            .iter()
+            .filter_map(openlights_engine::palette::Palette::from_element)
+            .map(|palette| openlights_protocol::schema::PaletteInfo {
+                id: palette.id,
+                palette_type: palette.kind.as_type().to_string(),
+                name: palette.name,
+                value: palette.value,
+            })
+            .collect(),
+    }
 }
 
 /// Grupos do **workspace** (o runtime não precisa deles; igual ao patch, o

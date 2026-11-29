@@ -592,6 +592,34 @@ impl Palette {
                         break;
                     }
                 }
+                PaletteKind::Zoom => {
+                    // `Value` float 0–255 (como Dimmer no fork); o fanning
+                    // interpola entre o valor e o `fan_value` (issue 21).
+                    let Some(level) = self.level() else {
+                        continue;
+                    };
+                    let mut value = level as i32;
+                    if self.fanning != FanningType::Flat {
+                        let int_fan = match self.fan_value {
+                            Some(FanValue::Int(value)) => value,
+                            _ => 0,
+                        };
+                        value = ((int_fan - value) as f64 * factor + value as f64) as i32;
+                    }
+                    for channel in 0..fixture.channels as u32 {
+                        let Some(info) = fixture.channel_info.get(channel as usize) else {
+                            continue;
+                        };
+                        if info.group == Group::Beam && !info.lsb {
+                            values.push(SceneValue {
+                                fixture: id,
+                                channel,
+                                value: value as u8,
+                            });
+                            break;
+                        }
+                    }
+                }
                 PaletteKind::Gobo => {
                     // `Value` = DMX cru do canal de gobo (como o fork).
                     let Ok(value) = self.value.trim().parse::<u8>() else {
@@ -1043,6 +1071,33 @@ mod tests {
                 channel: 1,
                 value: 42
             }]
+        );
+    }
+
+    #[test]
+    fn zoom_palette_writes_the_beam_channel() {
+        let effects = r#"<?xml version="1.0"?>
+<!DOCTYPE FixtureDefinition>
+<FixtureDefinition xmlns="x">
+<Manufacturer>Test</Manufacturer><Model>Zoom</Model><Type>Moving Head</Type>
+<Channel Name="Zoom" Preset="BeamZoomSmallBig"/>
+<Mode Name="1ch"><Channel Number="0">Zoom</Channel></Mode>
+</FixtureDefinition>"#;
+        let xml = r#"<?xml version="1.0"?>
+<!DOCTYPE Workspace>
+<Workspace xmlns="x"><Engine>
+<Fixture><Manufacturer>Test</Manufacturer><Model>Zoom</Model><Mode>1ch</Mode><ID>0</ID><Name>Z</Name><Universe>0</Universe><Address>0</Address><Channels>1</Channels></Fixture>
+</Engine></Workspace>"#;
+        let workspace = Workspace::load(xml).unwrap();
+        let mut defs = FixtureDefCache::new();
+        defs.insert(("Test".into(), "Zoom".into()), FixtureDef::load(effects).unwrap());
+        let doc = Doc::from_workspace(&workspace, &defs);
+
+        // Zoom é nível 0–255 truncado, no canal de Beam (issue 21).
+        let zoom = palette(&[("ID", "0"), ("Type", "Zoom"), ("Value", "128")]);
+        assert_eq!(
+            zoom.values_from_fixtures(&doc, &[0]),
+            vec![SceneValue { fixture: 0, channel: 0, value: 128 }]
         );
     }
 

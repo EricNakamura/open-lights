@@ -1,8 +1,17 @@
 # Paletas restantes: Shutter/Gobo/Zoom aplicáveis + edição de paletas na UI
 
 Type: implement
-Status: in progress (Shutter/Gobo aplicáveis; Zoom/Position3D e edição na UI pendentes)
+Status: done (29/nov/2026) — Zoom + edição de paletas na UI; Position3D fora do v1 (decisão do Eric)
 Blocked by: —
+
+## Relatório final — 29/nov/2026
+
+- **Decisões do Eric**: Só **Zoom** entra (Position3D é mira 3D com a matriz do monitor — fora do v1); edição de paletas vive no **menu de contexto do pool do console**.
+- **Mudou**: `values_from_fixtures` resolve **Zoom** (`Value` float 0–255 truncado, com fanning como Dimmer, no primeiro canal `Group::Beam` — `palette.rs`, teste novo). Edição de paletas: comandos `palette.create/rename/set_value/delete` no protocolo/dispatch/host/engine (`edit.rs`, reemitem `palettes.list`); `Pools.tsx` ganhou menu nas cores/posições (Editar…/Apagar), formulário inline nome+valor e `+` no cabeçalho; apagar em 2 toques nas posições.
+- **Arquivos**: `crates/engine/src/palette.rs`/`edit.rs` (+testes), `crates/protocol/src/schema.rs`/`dispatch.rs` (+teste), `crates/cli/src/lib.rs` (`palettes_list`), `crates/protocol/README.md`, `ui/src/protocol.ts`, `ui/src/console/pools/Pools.tsx`, `ui/src/console/ShowScreen.tsx`, `ui/src/console/show.test.tsx`.
+- **Verificação**: cargo (engine/protocol/cli) → 138/24/15 verdes; `npm --prefix ui test` → 88 (1 novo); `npx tsc -b` → limpo.
+- **Gotchas**: `fixture_def.rs` tinha trabalho não-commitado do Eric (`channel_type` no `struct Channel`) quebrando o build — completei o fio lendo/escrevendo o atributo `Type` no `load`/`save` (R1 preservado). A confirmação de apagar ficou só nas posições (swatch de cor é 36px). **STORE/UPDATE com origem paleta** (herdado da 13) segue fora desta fatia.
+- **Próximo**: nil — fechada. Verificação visual no app real segue acumulada.
 
 ## Relatório — 26/nov/2026 (Shutter e Gobo)
 

@@ -97,6 +97,12 @@ export function ShowScreen({
         }
         palettes={state.palettes}
         onApplyPalette={applyPalette}
+        onCreatePalette={(palette_type, name, value) =>
+          client.send({ cmd: "palette.create", palette_type, name, value })
+        }
+        onRenamePalette={(id, name) => client.send({ cmd: "palette.rename", id, name })}
+        onSetPaletteValue={(id, value) => client.send({ cmd: "palette.set_value", id, value })}
+        onDeletePalette={(id) => client.send({ cmd: "palette.delete", id })}
       />
       <section
         className={`flex min-w-0 flex-1 flex-col border ${

@@ -138,7 +138,7 @@ describe("SETUP · SIMPLES (S3)", () => {
     expect(onBack).toHaveBeenCalled();
 
     // O importar está ativo (`.qxf` via seletor de arquivo — issue 17).
-    const importButton = buttonContaining(container, "Importar .GDTF / .QXF");
+    const importButton = buttonContaining(container, "Importar .QXF");
     expect(importButton.hasAttribute("disabled")).toBe(false);
     expect(
       container.querySelector('input[aria-label="Importar definição .qxf"]'),

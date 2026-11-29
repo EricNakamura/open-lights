@@ -12,7 +12,6 @@ import { useState } from "react";
 import type { FixtureInfo, GroupInfo, PaletteInfo } from "../../protocol";
 import { useContextMenu, ContextMenu } from "@openlights/context-menu";
 import { SectionHead } from "../SectionHead";
-
 export function Pools({
   groups,
   fixtures,
@@ -24,6 +23,10 @@ export function Pools({
   onSetGroupFixtures,
   palettes,
   onApplyPalette,
+  onCreatePalette,
+  onRenamePalette,
+  onSetPaletteValue,
+  onDeletePalette,
 }: {
   groups: GroupInfo[];
   /// Catálogo do show para o modal "Editar fixtures…" (issue 35).
@@ -36,10 +39,18 @@ export function Pools({
   onSetGroupFixtures: (id: number, fixtures: number[]) => void;
   palettes: PaletteInfo[];
   onApplyPalette: (id: number) => void;
+  /// Edição de paletas no pool (issue 21).
+  onCreatePalette: (kind: string, name: string, value: string) => void;
+  onRenamePalette: (id: number, name: string) => void;
+  onSetPaletteValue: (id: number, value: string) => void;
+  onDeletePalette: (id: number) => void;
 }) {
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
   const [menu, openMenu, closeMenu] = useContextMenu<GroupInfo>();
+  const [paletteMenu, openPaletteMenu, closePaletteMenu] = useContextMenu<PaletteInfo>();
+  const [editingPalette, setEditingPalette] = useState<PaletteInfo | null>(null);
+  const [deletingPalette, setDeletingPalette] = useState<PaletteInfo | null>(null);
   const [renaming, setRenaming] = useState<{ id: number; name: string } | null>(null);
   const [deleting, setDeleting] = useState<GroupInfo | null>(null);
   const [editing, setEditing] = useState<GroupInfo | null>(null);
@@ -291,7 +302,11 @@ export function Pools({
       </section>
 
       <section className="flex flex-col gap-2">
-        <SectionHead label="CORES" meta={`${colors.length}`} />
+        <SectionHead
+          label="CORES"
+          meta={`${colors.length}`}
+          onAdd={() => setEditingPalette({ id: -1, name: "", type: "Color", value: "#FFFFFF" })}
+        />
         {colors.length === 0 ? (
           <Empty label="sem paletas no show" />
         ) : (
@@ -300,8 +315,10 @@ export function Pools({
               <button
                 key={palette.id}
                 onClick={() => onApplyPalette(palette.id)}
-                title={`${palette.name || "cor"} (aplicar nos selecionados)`}
+                onContextMenu={(event) => openPaletteMenu(event, palette)}
+                title={`${palette.name || "cor"} (aplicar nos selecionados) · clique direito para ações`}
                 aria-label={`Cor ${palette.name || palette.id}`}
+                data-palette-id={palette.id}
                 className="h-9 w-9 rounded-[4px] border border-line hover:border-edit"
                 style={{ backgroundColor: swatch(palette.value) }}
               />
@@ -311,7 +328,11 @@ export function Pools({
       </section>
 
       <section className="flex flex-col gap-2">
-        <SectionHead label="POSIÇÕES & EFEITOS" meta={`${positions.length}`} />
+        <SectionHead
+          label="POSIÇÕES & EFEITOS"
+          meta={`${positions.length}`}
+          onAdd={() => setEditingPalette({ id: -1, name: "", type: "Dimmer", value: "0" })}
+        />
         {positions.length === 0 ? (
           <Empty label="sem paletas no show" />
         ) : (
@@ -320,16 +341,148 @@ export function Pools({
               <button
                 key={palette.id}
                 onClick={() => onApplyPalette(palette.id)}
-                title={`${palette.type} · aplicar nos selecionados`}
+                onContextMenu={(event) => openPaletteMenu(event, palette)}
+                title={`${palette.type} · aplicar nos selecionados · clique direito para ações`}
                 className="h-[30px] truncate rounded-md border border-line bg-control px-2.5 text-left text-[10px] tracking-[0.06em] text-ink-label uppercase hover:border-hover"
               >
-                {palette.name || palette.type}
+                {deletingPalette?.id === palette.id ? (
+                  <span className="flex items-center gap-1">
+                    <span className="text-danger">apagar?</span>
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Confirmar apagar paleta ${palette.id}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onDeletePalette(palette.id);
+                        setDeletingPalette(null);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") onDeletePalette(palette.id);
+                      }}
+                      className="rounded bg-danger px-1 text-danger text-app"
+                    >
+                      Sim
+                    </span>
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      aria-label="Cancelar apagar paleta"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setDeletingPalette(null);
+                      }}
+                      className="text-dim"
+                    >
+                      ✕
+                    </span>
+                  </span>
+                ) : (
+                  palette.name || palette.type
+                )}
               </button>
             ))}
           </div>
         )}
       </section>
+
+      {paletteMenu && (
+        <ContextMenu
+          x={paletteMenu.point.x}
+          y={paletteMenu.point.y}
+          label={`Paleta ${paletteMenu.payload.name || paletteMenu.payload.id}`}
+          items={[
+            { label: "Editar…", onSelect: () => setEditingPalette(paletteMenu.payload) },
+            {
+              label: "Apagar",
+              danger: true,
+              onSelect: () => setDeletingPalette(paletteMenu.payload),
+            },
+          ]}
+          onClose={closePaletteMenu}
+        />
+      )}
+      {editingPalette && (
+        <PaletteForm
+          palette={editingPalette}
+          onSave={(name, value) => {
+            if (editingPalette.id < 0) {
+              onCreatePalette(editingPalette.type, name, value);
+            } else {
+              onRenamePalette(editingPalette.id, name);
+              if (value !== editingPalette.value) onSetPaletteValue(editingPalette.id, value);
+            }
+            setEditingPalette(null);
+          }}
+          onClose={() => setEditingPalette(null)}
+        />
+      )}
     </aside>
+  );
+}
+
+/// Formulário inline de criação/edição de paleta (issue 21).
+function PaletteForm({
+  palette,
+  onSave,
+  onClose,
+}: {
+  palette: PaletteInfo;
+  onSave: (name: string, value: string) => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(palette.name);
+  const [value, setValue] = useState(palette.value);
+  return (
+    <form
+      aria-label="Editar paleta"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (name.trim() && value.trim()) onSave(name.trim(), value.trim());
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-app/70"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        className="flex w-[280px] flex-col gap-2 rounded-lg border border-line bg-surface p-3"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <p className="text-[10px] tracking-[0.08em] text-muted uppercase">
+          {palette.id < 0 ? "Nova paleta" : `Paleta · ${palette.type}`}
+        </p>
+        <input
+          autoFocus
+          aria-label="Nome da paleta"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          className="h-7 rounded border border-line bg-field px-2 text-[10px] text-ink"
+        />
+        <input
+          aria-label="Valor da paleta"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          className="h-7 rounded border border-line bg-field px-2 font-mono text-[10px] text-ink"
+        />
+        <div className="flex gap-2">
+          <button
+            type="submit"
+            className="h-7 flex-1 cursor-pointer rounded bg-edit text-[10px] font-medium text-app uppercase"
+          >
+            Salvar
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-7 cursor-pointer rounded border border-line bg-control px-3 text-[10px] text-dim"
+          >
+            Cancelar
+          </button>
+        </div>
+      </div>
+    </form>
   );
 }
 

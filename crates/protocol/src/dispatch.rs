@@ -157,6 +157,23 @@ pub enum EditRequest {
         page: Option<u32>,
         slot: Option<u32>,
     },
+    /// Edição de paletas do pool (issue 21).
+    PaletteCreate {
+        palette_type: String,
+        name: String,
+        value: String,
+    },
+    PaletteRename {
+        id: u32,
+        name: String,
+    },
+    PaletteSetValue {
+        id: u32,
+        value: String,
+    },
+    PaletteDelete {
+        id: u32,
+    },
     /// UPDATE do console (issue 13): grava os canais alterados na cena carregada.
     ProgrammerUpdate {
         scene: u32,
@@ -991,6 +1008,40 @@ pub fn apply_command_ctx(
             timer.programmer_clear_values();
             events.push(programmer_state(timer));
         }
+        Command::PaletteCreate {
+            palette_type,
+            name,
+            value,
+        } => {
+            context.request = Some(ProjectRequest::Edit(EditRequest::PaletteCreate {
+                palette_type: palette_type.clone(),
+                name: name.clone(),
+                value: value.clone(),
+            }));
+        }
+        Command::PaletteRename { id, name } => {
+            if name.trim().is_empty() {
+                error(&mut events, "nome vazio".to_string());
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::PaletteRename {
+                    id: *id,
+                    name: name.clone(),
+                }));
+            }
+        }
+        Command::PaletteSetValue { id, value } => {
+            if value.trim().is_empty() {
+                error(&mut events, "valor vazio".to_string());
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::PaletteSetValue {
+                    id: *id,
+                    value: value.clone(),
+                }));
+            }
+        }
+        Command::PaletteDelete { id } => {
+            context.request = Some(ProjectRequest::Edit(EditRequest::PaletteDelete { id: *id }));
+        }
         Command::ProgrammerSetDimmer { value } => {
             timer.programmer_set_dimmer(*value);
             events.push(programmer_state(timer));
@@ -1768,6 +1819,38 @@ mod tests {
                 },
             ]
         );
+
+        // Edição de paletas do pool (issue 21): pedidos tipados; vazio é erro.
+        context.request = None;
+        apply_command_ctx(
+            &Command::PaletteCreate {
+                palette_type: "Color".into(),
+                name: "Azul".into(),
+                value: "#0000FF".into(),
+            },
+            &mut timer,
+            &mut context,
+            3,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::PaletteCreate {
+                palette_type: "Color".into(),
+                name: "Azul".into(),
+                value: "#0000FF".into(),
+            }))
+        );
+        context.request = None;
+        apply_command_ctx(
+            &Command::PaletteSetValue {
+                id: 0,
+                value: "".into(),
+            },
+            &mut timer,
+            &mut context,
+            4,
+        );
+        assert!(context.request.is_none());
 
         // STORE → pedido tipado com os valores staged.
         apply_command_ctx(

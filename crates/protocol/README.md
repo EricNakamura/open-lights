@@ -64,7 +64,11 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `programmer.clear_selection` | — | Limpa a seleção |
 | `programmer.set_value` | `fixture, channel, value` | Valor cru no canal relativo da fixture |
 | `programmer.reset_value` | `fixture, channel?` | Solta um canal (ou todos da fixture) |
-| `programmer.apply_palette` | `id` | Aplica a paleta nos selecionados (Dimmer/Color/Pan/Tilt/PanTilt) |
+| `programmer.apply_palette` | `id` | Aplica a paleta nos selecionados (Dimmer/Color/Pan/Tilt/PanTilt/Shutter/Gobo/Zoom) |
+| `palette.create` | `palette_type, name, value` | Cria paleta no pool (issue 21); reemite `palettes.list` |
+| `palette.rename` | `id, name` | Renomeia a paleta |
+| `palette.set_value` | `id, value` | Troca o valor cru da paleta |
+| `palette.delete` | `id` | Apaga a paleta |
 | `programmer.set_dimmer` | `value` | Dimmer (master + heads) da seleção |
 | `programmer.set_color` | `red, green, blue, white` | RGBW da seleção (W só onde existe) |
 | `programmer.set_pan_tilt` | `pan?, tilt?` (graus) | Pan/Tilt da seleção (degrees→DMX pela def) |

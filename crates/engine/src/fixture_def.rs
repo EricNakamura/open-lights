@@ -21,6 +21,7 @@ pub struct Channel {
     pub name: String,
     pub preset: Option<String>,
     pub default: Option<String>,
+    pub channel_type: Option<String>,
     /// `Group`/`Colour`/`Capability` — preservados como árvore (R5).
     pub children: Vec<Node>,
 }
@@ -78,6 +79,7 @@ impl FixtureDef {
                 name: element.attr("Name").unwrap_or_default().to_string(),
                 preset: element.attr("Preset").map(str::to_string),
                 default: element.attr("Default").map(str::to_string),
+                channel_type: element.attr("Type").map(str::to_string),
                 children: element.children.clone(),
             })
             .collect();
@@ -153,6 +155,9 @@ impl FixtureDef {
             }
             if let Some(default) = &channel.default {
                 element.attrs.push(("Default".into(), default.clone()));
+            }
+            if let Some(channel_type) = &channel.channel_type {
+                element.attrs.push(("Type".into(), channel_type.clone()));
             }
             element.children = channel.children.clone();
             root.children.push(Node::Element(element));

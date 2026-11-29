@@ -628,6 +628,71 @@ pub fn group_delete(workspace: &mut Workspace, id: u32) -> Result<(), EditError>
     Ok(())
 }
 
+// ── Paletas (pools CORES/POSIÇÕES & EFEITOS, issue 21) ────────────────────
+
+fn palette_id(element: &Element) -> Option<u32> {
+    element.attr("ID").and_then(|value| value.parse().ok())
+}
+
+/// Cria uma paleta `<Palette ID Type Name Value/>` e devolve o id (issue 21).
+pub fn palette_create(workspace: &mut Workspace, kind: &str, name: &str, value: &str) -> u32 {
+    let id = workspace
+        .engine
+        .palettes
+        .iter()
+        .filter_map(palette_id)
+        .max()
+        .map_or(0, |max| max + 1);
+    let mut element = Element::new("Palette");
+    element.attrs.push(("ID".into(), id.to_string()));
+    element.attrs.push(("Type".into(), kind.to_string()));
+    element.attrs.push(("Name".into(), name.trim().to_string()));
+    element.attrs.push(("Value".into(), value.trim().to_string()));
+    workspace.engine.palettes.push(element);
+    id
+}
+
+fn palette_mut<'a>(workspace: &'a mut Workspace, id: u32) -> Result<&'a mut Element, EditError> {
+    workspace
+        .engine
+        .palettes
+        .iter_mut()
+        .find(|element| palette_id(element) == Some(id))
+        .ok_or_else(|| EditError::Invalid(format!("paleta {id} não existe")))
+}
+
+/// Renomeia a paleta (issue 21).
+pub fn palette_rename(workspace: &mut Workspace, id: u32, name: &str) -> Result<(), EditError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(EditError::Invalid("nome vazio".into()));
+    }
+    set_attr(palette_mut(workspace, id)?, "Name", name);
+    Ok(())
+}
+
+/// Troca o valor cru da paleta (issue 21).
+pub fn palette_set_value(workspace: &mut Workspace, id: u32, value: &str) -> Result<(), EditError> {
+    if value.trim().is_empty() {
+        return Err(EditError::Invalid("valor vazio".into()));
+    }
+    set_attr(palette_mut(workspace, id)?, "Value", value.trim());
+    Ok(())
+}
+
+/// Apaga a paleta (issue 21).
+pub fn palette_delete(workspace: &mut Workspace, id: u32) -> Result<(), EditError> {
+    let before = workspace.engine.palettes.len();
+    workspace
+        .engine
+        .palettes
+        .retain(|element| palette_id(element) != Some(id));
+    if workspace.engine.palettes.len() == before {
+        return Err(EditError::Invalid(format!("paleta {id} não existe")));
+    }
+    Ok(())
+}
+
 // ── Console (páginas de playback, issue 12) ────────────────────────────────
 
 /// Slots por página de console (o design mostra 48).
@@ -1528,6 +1593,30 @@ mod tests {
         assert_eq!(params.attr("outputUni"), None);
         assert_eq!(params.attr("transmitMode"), Some("Standard"));
         assert_eq!(Workspace::load(&saved).unwrap().save(), saved); // R1
+    }
+
+    #[test]
+    fn palette_create_rename_set_value_and_delete() {
+        let mut workspace = legacy();
+        let id = palette_create(&mut workspace, "Color", " Azul ", "#0000FF");
+        let saved = workspace.save();
+        assert!(saved.contains("<Palette ID=\""));
+        assert_eq!(Workspace::load(&saved).unwrap().save(), saved); // R1
+
+        palette_rename(&mut workspace, id, "Azul Forte").unwrap();
+        palette_set_value(&mut workspace, id, "#1020FF").unwrap();
+        let element = workspace
+            .engine
+            .palettes
+            .iter()
+            .find(|element| element.attr("ID") == Some(id.to_string().as_str()))
+            .expect("paleta");
+        assert_eq!(element.attr("Name"), Some("Azul Forte"));
+        assert_eq!(element.attr("Value"), Some("#1020FF"));
+        assert!(palette_rename(&mut workspace, id, "  ").is_err());
+        assert!(palette_set_value(&mut workspace, 99, "x").is_err());
+        palette_delete(&mut workspace, id).unwrap();
+        assert!(palette_delete(&mut workspace, id).is_err());
     }
 
     #[test]

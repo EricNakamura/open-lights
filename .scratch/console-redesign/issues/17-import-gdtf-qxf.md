@@ -1,8 +1,15 @@
 # Importar .GDTF / .QXF
 
 Type: implement
-Status: in progress (`.QXF` feito; `.GDTF` pendente)
+Status: done (29/nov/2026) — **.QXF-only; GDTF fora do v1 (decisão do Eric)**
 Blocked by: —
+
+## Relatório final — 29/nov/2026
+
+- **Decisão do Eric**: fechar a issue como **.QXF-only**. O `.GDTF` fica fora do v1 — exigiria leitor de ZIP (nenhum no repo; `flate2` só transitivo via `png`), envio binário/base64 no WS (a UI lê `File.text()`) e a tabela de atributos do fork (`plugins/gdtf`, que não está neste repo).
+- **Mudou nesta data**: rótulo do dropzone da Library alinhado ao que existe — "+ Importar .QXF" (antes prometia GDTF) e `title` diz "GDTF fora do v1 (issue 17)".
+- **Verificação**: `npm --prefix ui test` e `npx tsc -b` na rodada final (87 verdes, limpo).
+- **Próximo**: nil — fechada. Se o GDTF voltar: nova issue com leitor de zip + base64 + tabela de atributos.
 
 ## Relatório — 26/nov/2026 (`.QXF`)
 

@@ -265,6 +265,19 @@ pub enum Command {
     ProgrammerResetValue { fixture: u32, channel: Option<u32> },
     #[serde(rename = "programmer.apply_palette")]
     ProgrammerApplyPalette { id: u32 },
+    /// Edição de paletas no pool do console (issue 21).
+    #[serde(rename = "palette.create")]
+    PaletteCreate {
+        palette_type: String,
+        name: String,
+        value: String,
+    },
+    #[serde(rename = "palette.rename")]
+    PaletteRename { id: u32, name: String },
+    #[serde(rename = "palette.set_value")]
+    PaletteSetValue { id: u32, value: String },
+    #[serde(rename = "palette.delete")]
+    PaletteDelete { id: u32 },
     #[serde(rename = "programmer.set_dimmer")]
     ProgrammerSetDimmer { value: u8 },
     #[serde(rename = "programmer.set_color")]
@@ -411,6 +424,10 @@ impl Command {
             Command::ProgrammerSetValue { .. } => "programmer.set_value",
             Command::ProgrammerResetValue { .. } => "programmer.reset_value",
             Command::ProgrammerApplyPalette { .. } => "programmer.apply_palette",
+            Command::PaletteCreate { .. } => "palette.create",
+            Command::PaletteRename { .. } => "palette.rename",
+            Command::PaletteSetValue { .. } => "palette.set_value",
+            Command::PaletteDelete { .. } => "palette.delete",
             Command::ProgrammerSetDimmer { .. } => "programmer.set_dimmer",
             Command::ProgrammerSetColor { .. } => "programmer.set_color",
             Command::ProgrammerSetPanTilt { .. } => "programmer.set_pan_tilt",

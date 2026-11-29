@@ -160,11 +160,11 @@ export function Library({
       <button
         type="button"
         onClick={() => fileInput.current?.click()}
-        title="Importa um `.qxf` para o catálogo (o host grava e recarrega); GDTF pendente (issue 17)"
+        title="Importa um `.qxf` para o catálogo (o host grava e recarrega). GDTF fora do v1 (issue 17)"
         className="flex cursor-pointer flex-col items-center gap-1 rounded-lg border border-dashed border-track px-3 py-3 hover:border-edit"
       >
         <span className="text-[10.5px] font-medium tracking-[0.08em] text-ink-label uppercase">
-          + Importar .GDTF / .QXF
+          + Importar .QXF
         </span>
         <span className="text-[10px] text-dim">toque para escolher um arquivo .qxf</span>
       </button>

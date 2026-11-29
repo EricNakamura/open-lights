@@ -294,6 +294,48 @@ describe("SHOW · LIVE (S1)", () => {
     expect(sent).toContainEqual({ cmd: "programmer.apply_palette", id: 1 });
   });
 
+  it("editar paleta pelo menu do pool: renomear, valor e apagar (issue 21)", () => {
+    const { container, sent } = setup();
+    const swatch = container.querySelector('[aria-label="Cor Branco Quente"]') as HTMLElement;
+    act(() =>
+      swatch.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+    );
+    const menuItem = (label: string): HTMLElement | undefined =>
+      [...container.querySelectorAll('[role="menuitem"]')].find(
+        (item) => item.textContent === label,
+      ) as HTMLElement | undefined;
+
+    // Editar…: formulário com nome/valor; Salvar emite rename + set_value.
+    act(() => menuItem("Editar…")!.click());
+    const form = container.querySelector('[aria-label="Editar paleta"]')!;
+    const input = form.querySelector('input[aria-label="Nome da paleta"]') as HTMLInputElement;
+    const value = form.querySelector('input[aria-label="Valor da paleta"]') as HTMLInputElement;
+    expect(input.value).toBe("Branco Quente");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(input, "Branco Frio");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      setter.call(value, "#FFFFFF");
+      value.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    expect(sent).toContainEqual({ cmd: "palette.rename", id: 0, name: "Branco Frio" });
+    expect(sent).toContainEqual({ cmd: "palette.set_value", id: 0, value: "#FFFFFF" });
+
+    // Apagar: 1º toque só arma; confirmar emite (a confirmação é nas posições).
+    const positionButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "DOWN CENTER",
+    )!;
+    act(() =>
+      positionButton.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+    );
+    act(() => menuItem("Apagar")!.click());
+    expect(sent).not.toContainEqual({ cmd: "palette.delete", id: 1 });
+    const confirm = container.querySelector('[aria-label="Confirmar apagar paleta 1"]')!;
+    act(() => (confirm as HTMLElement).click());
+    expect(sent).toContainEqual({ cmd: "palette.delete", id: 1 });
+  });
+
   it("pools de grupos: + nomeia e cria o grupo", () => {
     const { container, sent } = setup();
     act(() =>
