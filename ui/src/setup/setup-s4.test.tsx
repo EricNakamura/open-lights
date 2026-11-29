@@ -309,6 +309,33 @@ describe("SETUP · TÉCNICO + modais (S4)", () => {
     ]);
   });
 
+  it("trocar modo DMX em lote com seletor (issue 23)", () => {
+    const fixtures = [
+      fixture({ id: 0, name: "A", address: 0, channels: 3, mode: "3ch" }),
+      fixture({ id: 1, name: "B", address: 3, channels: 7, mode: "7ch" }),
+    ];
+    const { container, sent } = setup({ fixtures, groups: [] });
+    openTechnical(container);
+
+    act(() => (container.querySelector('[aria-label="Selecionar A"]') as HTMLElement).click());
+    act(() => (container.querySelector('[aria-label="Selecionar B"]') as HTMLElement).click());
+    act(() => button(container, "Trocar modo DMX").click());
+
+    const dialog = container.querySelector('[aria-label="Trocar modo DMX em lote"]')!;
+    const select = dialog.querySelector('select[aria-label="Modo destino"]') as HTMLSelectElement;
+    expect([...select.options].map((option) => option.value)).toEqual(["3ch", "7ch"]);
+    act(() => {
+      select.value = "7ch";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    act(() => button(dialog as HTMLElement, "Aplicar").click());
+
+    expect(sent).toContainEqual({ cmd: "fixture.set_mode", id: 0, mode: "7ch" });
+    // B já está em 7ch: não recebe comando redundante.
+    expect(sent).not.toContainEqual({ cmd: "fixture.set_mode", id: 1, mode: "7ch" });
+    expect(sent).toContainEqual({ cmd: "query.fixtures" });
+  });
+
   it("conflito aparece na tabela e reusa o alerta da S3", () => {
     const fixtures = [
       ...PAR_RGBW,

@@ -110,6 +110,13 @@ function TechRow({
   // Excluir em 2 toques (issue 40) — `fixture.delete` limpa cenas, sem undo.
   const [armed, setArmed] = useState(false);
 
+  // ChannelModifiers da definição — colunas somente-leitura (issue 23).
+  const channels = fixture.modifiers ?? [];
+  const hasPanInvert = channels.some((mods) => mods.includes("Pan:Invert"));
+  const hasTiltInvert = channels.some((mods) => mods.includes("Tilt:Invert"));
+  const hasSwap = channels.some((mods) => mods.some((mod) => mod.endsWith(":Swap") || mod === "Swap"));
+  const hasCurve = channels.some((mods) => mods.some((mod) => mod.endsWith(":Curve") || mod === "Curve"));
+
   useEffect(() => setName(fixture.name), [fixture.name]);
   useEffect(
     () => setPatch(formatPatch(fixture.universe, fixture.address)),
@@ -219,23 +226,16 @@ function TechRow({
       </td>
       <td className="px-2 py-1.5 font-mono text-[10px] text-dim">{fixture.channels} ch</td>
       <td className="px-2 py-1.5">
-        <DisabledCheck label={`Inverter pan de ${label}`} />
+        <span className="font-mono text-[10px] text-edit" aria-label={`Inverter pan de ${label}`}>{hasPanInvert ? "✓" : "—"}</span>
       </td>
       <td className="px-2 py-1.5">
-        <DisabledCheck label={`Inverter tilt de ${label}`} />
+        <span className="font-mono text-[10px] text-edit" aria-label={`Inverter tilt de ${label}`}>{hasTiltInvert ? "✓" : "—"}</span>
       </td>
       <td className="px-2 py-1.5">
-        <DisabledCheck label={`Swapar pan/tilt de ${label}`} />
+        <span className="font-mono text-[10px] text-edit" aria-label={`Swapar pan/tilt de ${label}`}>{hasSwap ? "✓" : "—"}</span>
       </td>
       <td className="px-2 py-1.5">
-        <select
-          disabled
-          title="TODO issue 23"
-          aria-label={`Curva dimmer de ${label}`}
-          className="h-6 w-full rounded border border-line bg-field px-1 text-[10px] text-dim"
-        >
-          <option>Linear</option>
-        </select>
+        <span className="font-mono text-[10px] text-dim" aria-label={`Curva dimmer de ${label}`}>{hasCurve ? "Curve" : "Linear"}</span>
       </td>
       <td className="px-2 py-1.5">
         <div className="flex items-center gap-1">
@@ -290,17 +290,5 @@ function TechRow({
         </div>
       </td>
     </tr>
-  );
-}
-
-function DisabledCheck({ label }: { label: string }) {
-  return (
-    <input
-      type="checkbox"
-      disabled
-      title="TODO issue 23"
-      aria-label={label}
-      className="h-3.5 w-3.5 accent-edit"
-    />
   );
 }

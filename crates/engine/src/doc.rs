@@ -27,6 +27,8 @@ pub struct ChannelInfo {
     /// `<Capability Preset Min Max>` do canal, na ordem do arquivo — paletas
     /// `Shutter` (issue 21).
     pub capabilities: Vec<ChannelCapability>,
+    /// `<ChannelModifier>` da definição (issue 23): inversão/swap/curva.
+    pub modifiers: Vec<crate::fixture_def::ChannelModifier>,
 }
 
 /// Uma `<Capability>` do canal do `.qxf` (`Preset` pelo nome, faixa DMX).
@@ -85,6 +87,35 @@ pub struct RuntimeFixture {
 }
 
 impl RuntimeFixture {
+    /// Aplica os `<ChannelModifier>` da definição a um valor escrito (issue
+    /// 23): Invert = 255-v; Curve = curva quadrática (applyCurve do fork);
+    /// Swap é resolvido pelo par Pan/Tilt no chamador.
+    pub fn apply_modifiers(&self, channel: usize, value: u8) -> u8 {
+        let Some(info) = self.channel_info.get(channel) else {
+            return value;
+        };
+        let mut value = value;
+        for modifier in &info.modifiers {
+            match modifier {
+                crate::fixture_def::ChannelModifier::Invert => value = 255 - value,
+                crate::fixture_def::ChannelModifier::Curve => {
+                    let normalized = value as f32 / 255.0;
+                    value = (normalized * normalized * 255.0).round() as u8;
+                }
+                crate::fixture_def::ChannelModifier::Swap => {}
+            }
+        }
+        value
+    }
+
+    /// Canal relativo com `Swap` (troca Pan↔Tilt na escrita).
+    pub fn swaps(&self, channel: usize) -> bool {
+        self.channel_info.get(channel).is_some_and(|info| {
+            info.modifiers
+                .contains(&crate::fixture_def::ChannelModifier::Swap)
+        })
+    }
+
     /// Flags do `FadeChannel::autoDetect` para um canal relativo (spec §1.2).
     pub fn channel_flags(&self, channel: u32) -> u32 {
         let index = channel as usize;
@@ -472,6 +503,7 @@ fn channel_info_for(def: &FixtureDef, mode_name: &str, channels: usize) -> Vec<C
                             .and_then(|value| value.trim().parse().ok())
                             .unwrap_or(0),
                         capabilities: channel_capabilities(channel),
+                        modifiers: channel.modifiers(),
                     }
                 })
                 .unwrap_or(ChannelInfo {
@@ -480,6 +512,7 @@ fn channel_info_for(def: &FixtureDef, mode_name: &str, channels: usize) -> Vec<C
                     lsb: false,
                     default: 0,
                     capabilities: Vec::new(),
+                    modifiers: Vec::new(),
                 })
         })
         .collect()
@@ -567,6 +600,7 @@ fn generic_dimmer_info(channels: usize) -> Vec<ChannelInfo> {
             lsb: false,
             default: 0,
             capabilities: Vec::new(),
+            modifiers: Vec::new(),
         })
         .collect()
 }

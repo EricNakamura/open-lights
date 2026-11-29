@@ -668,6 +668,10 @@ pub struct FixtureInfo {
     pub mode: String,
     pub manufacturer: String,
     pub model: String,
+    /// `<ChannelModifier>` da definição por canal (issue 23), na ordem:
+    /// `"Invert"`, `"Swap"`, `"Curve"` por canal relativo.
+    #[serde(default)]
+    pub modifiers: Vec<Vec<String>>,
 }
 
 /// Grupo de fixture (`<FixtureGroup>`): fixtures únicas na ordem dos heads.

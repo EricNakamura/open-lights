@@ -961,6 +961,30 @@ fn fixtures_list(timer: &MasterTimer) -> Event {
                 mode: fixture.mode.clone(),
                 manufacturer: fixture.manufacturer.clone(),
                 model: fixture.model.clone(),
+                modifiers: fixture
+                    .channel_info
+                    .iter()
+                    .map(|info| {
+                        let group = match info.group {
+                            openlights_engine::channel_preset::Group::Pan => "Pan:",
+                            openlights_engine::channel_preset::Group::Tilt => "Tilt:",
+                            openlights_engine::channel_preset::Group::Intensity => "Dimmer:",
+                            _ => "",
+                        };
+                        let mut mods: Vec<String> = info
+                            .modifiers
+                            .iter()
+                            .map(|modifier| format!("{modifier:?}"))
+                            .collect();
+                        if !group.is_empty() && !mods.is_empty() {
+                            mods = mods
+                                .into_iter()
+                                .map(|modifier| format!("{group}{modifier}"))
+                                .collect();
+                        }
+                        mods
+                    })
+                    .collect(),
             })
             .collect(),
     }

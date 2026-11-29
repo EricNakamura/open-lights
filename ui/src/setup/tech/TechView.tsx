@@ -66,6 +66,20 @@ export function TechView({
     });
   };
 
+  // Trocar modo em lote (issue 23): união dos modos das fixtures selecionadas.
+  const modes = [
+    ...new Set(rows.filter((fixture) => selected.has(fixture.id)).map((fixture) => fixture.mode)),
+  ];
+  const setModeForSelected = (mode: string) => {
+    for (const fixture of rows) {
+      if (selected.has(fixture.id) && fixture.mode !== mode) {
+        client.send({ cmd: "fixture.set_mode", id: fixture.id, mode });
+      }
+    }
+    client.send({ cmd: "query.fixtures" });
+    setSelected(new Set());
+  };
+
   // Regra do lote: por universo, o primeiro bloco livre que caiba todos os
   // selecionados (ignorando os próprios selecionados), na ordem das linhas.
   // Se não couber, mantém o menor endereço atual como base.
@@ -97,7 +111,13 @@ export function TechView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pt-4 pb-3">
-      <BulkBar count={selected.size} onResequence={resequenceSelected} onDelete={deleteSelected} />
+      <BulkBar
+        count={selected.size}
+        modes={modes}
+        onResequence={resequenceSelected}
+        onDelete={deleteSelected}
+        onSetMode={setModeForSelected}
+      />
       <TechTable
         fixtures={fixtures}
         defs={defs}

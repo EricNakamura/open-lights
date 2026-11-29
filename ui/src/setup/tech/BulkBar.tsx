@@ -4,14 +4,21 @@ import { useState } from "react";
 
 export function BulkBar({
   count,
+  modes,
   onResequence,
   onDelete,
+  onSetMode,
 }: {
   count: number;
+  /// Modos disponíveis nas fixtures selecionadas (união).
+  modes: string[];
   onResequence: () => void;
   onDelete: () => void;
+  onSetMode: (mode: string) => void;
 }) {
   const disabled = count === 0;
+  const [modeOpen, setModeOpen] = useState(false);
+  const [targetMode, setTargetMode] = useState("");
   // Excluir em lote em 2 toques (issue 40): `fixture.delete` limpa cenas, sem undo.
   const [armed, setArmed] = useState(false);
   return (
@@ -19,13 +26,19 @@ export function BulkBar({
       <span className="mr-2 text-[10px] font-medium tracking-[0.06em] text-edit uppercase">
         {count} {count === 1 ? "selecionado" : "selecionados"}
       </span>
-      <BulkButton disabled title="TODO issue 23">
+      <BulkButton disabled title="Definição da fixture (ChannelModifier)">
         Inverter pan
       </BulkButton>
-      <BulkButton disabled title="TODO issue 23">
+      <BulkButton disabled title="Definição da fixture (ChannelModifier)">
         Inverter tilt
       </BulkButton>
-      <BulkButton disabled title="TODO issue 23">
+      <BulkButton
+        disabled={disabled || modes.length === 0}
+        onClick={() => {
+          setTargetMode(modes[0] ?? "");
+          setModeOpen(true);
+        }}
+      >
         Trocar modo DMX
       </BulkButton>
       <BulkButton disabled={disabled} onClick={onResequence}>
@@ -68,6 +81,51 @@ export function BulkBar({
         </button>
       )}
       <span className="ml-auto text-[9px] text-dim">esc para limpar a seleção</span>
+      {modeOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-app/70" onClick={() => setModeOpen(false)}>
+          <div
+            role="dialog"
+            aria-label="Trocar modo DMX em lote"
+            className="flex w-[280px] flex-col gap-3 rounded-lg border border-line bg-surface p-4"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <p className="text-[10px] tracking-[0.08em] text-muted uppercase">
+              Modo destino · {count} {count === 1 ? "aparelho" : "aparelhos"}
+            </p>
+            <select
+              aria-label="Modo destino"
+              value={targetMode}
+              onChange={(event) => setTargetMode(event.target.value)}
+              className="h-8 rounded border border-line bg-field px-2 text-[10px] text-ink"
+            >
+              {modes.map((mode) => (
+                <option key={mode} value={mode}>
+                  {mode}
+                </option>
+              ))}
+            </select>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onSetMode(targetMode);
+                  setModeOpen(false);
+                }}
+                className="h-7 flex-1 cursor-pointer rounded bg-edit text-[10px] font-medium text-app uppercase"
+              >
+                Aplicar
+              </button>
+              <button
+                type="button"
+                onClick={() => setModeOpen(false)}
+                className="h-7 cursor-pointer rounded border border-line bg-control px-3 text-[10px] text-dim"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

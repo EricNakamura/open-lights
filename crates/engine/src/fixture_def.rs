@@ -22,7 +22,9 @@ pub struct Channel {
     pub preset: Option<String>,
     pub default: Option<String>,
     pub channel_type: Option<String>,
-    /// `Group`/`Colour`/`Capability` — preservados como árvore (R5).
+    /// `Group`/`Colour`/`Capability`/`ChannelModifier` — preservados como
+    /// árvore (R5). Os modifiers da definição (issue 23) são os filhos
+    /// `<ChannelModifier>` aqui dentro.
     pub children: Vec<Node>,
 }
 
@@ -203,6 +205,42 @@ fn text_of(element: &Element, child_name: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Modificadores da definição (issue 23: os `<ChannelModifier>` de um
+/// `<Channel>` do `.qxf`). O formato do fork usa `Modifier` (aceito também
+/// `Type`); nomes desconhecidos são ignorados mas preservados no XML.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelModifier {
+    Invert,
+    Swap,
+    Curve,
+}
+
+impl Channel {
+    pub fn modifiers(&self) -> Vec<ChannelModifier> {
+        self.children
+            .iter()
+            .filter_map(|node| {
+                let Node::Element(element) = node else {
+                    return None;
+                };
+                if element.name != "ChannelModifier" {
+                    return None;
+                }
+                let raw = element
+                    .attr("Modifier")
+                    .or_else(|| element.attr("Type"))?
+                    .to_ascii_lowercase();
+                match raw.as_str() {
+                    "invert" => Some(ChannelModifier::Invert),
+                    "swap" => Some(ChannelModifier::Swap),
+                    "curve" | "ramp" => Some(ChannelModifier::Curve),
+                    _ => None,
+                }
+            })
+            .collect()
+    }
+}
+
 fn text_element(name: &str, text: &str) -> Node {
     let mut element = Element::new(name);
     element.children.push(Node::Text(text.to_string()));
@@ -271,6 +309,27 @@ mod tests {
         assert!(channel.children.iter().any(
             |node| matches!(node, Node::Element(e) if e.name == "Capability" && e.attr("Max") == Some("255"))
         ));
+    }
+
+    #[test]
+    fn channel_modifiers_from_def_apply_to_dmx() {
+        let source = r#"<?xml version="1.0"?>
+<!DOCTYPE FixtureDefinition>
+<FixtureDefinition xmlns="x">
+<Manufacturer>Test</Manufacturer><Model>Mod</Model><Type>Other</Type>
+<Channel Name="Dimmer" Preset="IntensityDimmer"><ChannelModifier Modifier="Invert"/><ChannelModifier Modifier="Curve"/></Channel>
+<Channel Name="Pan" Preset="PositionPan"><ChannelModifier Type="Swap"/></Channel>
+<Mode Name="2ch"><Channel Number="0">Dimmer</Channel><Channel Number="1">Pan</Channel></Mode>
+</FixtureDefinition>"#;
+        let def = FixtureDef::load(source).unwrap();
+        assert_eq!(
+            def.channels[0].modifiers(),
+            vec![ChannelModifier::Invert, ChannelModifier::Curve]
+        );
+        assert_eq!(def.channels[1].modifiers(), vec![ChannelModifier::Swap]);
+        // Round-trip: os modifiers sobrevivem ao save (R5).
+        let reloaded = FixtureDef::load(&def.save()).unwrap();
+        assert_eq!(reloaded.channels[0].modifiers(), def.channels[0].modifiers());
     }
 
     #[test]

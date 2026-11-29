@@ -714,6 +714,8 @@ impl MasterTimer {
             let Some(fixture) = self.doc.fixture(fixture_id) else {
                 continue;
             };
+            // ChannelModifiers da definição (issue 23) — aplicados antes do GM.
+            let value = fixture.apply_modifiers(channel as usize, value);
             let address =
                 fixture.universe as usize * 512 + fixture.address as usize + channel as usize;
             by_universe

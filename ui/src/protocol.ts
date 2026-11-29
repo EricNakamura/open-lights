@@ -67,6 +67,8 @@ export interface FixtureInfo {
   mode: string;
   manufacturer: string;
   model: string;
+  /// `<ChannelModifier>` da definição por canal (issue 23).
+  modifiers?: string[][];
 }
 
 export interface GroupInfo {
