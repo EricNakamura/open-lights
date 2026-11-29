@@ -275,6 +275,9 @@ pub enum Command {
         name: String,
         value: String,
     },
+    /// Captura um preset do programmer para o grupo de atributos (M4).
+    #[serde(rename = "palette.capture")]
+    PaletteCapture { group: String, name: String },
     #[serde(rename = "palette.rename")]
     PaletteRename { id: u32, name: String },
     #[serde(rename = "palette.set_value")]
@@ -442,6 +445,7 @@ impl Command {
             Command::ProgrammerResetValue { .. } => "programmer.reset_value",
             Command::ProgrammerApplyPalette { .. } => "programmer.apply_palette",
             Command::PaletteCreate { .. } => "palette.create",
+            Command::PaletteCapture { .. } => "palette.capture",
             Command::PaletteRename { .. } => "palette.rename",
             Command::PaletteSetValue { .. } => "palette.set_value",
             Command::PaletteDelete { .. } => "palette.delete",

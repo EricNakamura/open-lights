@@ -170,6 +170,11 @@ pub enum EditRequest {
         name: String,
         value: String,
     },
+    /// Captura o preset do group a partir do programmer (M4).
+    PaletteCapture {
+        group: String,
+        name: String,
+    },
     PaletteRename {
         id: u32,
         name: String,
@@ -1054,6 +1059,16 @@ pub fn apply_command_ctx(
                 name: name.clone(),
                 value: value.clone(),
             }));
+        }
+        Command::PaletteCapture { group, name } => {
+            if name.trim().is_empty() {
+                error(&mut events, "nome vazio".to_string());
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::PaletteCapture {
+                    group: group.clone(),
+                    name: name.clone(),
+                }));
+            }
         }
         Command::PaletteRename { id, name } => {
             if name.trim().is_empty() {
@@ -2220,13 +2235,30 @@ mod tests {
         );
         context.request = None;
         apply_command_ctx(
+            &Command::PaletteCapture {
+                group: "Position".into(),
+                name: "Pos 1".into(),
+            },
+            &mut timer,
+            &mut context,
+            4,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::PaletteCapture {
+                group: "Position".into(),
+                name: "Pos 1".into(),
+            }))
+        );
+        context.request = None;
+        apply_command_ctx(
             &Command::PaletteSetValue {
                 id: 0,
                 value: "".into(),
             },
             &mut timer,
             &mut context,
-            4,
+            5,
         );
         assert!(context.request.is_none());
 

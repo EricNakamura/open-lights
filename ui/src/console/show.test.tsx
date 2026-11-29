@@ -294,6 +294,58 @@ describe("SHOW · LIVE (S1)", () => {
     expect(sent).toContainEqual({ cmd: "programmer.apply_palette", id: 1 });
   });
 
+  it("capturar preset por grupo do programmer (M4)", () => {
+    const { container, sent } = setup();
+    // "+" do pool de CORES abre o formulário; nome + Capturar → palette.capture.
+    act(() => (container.querySelector('[aria-label="Adicionar cores"]') as HTMLElement).click());
+    const form = container.querySelector('form[aria-label="Editar paleta"]')!;
+    expect(form).toBeTruthy();
+    const name = form.querySelector('input[aria-label="Nome da paleta"]') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(name, "Azul Capturado");
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const group = form.querySelector('select[aria-label="Grupo do preset"]') as HTMLSelectElement;
+    expect(group.value).toBe("Color");
+    const capture = [...form.querySelectorAll("button")].find(
+      (button) => button.textContent === "Capturar",
+    )!;
+    act(() => capture.click());
+    expect(sent).toContainEqual({
+      cmd: "palette.capture",
+      group: "Color",
+      name: "Azul Capturado",
+    });
+
+    // Na seção de posições o grupo padrão é Position.
+    act(() =>
+      (container.querySelector('[aria-label="Adicionar posições & efeitos"]') as HTMLElement).click(),
+    );
+    const positionForm = container.querySelector('form[aria-label="Editar paleta"]')!;
+    const positionGroup = positionForm.querySelector(
+      'select[aria-label="Grupo do preset"]',
+    ) as HTMLSelectElement;
+    expect(positionGroup.value).toBe("Position");
+    act(() => {
+      positionGroup.value = "Focus";
+      positionGroup.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const positionName = positionForm.querySelector(
+      'input[aria-label="Nome da paleta"]',
+    ) as HTMLInputElement;
+    act(() => {
+      setter.call(positionName, "Foco Suave");
+      positionName.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() =>
+      ([...positionForm.querySelectorAll("button")].find(
+        (button) => button.textContent === "Capturar",
+      ) as HTMLElement).click(),
+    );
+    expect(sent).toContainEqual({ cmd: "palette.capture", group: "Focus", name: "Foco Suave" });
+  });
+
   it("editar paleta pelo menu do pool: renomear, valor e apagar (issue 21)", () => {
     const { container, sent } = setup();
     const swatch = container.querySelector('[aria-label="Cor Branco Quente"]') as HTMLElement;

@@ -792,6 +792,33 @@ pub fn palette_create(workspace: &mut Workspace, kind: &str, name: &str, value: 
     id
 }
 
+/// Cria um preset **capturado** (`Type` do grupo + `<AttributeValues>`), sem
+/// `Value` nativo — usado quando não há codificação do fork (ADR-0005).
+pub fn palette_create_with_attributes(
+    workspace: &mut Workspace,
+    kind: &str,
+    name: &str,
+    attributes: &[(String, f64)],
+) -> u32 {
+    let id = palette_create(workspace, kind, name, "");
+    if let Some(element) = workspace
+        .engine
+        .palettes
+        .iter_mut()
+        .find(|element| palette_id(element) == Some(id))
+    {
+        let mut block = Element::new("AttributeValues");
+        for (attribute, value) in attributes {
+            let mut child = Element::new("Attribute");
+            child.attrs.push(("Name".into(), attribute.clone()));
+            child.attrs.push(("Value".into(), value.to_string()));
+            block.children.push(Node::Element(child));
+        }
+        element.children.push(Node::Element(block));
+    }
+    id
+}
+
 fn palette_mut<'a>(workspace: &'a mut Workspace, id: u32) -> Result<&'a mut Element, EditError> {
     workspace
         .engine

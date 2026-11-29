@@ -102,6 +102,7 @@ export function ShowScreen({
         onCreatePalette={(palette_type, name, value) =>
           client.send({ cmd: "palette.create", palette_type, name, value })
         }
+        onCapturePalette={(group, name) => client.send({ cmd: "palette.capture", group, name })}
         onRenamePalette={(id, name) => client.send({ cmd: "palette.rename", id, name })}
         onSetPaletteValue={(id, value) => client.send({ cmd: "palette.set_value", id, value })}
         onDeletePalette={(id) => client.send({ cmd: "palette.delete", id })}

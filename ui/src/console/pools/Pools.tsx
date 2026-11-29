@@ -24,6 +24,7 @@ export function Pools({
   palettes,
   onApplyPalette,
   onCreatePalette,
+  onCapturePalette,
   onRenamePalette,
   onSetPaletteValue,
   onDeletePalette,
@@ -41,6 +42,7 @@ export function Pools({
   onApplyPalette: (id: number) => void;
   /// Edição de paletas no pool (issue 21).
   onCreatePalette: (kind: string, name: string, value: string) => void;
+  onCapturePalette: (group: string, name: string) => void;
   onRenamePalette: (id: number, name: string) => void;
   onSetPaletteValue: (id: number, value: string) => void;
   onDeletePalette: (id: number) => void;
@@ -50,6 +52,7 @@ export function Pools({
   const [menu, openMenu, closeMenu] = useContextMenu<GroupInfo>();
   const [paletteMenu, openPaletteMenu, closePaletteMenu] = useContextMenu<PaletteInfo>();
   const [editingPalette, setEditingPalette] = useState<PaletteInfo | null>(null);
+  const [paletteGroup, setPaletteGroup] = useState("Color");
   const [deletingPalette, setDeletingPalette] = useState<PaletteInfo | null>(null);
   const [renaming, setRenaming] = useState<{ id: number; name: string } | null>(null);
   const [deleting, setDeleting] = useState<GroupInfo | null>(null);
@@ -305,7 +308,10 @@ export function Pools({
         <SectionHead
           label="CORES"
           meta={`${colors.length}`}
-          onAdd={() => setEditingPalette({ id: -1, name: "", type: "Color", value: "#FFFFFF" })}
+          onAdd={() => {
+            setPaletteGroup("Color");
+            setEditingPalette({ id: -1, name: "", type: "Color", value: "#FFFFFF" });
+          }}
         />
         {colors.length === 0 ? (
           <Empty label="sem paletas no show" />
@@ -331,7 +337,10 @@ export function Pools({
         <SectionHead
           label="POSIÇÕES & EFEITOS"
           meta={`${positions.length}`}
-          onAdd={() => setEditingPalette({ id: -1, name: "", type: "Dimmer", value: "0" })}
+          onAdd={() => {
+            setPaletteGroup("Position");
+            setEditingPalette({ id: -1, name: "", type: "Dimmer", value: "0" });
+          }}
         />
         {positions.length === 0 ? (
           <Empty label="sem paletas no show" />
@@ -405,6 +414,8 @@ export function Pools({
       {editingPalette && (
         <PaletteForm
           palette={editingPalette}
+          defaultGroup={paletteGroup}
+          onCapture={onCapturePalette}
           onSave={(name, value) => {
             if (editingPalette.id < 0) {
               onCreatePalette(editingPalette.type, name, value);
@@ -422,17 +433,37 @@ export function Pools({
 }
 
 /// Formulário inline de criação/edição de paleta (issue 21).
+const PALETTE_GROUPS = [
+  "Dimmer",
+  "Position",
+  "Color",
+  "Gobo",
+  "Beam",
+  "Focus",
+  "Control",
+] as const;
+
 function PaletteForm({
   palette,
+  defaultGroup,
+  onCapture,
   onSave,
   onClose,
 }: {
   palette: PaletteInfo;
+  defaultGroup: string;
+  onCapture: (group: string, name: string) => void;
   onSave: (name: string, value: string) => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState(palette.name);
   const [value, setValue] = useState(palette.value);
+  const [group, setGroup] = useState(() =>
+    PALETTE_GROUPS.includes(defaultGroup as (typeof PALETTE_GROUPS)[number])
+      ? defaultGroup
+      : "Color",
+  );
+  const captured = palette.value === ""; // preset com <AttributeValues>
   return (
     <form
       aria-label="Editar paleta"
@@ -460,18 +491,49 @@ function PaletteForm({
           onChange={(event) => setName(event.target.value)}
           className="h-7 rounded border border-line bg-field px-2 text-[10px] text-ink"
         />
-        <input
-          aria-label="Valor da paleta"
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-          className="h-7 rounded border border-line bg-field px-2 font-mono text-[10px] text-ink"
-        />
+        {palette.id < 0 ? (
+          <select
+            aria-label="Grupo do preset"
+            value={group}
+            onChange={(event) => setGroup(event.target.value)}
+            className="h-7 rounded border border-line bg-field px-2 text-[10px] text-ink"
+          >
+            {PALETTE_GROUPS.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
+        ) : null}
+        {!captured && (
+          <input
+            aria-label="Valor da paleta"
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+            className="h-7 rounded border border-line bg-field px-2 font-mono text-[10px] text-ink"
+          />
+        )}
         <div className="flex gap-2">
+          {palette.id < 0 && (
+            <button
+              type="button"
+              disabled={!name.trim()}
+              onClick={() => {
+                onCapture(group, name.trim());
+                onClose();
+              }}
+              title="Captura os atributos do grupo na seleção do programmer"
+              className="h-7 flex-1 cursor-pointer rounded border border-edit text-[10px] font-medium text-edit uppercase disabled:cursor-not-allowed disabled:border-line disabled:text-dim"
+            >
+              Capturar
+            </button>
+          )}
           <button
             type="submit"
-            className="h-7 flex-1 cursor-pointer rounded bg-edit text-[10px] font-medium text-app uppercase"
+            disabled={!name.trim() || (!captured && !value.trim())}
+            className="h-7 flex-1 cursor-pointer rounded bg-edit text-[10px] font-medium text-app uppercase disabled:cursor-not-allowed disabled:bg-control disabled:text-dim"
           >
-            Salvar
+            {captured ? "Renomear" : "Salvar"}
           </button>
           <button
             type="button"

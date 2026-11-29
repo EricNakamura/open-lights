@@ -67,6 +67,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `programmer.reset_value` | `fixture, channel?` | Solta um canal (ou todos da fixture) |
 | `programmer.apply_palette` | `id` | Aplica a paleta nos selecionados (Dimmer/Color/Pan/Tilt/PanTilt/Shutter/Gobo/Zoom) |
 | `palette.create` | `palette_type, name, value` | Cria paleta no pool (issue 21); reemite `palettes.list` |
+| `palette.capture` | `group, name` | Captura os atributos do grupo na seleção como preset (nativo do fork quando cabe; `<AttributeValues>` quando não; ADR-0005) |
 | `palette.rename` | `id, name` | Renomeia a paleta |
 | `palette.set_value` | `id, value` | Troca o valor cru da paleta |
 | `palette.delete` | `id` | Apaga a paleta |

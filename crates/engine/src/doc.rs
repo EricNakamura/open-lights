@@ -191,7 +191,7 @@ impl RuntimeFixture {
                 } else {
                     270.0
                 };
-                (dmx as f64 * range / 65535.0 * 10.0).round() / 10.0
+                (dmx as f64 * range / max * 10.0).round() / 10.0
             }
             AttributeUnit::Percent => (dmx as f64 * 1000.0 / max).round() / 10.0,
         }

@@ -107,8 +107,9 @@ pub enum Attribute {
 
 impl Attribute {
     /// Preset QLC+ → atributo; `None` para `NoFunction`/desconhecido.
-    /// As variantes `*Fine` são o LSB do mesmo atributo e não entram aqui.
+    /// As variantes `*Fine` mapeiam para o **mesmo** atributo (são o LSB).
     pub fn from_preset(preset: &str) -> Option<Self> {
+        let preset = preset.strip_suffix("Fine").unwrap_or(preset);
         Some(match preset {
             "IntensityMasterDimmer" => Self::MasterDimmer,
             "IntensityDimmer" => Self::Dimmer,
@@ -406,7 +407,8 @@ mod tests {
             Some(Attribute::Strobe)
         );
         assert_eq!(Attribute::from_preset("NoFunction"), None);
-        assert_eq!(Attribute::from_preset("IntensityRedFine"), None);
+        assert_eq!(Attribute::from_preset("IntensityRedFine"), Some(Attribute::Red));
+        assert_eq!(Attribute::from_preset("PositionPanFine"), Some(Attribute::Pan));
     }
 
     #[test]

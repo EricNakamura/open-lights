@@ -743,6 +743,9 @@ fn apply_edit(
             timer.set_project_dirty(true);
             vec![palettes_list(workspace)]
         }
+        EditRequest::PaletteCapture { group, name } => {
+            palette_capture(workspace, timer, &group, &name)
+        }
         EditRequest::PaletteRename { id, name } => match edit::palette_rename(workspace, id, &name) {
             Ok(()) => {
                 timer.set_project_dirty(true);
@@ -906,6 +909,150 @@ fn reload_timer(
         new_timer.set_mode(Mode::Operate);
     }
     *timer = new_timer;
+}
+
+/// Captura um preset do programmer para o grupo de atributos (M4, ADR-0005):
+/// usa a codificação nativa do fork quando o grupo cabe nela (PanTilt, Color,
+/// Dimmer, Gobo, Zoom) e `<AttributeValues>` quando não (Focus/Beam/Control e
+/// grupos com múltiplos atributos sem codificação).
+fn palette_capture(
+    workspace: &mut Workspace,
+    timer: &mut MasterTimer,
+    group: &str,
+    name: &str,
+) -> Vec<Event> {
+    use openlights_engine::edit;
+    use openlights_engine::fixture_features::{Attribute, FeatureGroup};
+    let error = |reason: String| {
+        vec![Event::Error {
+            command: "edit".into(),
+            reason,
+        }]
+    };
+    if name.trim().is_empty() {
+        return error("nome vazio".to_string());
+    }
+    let pages = timer.programmer_attribute_pages();
+    let Some(page) = pages.iter().find(|page| page.group.as_str() == group) else {
+        return error(format!("nenhum atributo de {group} na seleção"));
+    };
+    let value_of = |attribute: Attribute| -> Option<f64> {
+        page.attributes
+            .iter()
+            .find(|entry| entry.attribute == attribute)
+            .and_then(|entry| entry.values.first().map(|(_, _, value)| *value))
+    };
+    let percent_to_dmx = |value: f64| (value.clamp(0.0, 100.0) / 100.0 * 255.0).round() as u32;
+
+    let mut native: Option<(&str, String)> = None;
+    match page.group {
+        FeatureGroup::Position => {
+            let pan = value_of(Attribute::Pan);
+            let tilt = value_of(Attribute::Tilt);
+            if pan.is_some() || tilt.is_some() {
+                native = Some((
+                    "PanTilt",
+                    format!(
+                        "{},{}",
+                        pan.unwrap_or(0.0).round() as i32,
+                        tilt.unwrap_or(0.0).round() as i32
+                    ),
+                ));
+            }
+        }
+        FeatureGroup::Color => {
+            let rgbw = [
+                value_of(Attribute::Red),
+                value_of(Attribute::Green),
+                value_of(Attribute::Blue),
+                value_of(Attribute::White),
+            ];
+            if rgbw.iter().any(Option::is_some) {
+                let channel = |value: Option<f64>| -> u32 {
+                    (value.unwrap_or(0.0).clamp(0.0, 100.0) / 100.0 * 255.0).round() as u32
+                };
+                let (red, green, blue, white) = (
+                    channel(rgbw[0]),
+                    channel(rgbw[1]),
+                    channel(rgbw[2]),
+                    channel(rgbw[3]),
+                );
+                let extra = [
+                    white,
+                    channel(value_of(Attribute::Amber)),
+                    channel(value_of(Attribute::Uv)),
+                ];
+                let value = if extra.iter().any(|value| *value > 0) {
+                    format!(
+                        "#{red:02X}{green:02X}{blue:02X}{:02X}{:02X}{:02X}",
+                        extra[0], extra[1], extra[2]
+                    )
+                } else {
+                    format!("#{red:02X}{green:02X}{blue:02X}")
+                };
+                native = Some(("Color", value));
+            }
+        }
+        FeatureGroup::Dimmer => {
+            let only_dimmer = page.attributes.iter().all(|entry| {
+                matches!(entry.attribute, Attribute::Dimmer | Attribute::MasterDimmer)
+            });
+            let level =
+                value_of(Attribute::Dimmer).or_else(|| value_of(Attribute::MasterDimmer));
+            if only_dimmer {
+                if let Some(level) = level {
+                    native = Some(("Dimmer", percent_to_dmx(level).to_string()));
+                }
+            }
+        }
+        FeatureGroup::Gobo => {
+            let only_wheel = page
+                .attributes
+                .iter()
+                .all(|entry| entry.attribute == Attribute::GoboWheel);
+            if only_wheel {
+                if let Some(value) = value_of(Attribute::GoboWheel) {
+                    native = Some(("Gobo", percent_to_dmx(value).to_string()));
+                }
+            }
+        }
+        FeatureGroup::Beam => {
+            let only_zoom = page
+                .attributes
+                .iter()
+                .all(|entry| entry.attribute == Attribute::Zoom);
+            if only_zoom {
+                if let Some(value) = value_of(Attribute::Zoom) {
+                    native = Some(("Zoom", percent_to_dmx(value).to_string()));
+                }
+            }
+        }
+        _ => {}
+    }
+
+    match native {
+        Some((kind, value)) => {
+            edit::palette_create(workspace, kind, name, &value);
+        }
+        None => {
+            let attributes: Vec<(String, f64)> = page
+                .attributes
+                .iter()
+                .filter_map(|entry| {
+                    entry
+                        .values
+                        .first()
+                        .map(|(_, _, value)| (entry.attribute.as_str().to_string(), *value))
+                })
+                .collect();
+            if attributes.is_empty() {
+                return error("sem valores para capturar".to_string());
+            }
+            edit::palette_create_with_attributes(workspace, group, name, &attributes);
+        }
+    }
+    timer.set_project_dirty(true);
+    vec![palettes_list(workspace)]
 }
 
 /// Paletas do **workspace** (o runtime só aplica; a UI edita via comandos).
@@ -1895,6 +2042,75 @@ mod tests {
             .find(|node| node.attr("ID") == Some("0"))
             .expect("FixtureVal");
         assert_eq!(fixture_val.text(), "1,250,2,30");
+    }
+
+    /// M4: captura de preset por grupo (nativo para Position; extensão para Focus).
+    #[test]
+    fn palette_capture_uses_native_and_attribute_values() {
+        use openlights_engine::edit;
+        let def = "<?xml version=\"1.0\"?>\n<!DOCTYPE FixtureDefinition>\n<FixtureDefinition xmlns=\"x\">\
+<Manufacturer>Test</Manufacturer><Model>Head</Model><Type>Moving Head</Type>\
+<Channel Name=\"Pan\" Preset=\"PositionPan\"/>\
+<Channel Name=\"Pan Fine\" Preset=\"PositionPanFine\"/>\
+<Channel Name=\"Tilt\" Preset=\"PositionTilt\"/>\
+<Channel Name=\"Focus\" Preset=\"BeamFocusNearFar\"/>\
+<Mode Name=\"4ch\"><Channel Number=\"0\">Pan</Channel><Channel Number=\"1\">Pan Fine</Channel><Channel Number=\"2\">Tilt</Channel><Channel Number=\"3\">Focus</Channel>\
+<Head><Channel>0</Channel><Channel>1</Channel><Channel>2</Channel><Channel>3</Channel></Head>\
+<Physical><Focus Type=\"Fixed\" PanMax=\"360\" TiltMax=\"270\"/></Physical></Mode>\
+</FixtureDefinition>";
+        let xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine>\
+<InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>\
+<Fixture><Manufacturer>Test</Manufacturer><Model>Head</Model><Mode>4ch</Mode><ID>0</ID><Name>H</Name><Universe>0</Universe><Address>0</Address><Channels>4</Channels></Fixture>\
+</Engine></Workspace>";
+        let mut workspace = Workspace::load(xml).unwrap();
+        let mut defs = FixtureDefCache::new();
+        defs.insert(
+            ("Test".into(), "Head".into()),
+            FixtureDef::load(def).unwrap(),
+        );
+        let mut timer = MasterTimer::new(&workspace, &defs, &ScriptCache::default());
+        timer.programmer_select(&[0], &[], false).unwrap();
+        // Pan 180° de 360°, Tilt 90° de 270°, Focus 128 (~50 %).
+        for (channel, value) in [(0, 127), (1, 255), (2, 85), (3, 128)] {
+            timer.programmer_set_value(0, channel, value).unwrap();
+        }
+
+        let events = palette_capture(&mut workspace, &mut timer, "Position", "Posição 1");
+        assert!(events.iter().any(|event| matches!(event, Event::PalettesList { .. })));
+        let position = workspace
+            .engine
+            .palettes
+            .iter()
+            .find(|element| element.attr("Name") == Some("Posição 1"))
+            .expect("paleta Position");
+        assert_eq!(position.attr("Type"), Some("PanTilt"));
+        assert_eq!(position.attr("Value"), Some("180,90"));
+
+        palette_capture(&mut workspace, &mut timer, "Focus", "Foco 1");
+        let focus = workspace
+            .engine
+            .palettes
+            .iter()
+            .find(|element| element.attr("Name") == Some("Foco 1"))
+            .expect("paleta Focus");
+        assert_eq!(focus.attr("Type"), Some("Focus"));
+        let block = focus.child("AttributeValues").expect("AttributeValues");
+        let attribute = block.children_named("Attribute").next().expect("Attribute");
+        assert_eq!(attribute.attr("Name"), Some("Focus"));
+        assert_eq!(attribute.attr("Value"), Some("50.2"));
+
+        // Aplicar a paleta capturada resolve o atributo (Focus 128).
+        let values =
+            openlights_engine::palette::Palette::from_element(focus)
+                .unwrap()
+                .values_from_fixtures(&timer.doc, &[0]);
+        assert!(values.iter().any(|value| value.channel == 3 && value.value == 128));
+
+        // Round-trip do bloco.
+        let saved = workspace.save();
+        assert!(saved.contains("<AttributeValues>"));
+        assert_eq!(Workspace::load(&saved).unwrap().save(), saved);
+        let _ = edit::palette_delete(&mut workspace, 9999); // no-op silencioso
     }
 
     /// Issue 13: STORE em célula vazia cria a cena e vincula.

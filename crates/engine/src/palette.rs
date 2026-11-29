@@ -205,13 +205,16 @@ const CAPABILITY_PRESETS: [&str; 65] = [
     "Alias",
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Palette {
     pub id: u32,
     pub kind: PaletteKind,
     pub name: String,
     /// `Value` cru do XML (formatos do fork — ver `rgb`/`wauv`/`dimmer`/`pan_tilt`).
     pub value: String,
+    /// Presets capturados por atributo (bloco `<AttributeValues>`; ADR-0005):
+    /// `(identificador do atributo, valor em graus/%)`. Vazio = paleta nativa.
+    pub attributes: Vec<(String, f64)>,
     /// Fanning (issue 11): tipo do atributo `Fan` (default `Flat`).
     pub fanning: FanningType,
     pub layout: FanningLayout,
@@ -230,6 +233,7 @@ impl Palette {
             kind,
             name: String::new(),
             value: value.to_string(),
+            attributes: Vec::new(),
             fanning: FanningType::Flat,
             layout: FanningLayout::XAscending,
             amount: 100,
@@ -256,11 +260,26 @@ impl Palette {
             }),
             _ => None,
         };
+        let attributes = element
+            .child("AttributeValues")
+            .map(|block| {
+                block
+                    .children_named("Attribute")
+                    .filter_map(|attribute| {
+                        Some((
+                            attribute.attr("Name")?.to_string(),
+                            attribute.attr("Value")?.parse().ok()?,
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         Some(Self {
             id,
             kind,
             name: element.attr("Name").unwrap_or_default().to_string(),
             value: element.attr("Value").unwrap_or_default().to_string(),
+            attributes,
             fanning: FanningType::from_type(element.attr("Fan").unwrap_or_default()),
             layout: FanningLayout::from_type(element.attr("Layout").unwrap_or_default()),
             amount: element
@@ -355,6 +374,23 @@ impl Palette {
     /// da posição do `<Monitor>` quando há `Fan` (layout asc/desc/centered); o
     /// fator de cada fixture vem do progresso (ou da distância ao centro).
     pub fn values_from_fixtures(&self, doc: &Doc, fixtures: &[u32]) -> Vec<SceneValue> {
+        // Preset capturado (`<AttributeValues>`): resolve atributo → DMX por
+        // fixture, sem passar pelas codificações nativas do fork.
+        if !self.attributes.is_empty() {
+            let mut values = Vec::new();
+            for &id in fixtures {
+                let Some(fixture) = doc.fixture(id) else {
+                    continue;
+                };
+                for (name, value) in &self.attributes {
+                    let Some(attribute) = crate::fixture_features::Attribute::from_id(name) else {
+                        continue;
+                    };
+                    values.extend(fixture.attribute_scene_values(attribute, *value));
+                }
+            }
+            return values;
+        }
         let mut fixtures: Vec<u32> = fixtures.to_vec();
         let axis = self.layout.axis();
         let mut center = 0.0;
