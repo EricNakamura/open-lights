@@ -15,6 +15,8 @@
 
 ## Feito nesta sessão
 
+- **Programmer — atributos só do que está selecionado**: o engine já filtrava por fixture (teste garante que um par fixo **não** gera Position/Beam/Focus/Gobo), mas o clique num grupo usava `toggle: true` e **somava** à seleção anterior — um moving head continuava selecionado e a página Position aparecia. Agora clique simples no grupo **substitui** a seleção; Shift/Cmd/Ctrl soma (dica no pool atualizada). Testes: Rust 247, UI 93, tsc limpo.
+
 - **Programmer — atributos ao selecionar**: `programmer_attribute_pages` só incluía atributos com valor (staged/origem) — selecionar uma fixture limpa deixava o drawer sem páginas. Agora a página lista o que a fixture **tem**, com encoder 0 quando não há valor; teste `programmer_attribute_pages_list_unstaged_attributes`. Testes: Rust 247, UI 93, tsc limpo.
 
 - **Grupos — bug de seleção corrigido**: `group.create/set_fixtures/delete/rename` atualizavam o `Workspace` mas **não o `Doc` do timer**; o `programmer.select {groups}` lia um Doc velho e falhava ("grupo não existe"/sem fixtures). Host agora chama `reload_fixture_groups` (só os grupos, sem re-instanciar o runtime) e o teste cobre create+set_fixtures+select. **UX**: criar grupo agora pede as fixtures no mesmo formulário (`group.create {name, fixtures}`, host vincula no mesmo pedido), Create desabilitado sem fixture; cada grupo mostra a contagem; dica no pool ("clique seleciona · botão direito edita") e no drawer vazio ("selecione um grupo no pool…"). Testes: Rust 246, UI 93, tsc limpo.

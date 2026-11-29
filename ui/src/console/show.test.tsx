@@ -977,6 +977,11 @@ describe("SHOW · LIVE (S1)", () => {
       (button) => button.textContent?.startsWith("FRONTAL"),
     )!;
     act(() => grupo.click());
+    expect(sent).toContainEqual({ cmd: "programmer.select", groups: [0], toggle: false });
+    // Shift soma o grupo à seleção.
+    act(() =>
+      grupo.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })),
+    );
     expect(sent).toContainEqual({ cmd: "programmer.select", groups: [0], toggle: true });
     act(() =>
       store.apply({

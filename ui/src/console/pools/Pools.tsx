@@ -33,7 +33,7 @@ export function Pools({
   /// Catálogo do show para o modal "Editar fixtures…" (issue 35).
   fixtures: FixtureInfo[];
   selection: number[];
-  onToggleGroup: (id: number) => void;
+  onToggleGroup: (id: number, additive: boolean) => void;
   onAddGroup: (name: string, fixtures: number[]) => void;
   onRenameGroup: (id: number, name: string) => void;
   onDeleteGroup: (id: number) => void;
@@ -256,7 +256,12 @@ export function Pools({
               return (
                 <button
                   key={group.id}
-                  onClick={() => onToggleGroup(group.id)}
+                  onClick={(event) =>
+                    onToggleGroup(
+                      group.id,
+                      event.shiftKey || event.metaKey || event.ctrlKey,
+                    )
+                  }
                   disabled={group.fixtures.length === 0}
                   title={
                     group.fixtures.length === 0
@@ -281,7 +286,7 @@ export function Pools({
           </div>
         )}
         <p className="text-[9px] leading-tight text-dim">
-          clique no grupo para selecionar as fixtures · botão direito para editar
+          clique seleciona o grupo · shift soma · botão direito edita
         </p>
         {menu && (
           <ContextMenu

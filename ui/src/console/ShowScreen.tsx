@@ -71,8 +71,10 @@ export function ShowScreen({
     localStorage.setItem(bankKey(mode), String(clamped));
   };
 
-  const toggleGroup = (id: number) =>
-    client.send({ cmd: "programmer.select", groups: [id], toggle: true });
+  // Clique simples substitui a seleção pelo grupo (as páginas de atributos
+  // passam a refletir só ele); Shift/Cmd/Ctrl somam o grupo à seleção.
+  const toggleGroup = (id: number, additive: boolean) =>
+    client.send({ cmd: "programmer.select", groups: [id], toggle: additive });
   const applyPalette = (id: number) => client.send({ cmd: "programmer.apply_palette", id });
   const selected = state.programmer.selection.length;
   const addGroup = (name: string, fixtures: number[]) =>

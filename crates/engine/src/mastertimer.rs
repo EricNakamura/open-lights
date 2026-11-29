@@ -2416,6 +2416,11 @@ mod tests {
         let groups: Vec<&str> = pages.iter().map(|page| page.group.as_str()).collect();
         assert!(groups.contains(&"Dimmer"), "{groups:?}");
         assert!(groups.contains(&"Color"), "{groups:?}");
+        // Par fixo não tem Pan/Tilt/Zoom/Focus: essas páginas não existem.
+        assert!(!groups.contains(&"Position"), "{groups:?}");
+        assert!(!groups.contains(&"Beam"), "{groups:?}");
+        assert!(!groups.contains(&"Focus"), "{groups:?}");
+        assert!(!groups.contains(&"Gobo"), "{groups:?}");
         let dimmer = pages
             .iter()
             .find(|page| page.group.as_str() == "Dimmer")
