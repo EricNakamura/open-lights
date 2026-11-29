@@ -126,6 +126,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 |---|---|---|
 | `console.set_cell` | `page, slot, function?` | Vincula/limpa o slot da página à função (bloco `<ConsolePage>` do `.qxw`; issue 12) |
 | `console.add_page` | — | Cria uma página de console vazia com o próximo id (issue 34); reemite `console.list` |
+| `console.set_shortcuts` | `shortcuts[{key, function}]` | Substitui o mapa de atalhos do console no `<ConsoleShortcuts>` do `.qxw` (vazio remove); reemite `console.list` |
 | `console.generate` | — | Gera o console automático (issue 14): grupos por nome (Palco/Frente/Aéreo/Piso), 4 cenas (3 cores + Strobo Rápido) e o vínculo nos primeiros slots vazios da página 0 |
 
 ### Consultas (`is_read_only: true` — observadores podem)
@@ -187,7 +188,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `palettes.list` | `palettes[{id, type, name, value}]` (valor cru; `#rrggbb`/`#rrggbbwwaauv`) |
 | `programmer.state` | `selection[], values[{fixture, channel, value}], origin` (id da cena carregada ou `null`), `blind` (issue 20), `fixture_values[{fixture, dimmer, red, green, blue, white, pan, tilt}]` (valores semânticos do drawer — pan/tilt em graus; `null` = a fixture não tem o canal ou não há valor; issue 30), `attribute_pages[{group, attributes[{attribute, label, unit, values[{fixture, head, value}]}]}]` (páginas por feature group só com os atributos da seleção; `unit` = `degrees`/`percent`) |
 | `locate.state` | `fixtures[]` |
-| `console.list` | `pages[{id, cells[{slot, function}]}]` (slots 0-based; ausente = célula vazia) |
+| `console.list` | `pages[{id, cells[{slot, function}]}]` (slots 0-based; ausente = célula vazia), `shortcuts[{key, function}]` (atalhos de teclado do console) |
 | `output.state` | `outputs[{universe, transmitting, hz}]` (status real das saídas, ~1 Hz — issue 18) |
 
 ### Patch e monitor

@@ -701,6 +701,11 @@ describe("SHOW · LIVE (S1)", () => {
     expect(sent).not.toContainEqual({ cmd: "function.set_status", id: 0, status: "running" });
     act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true })));
     expect(container.querySelector('[data-shortcut="1"]')).toBeTruthy();
+    // O atalho é gravado no projeto (e no cache local).
+    expect(sent).toContainEqual({
+      cmd: "console.set_shortcuts",
+      shortcuts: [{ key: "1", function: 0 }],
+    });
 
     // Sai da configuração e liga o uso.
     act(() => configure.click());
@@ -728,6 +733,26 @@ describe("SHOW · LIVE (S1)", () => {
     const after = new KeyboardEvent("keydown", { key: "x", bubbles: true, cancelable: true });
     act(() => window.dispatchEvent(after));
     expect(after.defaultPrevented).toBe(false);
+  });
+
+  it("atalhos vêm do projeto (console.list) e funcionam no modo Atalhos", () => {
+    const { container, sent, store } = setup();
+    act(() =>
+      store.apply({
+        event: "console.list",
+        pages: [],
+        shortcuts: [{ key: "1", function: 0 }],
+      }),
+    );
+    const play = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Atalhos",
+    ) as HTMLElement;
+    act(() => play.click());
+    act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true })));
+    expect(sent).toContainEqual({ cmd: "function.set_status", id: 0, status: "running" });
+    expect(container.querySelector('[data-shortcut="1"]')).toBeTruthy();
+    // Desliga o modo para não bloquear teclas dos próximos testes.
+    act(() => play.click());
   });
 
   it("STORE com programmer grava a cena via programmer.store", () => {

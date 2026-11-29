@@ -244,6 +244,9 @@ pub enum Command {
     /// Cria uma página de console vazia (issue 34).
     #[serde(rename = "console.add_page")]
     ConsoleAddPage,
+    /// Substitui o mapa de atalhos do console (tecla → função).
+    #[serde(rename = "console.set_shortcuts")]
+    ConsoleSetShortcuts { shortcuts: Vec<ConsoleShortcutInfo> },
     /// Gera o console automático (assistente de primeira abertura, issue 14):
     /// grupos por nome, 4 cenas prontas e o vínculo na página 0.
     #[serde(rename = "console.generate")]
@@ -463,6 +466,7 @@ impl Command {
             Command::QueryConsole => "query.console",
             Command::ConsoleSetCell { .. } => "console.set_cell",
             Command::ConsoleAddPage => "console.add_page",
+            Command::ConsoleSetShortcuts { .. } => "console.set_shortcuts",
             Command::ConsoleGenerate => "console.generate",
             Command::ProgrammerSetAttribute { .. } => "programmer.set_attribute",
             Command::ProgrammerSelect { .. } => "programmer.select",
@@ -644,7 +648,12 @@ pub enum Event {
     PalettesList { palettes: Vec<PaletteInfo> },
     /// Páginas de playback do console (vínculo slot ↔ função; issue 12).
     #[serde(rename = "console.list")]
-    ConsoleList { pages: Vec<ConsolePageInfo> },
+    ConsoleList {
+        pages: Vec<ConsolePageInfo>,
+        /// Atalhos tecla → função do `<ConsoleShortcuts>` do `.qxw`.
+        #[serde(default)]
+        shortcuts: Vec<ConsoleShortcutInfo>,
+    },
     /// Status real das saídas por universo (issue 18): frames ArtDmx medidos
     /// no host (Hz) e se está transmitindo agora.
     #[serde(rename = "output.state")]
@@ -808,6 +817,13 @@ pub struct EfxFixtureInfo {
     pub mode: String,
     pub direction: String,
     pub start_offset: i32,
+}
+
+/// Atalho de teclado do console (`<Shortcut Key Function/>`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConsoleShortcutInfo {
+    pub key: String,
+    pub function: u32,
 }
 
 /// Página de playback do console: slots numerados (0-based) vinculados a

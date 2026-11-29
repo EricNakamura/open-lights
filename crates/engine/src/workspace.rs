@@ -30,6 +30,9 @@ pub struct Engine {
     /// Páginas de playback do console (issue 12) — opcional: arquivo antigo
     /// carrega sem o bloco e a grade cai no sequencial.
     pub console_pages: Vec<Element>,
+    /// `<ConsoleShortcuts>` do console (tecla → função; opcional, como as
+    /// páginas — o fork ignora/descarta o bloco ao salvar).
+    pub console_shortcuts: Option<Element>,
     pub monitor: Option<Element>,
 }
 
@@ -166,6 +169,9 @@ impl Engine {
                     }
                 }
                 "ConsolePage" => engine.console_pages.push(child.clone()),
+                "ConsoleShortcuts" if engine.console_shortcuts.is_none() => {
+                    engine.console_shortcuts = Some(child.clone());
+                }
                 "Monitor" => engine.monitor = Some(child.clone()),
                 _ => {}
             }
@@ -204,6 +210,9 @@ impl Engine {
         }
         for page in &self.console_pages {
             element.children.push(Node::Element(page.clone()));
+        }
+        if let Some(shortcuts) = &self.console_shortcuts {
+            element.children.push(Node::Element(shortcuts.clone()));
         }
         if let Some(monitor) = &self.monitor {
             element.children.push(Node::Element(monitor.clone()));

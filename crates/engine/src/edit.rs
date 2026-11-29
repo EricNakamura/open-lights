@@ -939,6 +939,49 @@ pub fn console_set_cell(
     Ok(())
 }
 
+/// Grava o mapa de atalhos do console (`<ConsoleShortcuts>` no `<Engine>`):
+/// tecla → função; chaves duplicadas ficam com a última, ordenadas (R1).
+pub fn console_set_shortcuts(
+    workspace: &mut Workspace,
+    shortcuts: &[(String, u32)],
+) -> Result<(), EditError> {
+    let mut unique: Vec<(String, u32)> = Vec::new();
+    for (key, function) in shortcuts {
+        let key = key.trim();
+        if key.is_empty() || key.chars().count() > 24 {
+            return Err(EditError::Invalid("tecla de atalho inválida".into()));
+        }
+        if !workspace
+            .engine
+            .functions
+            .iter()
+            .any(|candidate| candidate.id() == *function)
+        {
+            return Err(EditError::Invalid(format!(
+                "função {function} do atalho não existe"
+            )));
+        }
+        match unique.iter_mut().find(|(entry, _)| entry == key) {
+            Some((_, existing)) => *existing = *function,
+            None => unique.push((key.to_string(), *function)),
+        }
+    }
+    if unique.is_empty() {
+        workspace.engine.console_shortcuts = None;
+        return Ok(());
+    }
+    unique.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut block = Element::new("ConsoleShortcuts");
+    for (key, function) in unique {
+        let mut shortcut = Element::new("Shortcut");
+        shortcut.attrs.push(("Key".into(), key));
+        shortcut.attrs.push(("Function".into(), function.to_string()));
+        block.children.push(Node::Element(shortcut));
+    }
+    workspace.engine.console_shortcuts = Some(block);
+    Ok(())
+}
+
 /// Cria uma página de console vazia com o próximo id e devolve o id (issue 34).
 /// O bloco vazio sobrevive ao round-trip (R5) — a página existe antes de ter
 /// células.
@@ -2055,6 +2098,34 @@ mod tests {
         // Slot fora da página e função inexistente são erro.
         assert!(console_set_cell(&mut workspace, 0, CONSOLE_SLOTS, Some(first)).is_err());
         assert!(console_set_cell(&mut workspace, 0, 0, Some(9999)).is_err());
+    }
+
+    #[test]
+    fn console_shortcuts_save_sorted_and_round_trip() {
+        let mut workspace = legacy();
+        let first = workspace.engine.functions[0].id();
+        // Chaves duplicadas: a última vence; a ordem é estável (R1).
+        console_set_shortcuts(
+            &mut workspace,
+            &[
+                ("q".to_string(), first),
+                ("1".to_string(), first),
+                ("q".to_string(), first),
+            ],
+        )
+        .unwrap();
+        let saved = workspace.save();
+        let block = saved
+            .split("<ConsoleShortcuts>")
+            .nth(1)
+            .expect("bloco ConsoleShortcuts");
+        assert!(block.find("Key=\"1\"").unwrap() < block.find("Key=\"q\"").unwrap());
+        assert_eq!(Workspace::load(&saved).unwrap().save(), saved); // R1
+
+        // Vazio remove o bloco; função inexistente é erro.
+        assert!(console_set_shortcuts(&mut workspace, &[("x".into(), 9999)]).is_err());
+        console_set_shortcuts(&mut workspace, &[]).unwrap();
+        assert!(workspace.engine.console_shortcuts.is_none());
     }
 
     #[test]

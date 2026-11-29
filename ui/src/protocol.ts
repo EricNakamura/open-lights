@@ -100,6 +100,11 @@ export interface ProgrammerValue {
 
 /// Valores semânticos por fixture selecionada (issue 30): o drawer mostra
 /// direto; `null` = a fixture não tem o canal ou não há valor. Pan/Tilt em graus.
+export interface ConsoleShortcutInfo {
+  key: string;
+  function: number;
+}
+
 export interface AttributeValueInfo {
   fixture: number;
   head: number;
@@ -272,7 +277,7 @@ export type Event =
   | { event: "group.master"; id: number; value: number }
   | { event: "locate.state"; fixtures: number[] }
   | { event: "palettes.list"; palettes: PaletteInfo[] }
-  | { event: "console.list"; pages: ConsolePageInfo[] }
+  | { event: "console.list"; pages: ConsolePageInfo[]; shortcuts?: ConsoleShortcutInfo[] }
   | { event: "output.state"; outputs: { universe: number; transmitting: boolean; hz: number }[] }
   | { event: "programmer.state"; selection: number[]; values: ProgrammerValue[]; origin: number | null; blind: boolean; fixture_values: ProgrammerFixtureValues[]; attribute_pages?: AttributePageInfo[] }
   | { event: "patch.list"; universes: UniversePatchInfo[] }
@@ -332,6 +337,7 @@ export type Command =
   | { cmd: "query.console" }
   | { cmd: "console.set_cell"; page: number; slot: number; function: number | null }
   | { cmd: "console.add_page" }
+  | { cmd: "console.set_shortcuts"; shortcuts: ConsoleShortcutInfo[] }
   | { cmd: "console.generate" }
   | { cmd: "programmer.set_attribute"; attribute: string; value: number }
   | { cmd: "programmer.select"; fixtures?: number[]; groups?: number[]; toggle?: boolean }

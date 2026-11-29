@@ -38,20 +38,45 @@ export function Shell({
   const [shortcuts, setShortcuts] = useState<Record<string, number>>(() =>
     loadShortcuts(project),
   );
-  const [loadedFor, setLoadedFor] = useState(project);
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [shortcutMode, setShortcutModeState] = useState<ShortcutMode>(null);
   const [assignTarget, setAssignTarget] = useState<number | null>(null);
 
   // Trocar de projeto recarrega o mapa; o save só vale para o projeto carregado
   // (senão o mapa antigo seria gravado na chave nova antes do load).
+  // Troca de projeto: parte do cache local até o `console.list` do arquivo
+  // chegar (aí os atalhos do `.qxw` vencem).
   useEffect(() => {
-    if (loadedFor === project) return;
+    setLoadedFor(null);
     setShortcuts(loadShortcuts(project));
+  }, [project]);
+  useEffect(() => {
+    if (!state.consoleLoaded || loadedFor === project) return;
+    const fromProject = Object.fromEntries(
+      state.consoleShortcuts.map((shortcut) => [shortcut.key, shortcut.function]),
+    );
+    const map =
+      Object.keys(fromProject).length > 0 ? fromProject : loadShortcuts(project);
+    setShortcuts(map);
+    saveShortcuts(project, map);
     setLoadedFor(project);
-  }, [project, loadedFor]);
+  }, [state.consoleLoaded, state.consoleShortcuts, project, loadedFor]);
   useEffect(() => {
     if (loadedFor === project) saveShortcuts(project, shortcuts);
   }, [shortcuts, project, loadedFor]);
+
+  /// Grava no `.qxw` (o host marca o projeto como alterado) e no cache local.
+  const commitShortcuts = (next: Record<string, number>) => {
+    setShortcuts(next);
+    saveShortcuts(project, next);
+    client.send({
+      cmd: "console.set_shortcuts",
+      shortcuts: Object.entries(next).map(([key, function_]) => ({
+        key,
+        function: function_,
+      })),
+    });
+  };
 
   const setShortcutMode = (next: ShortcutMode) => {
     setShortcutModeState(next);
@@ -79,7 +104,7 @@ export function Shell({
         event.preventDefault();
         event.stopPropagation();
         const key = normalizeShortcutKey(event);
-        setShortcuts((current) => ({ ...current, [key]: assignTarget }));
+        commitShortcuts({ ...shortcuts, [key]: assignTarget });
         setAssignTarget(null);
         return;
       }

@@ -15,6 +15,8 @@
 
 ## Feito nesta sessão
 
+- **Atalhos salvos no `.qxw`**: bloco opcional `<Engine><ConsoleShortcuts><Shortcut Key Function/></ConsoleShortcuts></Engine>` (ordenado por tecla, R1) com `console.set_shortcuts` → host grava no workspace, marca o projeto alterado e reemite `console.list`; `console.list` ganhou `shortcuts[]`. A UI usa o bloco do projeto como fonte (cache local só como fallback/migração) e o `ConsoleApp` recarrega as listas ao **Abrir** outro projeto. Fork ignora o bloco ao carregar e o descarta se salvar (mesma ressalva do `<ConsolePage>`). Testes: Rust 250, UI 95, tsc limpo.
+
 - **Atalhos de teclado no dock direito**: botão **Teclas** liga a configuração (clique na cena e pressione a tecla; Esc cancela a célula) e **Atalhos** liga o uso — as teclas dão toggle nas funções (badge da tecla na célula) e o teclado de edição é bloqueado (inputs, Enter/Espaço/setas; Cmd/Ctrl e F-keys passam; modais ficam de fora). Mapa persistido por projeto no `localStorage`; status bar mostra o modo. Testes: UI 94, tsc limpo.
 
 - **Programmer — wash sem `<Head>`**: o QLC+ sintetiza um head com todos os canais quando o modo não tem `<Head>` (`fixture.cpp:679`); o nosso `Doc` deixava `heads` vazio, então a fixture listava Pan/Tilt mas `position_to_values`/EFX/paletas não achavam canal e o `set_attribute` dava "não tem o atributo". Agora `add_fixture` sintetiza `[0..channels]` (caso real: `Generic-Wash-Lagoinha.qxf`). Teste novo no `doc.rs`. Testes: Rust 248, UI 93, tsc limpo.

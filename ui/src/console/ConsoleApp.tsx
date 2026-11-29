@@ -2,7 +2,7 @@
 //! navegação e do app (issue 22 — quarentena em `ui/src/screens`).
 //! Aqui mora o toast de erro (issue 32) e o atalho de salvar (issue 44).
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { EngineClient } from "../protocol";
 import { AppStore } from "../store";
 import { SetupScreen } from "../setup/SetupScreen";
@@ -18,6 +18,32 @@ export function ConsoleApp({
   client: EngineClient;
 }) {
   const [view, setView] = useState<"show" | "setup">("show");
+  const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  // O boot já consulta tudo no `welcome` (App); aqui só recarregamos quando o
+  // projeto **muda** (Abrir), inclusive o `console.list` com os atalhos.
+  const queriedPath = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!state.projectPath) return;
+    if (queriedPath.current === null || queriedPath.current === state.projectPath) {
+      queriedPath.current = state.projectPath;
+      return;
+    }
+    queriedPath.current = state.projectPath;
+    for (const cmd of [
+      "query.state",
+      "query.functions",
+      "query.fixtures",
+      "query.patch",
+      "query.fixture_defs",
+      "query.groups",
+      "query.palettes",
+      "query.console",
+      "query.locate",
+    ] as const) {
+      client.send({ cmd });
+    }
+  }, [state.projectPath, client]);
 
   // Ctrl/Cmd+S salva o projeto (issue 44) — vale nas duas telas.
   useEffect(() => {

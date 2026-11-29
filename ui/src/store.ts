@@ -3,6 +3,7 @@
 
 import type {
   ConsolePageInfo,
+  ConsoleShortcutInfo,
   EngineMode,
   Event,
   FixtureDefEdit,
@@ -69,6 +70,10 @@ export interface AppState {
   palettes: PaletteInfo[];
   /// Páginas de playback do console (issue 12). Vazio = grade sequencial.
   consolePages: ConsolePageInfo[];
+  /// Atalhos tecla → função do `.qxw` (`<ConsoleShortcuts>`).
+  consoleShortcuts: ConsoleShortcutInfo[];
+  /// `console.list` já chegou para o projeto atual (distingue de "sem dados").
+  consoleLoaded: boolean;
   /// Seleção e valores staged do programmer (E2b); `origin` = cena carregada
   /// para edição (issue 13); `blind` = blind de edição (issue 20);
   /// `fixtureValues` = valores semânticos por selecionada (issue 30).
@@ -119,6 +124,8 @@ export const initialState: AppState = {
   groups: [],
   palettes: [],
   consolePages: [],
+  consoleShortcuts: [],
+  consoleLoaded: false,
   programmer: { selection: [], values: [], origin: null, blind: false, fixtureValues: [], attributePages: [] },
   locate: [],
   outputStates: {},
@@ -186,6 +193,11 @@ export function reduce(state: AppState, event: Event): AppState {
         projectPath: event.project.path,
         projectDirty: event.project.dirty,
         universes: event.universes,
+        // Troca de projeto: as listas do console são recarregadas (e os
+        // atalhos do arquivo novo não podem herdar os do anterior).
+        ...(event.project.path !== state.projectPath
+          ? { consolePages: [], consoleShortcuts: [], consoleLoaded: false }
+          : {}),
       };
     }
     case "engine.state":
@@ -264,7 +276,12 @@ export function reduce(state: AppState, event: Event): AppState {
     case "palettes.list":
       return { ...state, palettes: event.palettes };
     case "console.list":
-      return { ...state, consolePages: event.pages };
+      return {
+        ...state,
+        consolePages: event.pages,
+        consoleShortcuts: event.shortcuts ?? [],
+        consoleLoaded: true,
+      };
     case "programmer.state":
       return {
         ...state,

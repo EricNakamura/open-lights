@@ -142,6 +142,7 @@ fn setup(
         fixture_groups: workspace.engine.fixture_groups.clone(),
         palettes: workspace.engine.palettes.clone(),
         console_pages: workspace.engine.console_pages.clone(),
+        console_shortcuts: workspace.engine.console_shortcuts.clone(),
         fixture_defs: fixture_def_infos(defs),
         ..Default::default()
     };
@@ -917,6 +918,7 @@ fn run_project_request(
                 context.fixture_groups = workspace.engine.fixture_groups.clone();
                 context.palettes = workspace.engine.palettes.clone();
                 context.console_pages = workspace.engine.console_pages.clone();
+                context.console_shortcuts = workspace.engine.console_shortcuts.clone();
                 context.fixture_defs = fixture_def_infos(defs);
                 return events;
             }
@@ -1342,6 +1344,21 @@ fn apply_edit(
             timer.set_project_dirty(true);
             vec![console_list(workspace)]
         }
+        EditRequest::ConsoleSetShortcuts { shortcuts } => {
+            match edit::console_set_shortcuts(
+                workspace,
+                &shortcuts
+                    .iter()
+                    .map(|shortcut| (shortcut.key.clone(), shortcut.function))
+                    .collect::<Vec<_>>(),
+            ) {
+                Ok(()) => {
+                    timer.set_project_dirty(true);
+                    vec![console_list(workspace)]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
         EditRequest::ProgrammerStore {
             name,
             values,
@@ -1677,6 +1694,9 @@ fn patch_list_event(workspace: &Workspace) -> Event {
 fn console_list(workspace: &Workspace) -> Event {
     Event::ConsoleList {
         pages: openlights_protocol::dispatch::console_pages_info(&workspace.engine.console_pages),
+        shortcuts: openlights_protocol::dispatch::console_shortcuts_info(
+            workspace.engine.console_shortcuts.as_ref(),
+        ),
     }
 }
 
@@ -2617,6 +2637,43 @@ mod tests {
             .find(|node| node.attr("ID") == Some("0"))
             .expect("FixtureVal");
         assert_eq!(fixture_val.text(), "1,250,2,30");
+    }
+
+    /// Atalhos do console persistem no `.qxw` (`<ConsoleShortcuts>`) e voltam
+    /// no `console.list`.
+    #[test]
+    fn console_shortcuts_are_saved_in_the_project() {
+        let mut workspace = legacy_workspace();
+        let mut defs = FixtureDefCache::new();
+        let scripts = ScriptCache::default();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+        let events = apply_edit(
+            EditRequest::ConsoleSetShortcuts {
+                shortcuts: vec![openlights_protocol::schema::ConsoleShortcutInfo {
+                    key: "1".into(),
+                    function: 0,
+                }],
+            },
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
+        let shortcuts = events
+            .iter()
+            .find_map(|event| match event {
+                Event::ConsoleList { shortcuts, .. } => Some(shortcuts.clone()),
+                _ => None,
+            })
+            .expect("console.list");
+        assert_eq!(shortcuts.len(), 1);
+        assert_eq!(shortcuts[0].key, "1");
+
+        let saved = workspace.save();
+        assert!(saved.contains("<ConsoleShortcuts>"));
+        assert!(saved.contains("<Shortcut Key=\"1\" Function=\"0\"/>"));
+        assert_eq!(Workspace::load(&saved).unwrap().save(), saved); // R1
     }
 
     /// QA: criar/editar grupo recarrega o `Doc` do timer — selecionar o grupo

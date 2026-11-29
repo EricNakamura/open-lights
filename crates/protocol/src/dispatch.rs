@@ -29,6 +29,8 @@ pub struct DispatchContext {
     pub palettes: Vec<Element>,
     /// `<ConsolePage>` crus do projeto (páginas de playback do console).
     pub console_pages: Vec<Element>,
+    /// `<ConsoleShortcuts>` cru do projeto (atalhos tecla → função).
+    pub console_shortcuts: Option<Element>,
     /// Definições de fixture do `--fixtures` (diálogo de adicionar).
     pub fixture_defs: Vec<crate::schema::FixtureDefInfo>,
     /// Pedido ao chamador (o loop do app/serve executa — precisa de filesystem).
@@ -164,6 +166,9 @@ pub enum EditRequest {
     },
     /// Cria uma página de console vazia (issue 34).
     ConsoleAddPage,
+    ConsoleSetShortcuts {
+        shortcuts: Vec<crate::schema::ConsoleShortcutInfo>,
+    },
     /// Console automático (issue 14): cria grupos/cenas/página a partir das
     /// fixtures patchadas (o host infere e aplica).
     ConsoleGenerate,
@@ -936,6 +941,7 @@ pub fn apply_command_ctx(
         Command::QueryConsole => {
             events.push(Event::ConsoleList {
                 pages: console_pages_info(&context.console_pages),
+                shortcuts: console_shortcuts_info(context.console_shortcuts.as_ref()),
             });
         }
         Command::ConsoleSetCell {
@@ -951,6 +957,11 @@ pub fn apply_command_ctx(
         }
         Command::ConsoleAddPage => {
             context.request = Some(ProjectRequest::Edit(EditRequest::ConsoleAddPage));
+        }
+        Command::ConsoleSetShortcuts { shortcuts } => {
+            context.request = Some(ProjectRequest::Edit(EditRequest::ConsoleSetShortcuts {
+                shortcuts: shortcuts.clone(),
+            }));
         }
         Command::ConsoleGenerate => {
             context.request = Some(ProjectRequest::Edit(EditRequest::ConsoleGenerate));
@@ -1308,6 +1319,25 @@ pub fn console_pages_info(elements: &[Element]) -> Vec<ConsolePageInfo> {
             Some(ConsolePageInfo { id, cells })
         })
         .collect()
+}
+
+/// `<ConsoleShortcuts>` → lista de atalhos (tecla → função).
+pub fn console_shortcuts_info(
+    element: Option<&Element>,
+) -> Vec<crate::schema::ConsoleShortcutInfo> {
+    element
+        .map(|block| {
+            block
+                .children_named("Shortcut")
+                .filter_map(|shortcut| {
+                    Some(crate::schema::ConsoleShortcutInfo {
+                        key: shortcut.attr("Key")?.to_string(),
+                        function: shortcut.attr("Function")?.parse().ok()?,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// `(grupo do XML)` → evento/informação do protocolo: fixtures únicas na ordem
@@ -2034,20 +2064,37 @@ mod tests {
         cell.attrs.push(("Function".into(), "0".into()));
         page.children
             .push(openlights_engine::xml::Node::Element(cell));
+        let mut shortcuts_block = Element::new("ConsoleShortcuts");
+        let mut shortcut = Element::new("Shortcut");
+        shortcut.attrs.push(("Key".into(), "1".into()));
+        shortcut.attrs.push(("Function".into(), "0".into()));
+        shortcuts_block
+            .children
+            .push(openlights_engine::xml::Node::Element(shortcut));
         let mut context = DispatchContext {
             console_pages: vec![page],
+            console_shortcuts: Some(shortcuts_block),
             ..Default::default()
         };
 
         // Query → página tipada (slots 0-based).
         let events = apply_command_ctx(&Command::QueryConsole, &mut timer, &mut context, 0);
-        let pages = events
+        let (pages, shortcuts) = events
             .iter()
             .find_map(|event| match event {
-                Event::ConsoleList { pages } => Some(pages.clone()),
+                Event::ConsoleList { pages, shortcuts } => {
+                    Some((pages.clone(), shortcuts.clone()))
+                }
                 _ => None,
             })
             .expect("console.list");
+        assert_eq!(
+            shortcuts,
+            vec![crate::schema::ConsoleShortcutInfo {
+                key: "1".into(),
+                function: 0
+            }]
+        );
         assert_eq!(
             pages,
             vec![ConsolePageInfo {
@@ -2105,6 +2152,29 @@ mod tests {
         assert_eq!(
             context.request,
             Some(ProjectRequest::Edit(EditRequest::ConsoleAddPage))
+        );
+
+        // Atalhos: substitui o mapa (pedido tipado).
+        context.request = None;
+        apply_command_ctx(
+            &Command::ConsoleSetShortcuts {
+                shortcuts: vec![crate::schema::ConsoleShortcutInfo {
+                    key: "2".into(),
+                    function: 0,
+                }],
+            },
+            &mut timer,
+            &mut context,
+            3,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::ConsoleSetShortcuts {
+                shortcuts: vec![crate::schema::ConsoleShortcutInfo {
+                    key: "2".into(),
+                    function: 0
+                }]
+            }))
         );
 
         // `scene.create` com célula leva o vínculo no pedido.
