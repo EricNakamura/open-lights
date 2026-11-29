@@ -68,6 +68,13 @@ function setup() {
     ],
   });
   store.apply({
+    event: "fixtures.list",
+    fixtures: [
+      { id: 0, name: "Par 01", universe: 0, address: 0, channels: 7, mode: "7ch", manufacturer: "G", model: "Par" },
+      { id: 1, name: "Par 02", universe: 0, address: 7, channels: 7, mode: "7ch", manufacturer: "G", model: "Par" },
+    ],
+  });
+  store.apply({
     event: "groups.list",
     groups: [{ id: 0, name: "FRONTAL", fixtures: [0, 1], size: { x: 2, y: 1 }, master: 255 }],
   });
@@ -401,10 +408,16 @@ describe("SHOW · LIVE (S1)", () => {
       setter.call(input, "LATERAIS");
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
+    // O fluxo pede as fixtures na criação (o Create fica desabilitado sem elas).
     const form = container.querySelector('form[aria-label="Criar grupo"]')!;
     act(() => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    expect(sent).not.toContainEqual({ cmd: "group.create", name: "LATERAIS" });
+    act(() =>
+      (form.querySelector('input[aria-label="Incluir Par 02"]') as HTMLInputElement).click(),
+    );
+    act(() => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
 
-    expect(sent).toContainEqual({ cmd: "group.create", name: "LATERAIS" });
+    expect(sent).toContainEqual({ cmd: "group.create", name: "LATERAIS", fixtures: [1] });
     expect(container.querySelector('form[aria-label="Criar grupo"]')).toBeNull();
   });
 
@@ -419,7 +432,7 @@ describe("SHOW · LIVE (S1)", () => {
     });
     const group = () =>
       [...container.querySelectorAll("button")].find(
-        (button) => button.textContent === "FRONTAL",
+        (button) => button.textContent?.startsWith("FRONTAL"),
       )!;
     act(() =>
       group().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
@@ -508,6 +521,7 @@ describe("SHOW · LIVE (S1)", () => {
     )!;
     act(() => edit.click());
     expect(container.textContent).toContain("SELECIONADOS · 0");
+    expect(container.textContent).toContain("selecione um grupo no pool");
     expect(container.textContent).toContain("DMX OUT · UNIV 1");
     expect(sent).toContainEqual({ cmd: "subscribe", channels: [0], channels_hz: 12 });
     expect(container.textContent).toContain("sem atributos controláveis");
@@ -960,7 +974,7 @@ describe("SHOW · LIVE (S1)", () => {
     expect(sent).toContainEqual({ cmd: "group.set_master", id: 0, value: 128 });
 
     const grupo = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "FRONTAL",
+      (button) => button.textContent?.startsWith("FRONTAL"),
     )!;
     act(() => grupo.click());
     expect(sent).toContainEqual({ cmd: "programmer.select", groups: [0], toggle: true });

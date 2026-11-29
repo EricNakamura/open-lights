@@ -84,7 +84,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 
 | Comando | Campos | O que faz |
 |---|---|---|
-| `group.create` | `name` | Cria `<FixtureGroup>` (id = maior+1) |
+| `group.create` | `name, fixtures?` | Cria `<FixtureGroup>` (id = maior+1) e, com `fixtures`, já as vincula no mesmo pedido |
 | `group.set_fixtures` | `id, fixtures[]` | Define as fixtures do grupo (heads 1×n) |
 | `group.delete` | `id` | Apaga o grupo |
 | `group.rename` | `id, name` | Renomeia o grupo (`<Name>` do bloco; issue 35) |

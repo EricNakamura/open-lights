@@ -75,7 +75,8 @@ export function ShowScreen({
     client.send({ cmd: "programmer.select", groups: [id], toggle: true });
   const applyPalette = (id: number) => client.send({ cmd: "programmer.apply_palette", id });
   const selected = state.programmer.selection.length;
-  const addGroup = (name: string) => client.send({ cmd: "group.create", name });
+  const addGroup = (name: string, fixtures: number[]) =>
+    client.send({ cmd: "group.create", name, fixtures });
   // Bancada "alterada" (quadro 02, issue 33): grupo com alguma fixture staged.
   const staged = new Set(state.programmer.values.map((value) => value.fixture));
   const alteredGroups = new Set(

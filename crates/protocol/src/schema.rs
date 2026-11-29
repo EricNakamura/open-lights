@@ -207,7 +207,12 @@ pub enum Command {
     #[serde(rename = "query.groups")]
     QueryGroups,
     #[serde(rename = "group.create")]
-    GroupCreate { name: String },
+    GroupCreate {
+        name: String,
+        /// Fixtures do grupo já na criação (mesmo pedido; o host cria e vincula).
+        #[serde(default)]
+        fixtures: Vec<u32>,
+    },
     #[serde(rename = "group.set_fixtures")]
     GroupSetFixtures { id: u32, fixtures: Vec<u32> },
     #[serde(rename = "group.delete")]

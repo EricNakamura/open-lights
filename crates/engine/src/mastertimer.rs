@@ -1670,6 +1670,19 @@ impl MasterTimer {
         }
     }
 
+    /// Recarrega só os grupos de fixtures (create/set_fixtures/delete/rename):
+    /// o `Doc` é o que o `programmer_select` e o RGBMatrix consultam.
+    pub fn reload_fixture_groups(&mut self, workspace: &Workspace) {
+        self.doc.set_fixture_groups(
+            workspace
+                .engine
+                .fixture_groups
+                .iter()
+                .map(crate::doc::fixture_group_from_element)
+                .collect(),
+        );
+    }
+
     /// Recarrega o template de EFX (algoritmo/geometria/velocidades).
     pub fn reload_efx(&mut self, element: &crate::xml::Element) {
         if let Some(efx) = Efx::from_element(element) {

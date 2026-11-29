@@ -584,6 +584,12 @@ impl Doc {
         &self.fixture_groups
     }
 
+    /// Substitui os grupos de fixtures (edições de grupo no host, sem
+    /// re-instanciar o runtime — seleção/RGBMatrix leem daqui).
+    pub fn set_fixture_groups(&mut self, groups: Vec<FixtureGroup>) {
+        self.fixture_groups = groups;
+    }
+
     pub fn fixture_group(&self, id: u32) -> Option<&FixtureGroup> {
         self.fixture_groups.iter().find(|group| group.id == id)
     }

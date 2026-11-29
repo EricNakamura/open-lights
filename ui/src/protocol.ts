@@ -352,7 +352,7 @@ export type Command =
   | { cmd: "programmer.load_scene"; id: number }
   | { cmd: "programmer.update" }
   | { cmd: "programmer.blind"; on: boolean }
-  | { cmd: "group.create"; name: string }
+  | { cmd: "group.create"; name: string; fixtures?: number[] }
   | { cmd: "group.set_fixtures"; id: number; fixtures: number[] }
   | { cmd: "group.delete"; id: number }
   | { cmd: "group.rename"; id: number; name: string }

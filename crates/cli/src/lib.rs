@@ -1254,14 +1254,21 @@ fn apply_edit(
                 Err(edit_error) => error(edit_error.to_string()),
             }
         }
-        EditRequest::GroupCreate { name } => {
-            edit::group_create(workspace, &name);
+        EditRequest::GroupCreate { name, fixtures } => {
+            let id = edit::group_create(workspace, &name);
+            if !fixtures.is_empty() {
+                if let Err(edit_error) = edit::group_set_fixtures(workspace, id, &fixtures) {
+                    return error(edit_error.to_string());
+                }
+            }
+            timer.reload_fixture_groups(workspace);
             timer.set_project_dirty(true);
             vec![groups_list(timer, workspace)]
         }
         EditRequest::GroupSetFixtures { id, fixtures } => {
             match edit::group_set_fixtures(workspace, id, &fixtures) {
                 Ok(()) => {
+                    timer.reload_fixture_groups(workspace);
                     timer.set_project_dirty(true);
                     vec![groups_list(timer, workspace)]
                 }
@@ -1270,6 +1277,7 @@ fn apply_edit(
         }
         EditRequest::GroupDelete { id } => match edit::group_delete(workspace, id) {
             Ok(()) => {
+                timer.reload_fixture_groups(workspace);
                 timer.set_project_dirty(true);
                 vec![groups_list(timer, workspace)]
             }
@@ -1277,6 +1285,7 @@ fn apply_edit(
         },
         EditRequest::GroupRename { id, name } => match edit::group_rename(workspace, id, &name) {
             Ok(()) => {
+                timer.reload_fixture_groups(workspace);
                 timer.set_project_dirty(true);
                 vec![groups_list(timer, workspace)]
             }
@@ -2608,6 +2617,61 @@ mod tests {
             .find(|node| node.attr("ID") == Some("0"))
             .expect("FixtureVal");
         assert_eq!(fixture_val.text(), "1,250,2,30");
+    }
+
+    /// QA: criar/editar grupo recarrega o `Doc` do timer — selecionar o grupo
+    /// pelo `programmer.select` resolve os heads (antes o Doc ficava velho).
+    #[test]
+    fn group_edits_refresh_the_timer_for_selection() {
+        let mut workspace = legacy_workspace();
+        let mut defs = FixtureDefCache::new();
+        let scripts = ScriptCache::default();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+
+        apply_edit(
+            EditRequest::GroupCreate {
+                name: "Selecionável".into(),
+                fixtures: vec![0, 1],
+            },
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
+        let id = workspace
+            .engine
+            .fixture_groups
+            .iter()
+            .find(|element| {
+                element
+                    .child("Name")
+                    .is_some_and(|name| name.text() == "Selecionável")
+            })
+            .and_then(|element| element.attr("ID"))
+            .and_then(|value| value.parse::<u32>().ok())
+            .expect("grupo criado");
+
+        timer
+            .programmer_select(&[], &[id], false)
+            .expect("o grupo deveria existir no Doc do timer");
+        assert_eq!(timer.programmer().selection(), &[0, 1]);
+
+        // set_fixtures também atualiza o Doc.
+        apply_edit(
+            EditRequest::GroupSetFixtures {
+                id,
+                fixtures: vec![2],
+            },
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
+        timer.programmer_clear_selection();
+        timer.programmer_select(&[], &[id], false).unwrap();
+        assert_eq!(timer.programmer().selection(), &[2]);
     }
 
     /// SETUP › FIXTURES: cria/edita a definição e o `.qxf` resultante é válido

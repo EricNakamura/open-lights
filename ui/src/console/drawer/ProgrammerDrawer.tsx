@@ -81,7 +81,17 @@ export function ProgrammerDrawer({
         <SectionLabel>SELECIONADOS · {selection.length}</SectionLabel>
         <div className="flex flex-col gap-0.5 overflow-y-auto">
           {names.length === 0 ? (
-            <p className="text-[10px] text-dim">nenhum aparelho selecionado</p>
+            <div className="flex flex-col gap-1">
+              <p className="text-[10px] text-dim">nenhum grupo selecionado</p>
+              <p className="text-[9px] leading-tight text-dim">
+                selecione um grupo no pool à esquerda para trazer as fixtures
+              </p>
+              {state.groups.length === 0 && (
+                <p className="text-[9px] leading-tight text-edit">
+                  crie um grupo no + de GRUPOS
+                </p>
+              )}
+            </div>
           ) : (
             names.map((name, index) => (
               <button

@@ -142,6 +142,7 @@ pub enum EditRequest {
     },
     GroupCreate {
         name: String,
+        fixtures: Vec<u32>,
     },
     GroupSetFixtures {
         id: u32,
@@ -885,9 +886,10 @@ pub fn apply_command_ctx(
         Command::QueryLocate => events.push(Event::LocateState {
             fixtures: timer.locate_fixtures(),
         }),
-        Command::GroupCreate { name } => {
+        Command::GroupCreate { name, fixtures } => {
             context.request = Some(ProjectRequest::Edit(EditRequest::GroupCreate {
                 name: name.clone(),
+                fixtures: fixtures.clone(),
             }));
         }
         Command::GroupSetFixtures { id, fixtures } => {
@@ -1919,6 +1921,7 @@ mod tests {
         apply_command_ctx(
             &Command::GroupCreate {
                 name: "Palco".into(),
+                fixtures: vec![0, 1],
             },
             &mut timer,
             &mut context,
@@ -1927,7 +1930,8 @@ mod tests {
         assert_eq!(
             context.request,
             Some(ProjectRequest::Edit(EditRequest::GroupCreate {
-                name: "Palco".into()
+                name: "Palco".into(),
+                fixtures: vec![0, 1]
             }))
         );
 
@@ -2002,7 +2006,7 @@ mod tests {
 
         // Observadores só leem: as mutações não são `read_only`.
         assert!(Command::QueryGroups.is_read_only());
-        assert!(!Command::GroupCreate { name: "X".into() }.is_read_only());
+        assert!(!Command::GroupCreate { name: "X".into(), fixtures: vec![] }.is_read_only());
 
         // Master da bancada: fica no engine e emite o evento.
         context.request = None;
