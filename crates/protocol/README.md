@@ -107,6 +107,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `function.set_speed` | `id, fade_in?, fade_out?, duration?` (ms) | Tempos da função |
 | `dmxdump.to_scene` | `name, nonzero_only, universe?, page?, slot?` | Cena nova a partir do DMX atual (pre-GM); `page`+`slot` vinculam à célula do console |
 | `rgbmatrix.set_property` | `id, name, value` | Propriedade da matriz (ex.: `M1`, `Angle`) |
+| `efx.set_property` | `id, property, value` | Altera algoritmo/geometria/velocidades do EFX (F3) |
 | `rgbmatrix.set_color` | `id, index, argb?` | Cor do passo (null = remove) |
 | `rgbmatrix.set_speed_multiplier` | `id, multiplier` | Velocidade |
 | `rgbmatrix.set_option` | `id, tag, value` | `<ControlMode>`, `<RunOrder>`, `<Direction>`, `BlendMode` (atributo) |
@@ -130,7 +131,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `query.state` | — | `state` (snapshot completo) |
 | `query.widgets` | — | `widgets.list` |
 | `query.functions` | — | `functions.list` |
-| `query.scene` / `query.rgbmatrix` | `id` | `scene.state` / `rgbmatrix.state` |
+| `query.scene` / `query.rgbmatrix` / `query.efx` | `id` | `scene.state` / `rgbmatrix.state` / `efx.state` |
 | `query.channels` | `universe, from, count` | `channels.values` (pós-GM, uma vez) |
 | `query.fixtures` / `query.patch` / `query.fixture_defs` | — | `fixtures.list` / `patch.list` / `fixture_defs.list` |
 | `query.groups` | — | `groups.list` |
@@ -164,6 +165,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `function.state` | `id, running` |
 | `scene.state` | `id, name, fade_in, fade_out, duration, values[{fixture, channel, value}]` |
 | `rgbmatrix.state` | `id, name, fade_in, fade_out, duration, speed_multiplier, blend_mode, control_mode, fixture_group, run_order, backward, colors[], properties[]` |
+| `efx.state` | `id, name, algorithm, width, height, rotation, start_offset, is_relative, fade_in, fade_out, duration, direction, run_order, propagation, x_offset, y_offset, x_frequency, y_frequency, x_phase, y_phase, fixtures[{fixture, head, mode, direction, start_offset}]` |
 | `rgbmatrix.map` | `id, phase, width, height, pixels[]` (ARGB em ordem de leitura) |
 | `widgets.list` | `width, height, widgets[]` (layout da VC clássica) |
 | `widget.button` / `widget.slider` | `id, state\|value` (0/127/255) |

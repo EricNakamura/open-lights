@@ -324,6 +324,16 @@ pub enum Command {
     QueryScene { id: u32 },
     #[serde(rename = "query.rgbmatrix")]
     QueryRgbMatrix { id: u32 },
+    /// Estado do EFX (editor).
+    #[serde(rename = "query.efx")]
+    QueryEfx { id: u32 },
+    /// Propriedade do EFX (algoritmo/geometria/velocidades).
+    #[serde(rename = "efx.set_property")]
+    EfxSetProperty {
+        id: u32,
+        property: String,
+        value: String,
+    },
     #[serde(rename = "query.fixtures")]
     QueryFixtures,
     #[serde(rename = "query.patch")]
@@ -342,6 +352,7 @@ impl Command {
                 | Command::QueryChannels { .. }
                 | Command::QueryScene { .. }
                 | Command::QueryRgbMatrix { .. }
+                | Command::QueryEfx { .. }
                 | Command::QueryFixtures
                 | Command::QueryPatch
                 | Command::QueryFixtureDefs
@@ -404,6 +415,8 @@ impl Command {
             Command::FixtureDefImport { .. } => "fixture_def.import",
             Command::QueryScene { .. } => "query.scene",
             Command::QueryRgbMatrix { .. } => "query.rgbmatrix",
+            Command::QueryEfx { .. } => "query.efx",
+            Command::EfxSetProperty { .. } => "efx.set_property",
             Command::QueryFixtures => "query.fixtures",
             Command::QueryPatch => "query.patch",
             Command::QueryGroups => "query.groups",
@@ -554,6 +567,31 @@ pub enum Event {
         height: u32,
         /// Cores ARGB em ordem de leitura (`y * width + x`).
         pixels: Vec<u32>,
+    },
+    /// EFX (efeito de movimento): estado para o editor.
+    #[serde(rename = "efx.state")]
+    EfxState {
+        id: u32,
+        name: String,
+        algorithm: String,
+        width: f64,
+        height: f64,
+        rotation: i32,
+        start_offset: i32,
+        is_relative: bool,
+        fade_in: u32,
+        fade_out: u32,
+        duration: u32,
+        direction: String,
+        run_order: String,
+        propagation: String,
+        x_offset: f64,
+        y_offset: f64,
+        x_frequency: f64,
+        y_frequency: f64,
+        x_phase: f64,
+        y_phase: f64,
+        fixtures: Vec<EfxFixtureInfo>,
     },
     /// Inventário de fixtures (editores/patch).
     #[serde(rename = "fixtures.list")]
@@ -707,6 +745,17 @@ pub struct OutputStatusInfo {
     pub universe: u32,
     pub transmitting: bool,
     pub hz: f64,
+}
+
+/// Fixture de um EFX (`<Fixture>` do `<Function Type="EFX">`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EfxFixtureInfo {
+    pub fixture: u32,
+    pub head: u32,
+    /// `pan_tilt` | `dimmer` | `rgb`.
+    pub mode: String,
+    pub direction: String,
+    pub start_offset: i32,
 }
 
 /// Página de playback do console: slots numerados (0-based) vinculados a

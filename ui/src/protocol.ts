@@ -138,6 +138,39 @@ export type RgbMatrixStateEvent = {
   properties: PropertyInfo[];
 };
 
+export interface EfxFixtureInfo {
+  fixture: number;
+  head: number;
+  mode: "pan_tilt" | "dimmer" | "rgb";
+  direction: "Forward" | "Backward";
+  start_offset: number;
+}
+
+export type EfxStateEvent = {
+  event: "efx.state";
+  id: number;
+  name: string;
+  algorithm: string;
+  width: number;
+  height: number;
+  rotation: number;
+  start_offset: number;
+  is_relative: boolean;
+  fade_in: number;
+  fade_out: number;
+  duration: number;
+  direction: "Forward" | "Backward";
+  run_order: "Loop" | "PingPong" | "SingleShot" | "Random";
+  propagation: "Parallel" | "Serial" | "Asymmetric";
+  x_offset: number;
+  y_offset: number;
+  x_frequency: number;
+  y_frequency: number;
+  x_phase: number;
+  y_phase: number;
+  fixtures: EfxFixtureInfo[];
+};
+
 export type RgbMatrixMapEvent = {
   event: "rgbmatrix.map";
   id: number;
@@ -169,6 +202,7 @@ export type Event =
   | SceneStateEvent
   | RgbMatrixStateEvent
   | RgbMatrixMapEvent
+  | EfxStateEvent
   | { event: "fixtures.list"; fixtures: FixtureInfo[] }
   | { event: "groups.list"; groups: GroupInfo[] }
   | { event: "group.master"; id: number; value: number }
@@ -217,6 +251,8 @@ export type Command =
   | { cmd: "query.channels"; universe: number; from: number; count: number }
   | { cmd: "query.scene"; id: number }
   | { cmd: "query.rgbmatrix"; id: number }
+  | { cmd: "query.efx"; id: number }
+  | { cmd: "efx.set_property"; id: number; property: string; value: string }
   | { cmd: "query.fixtures" }
   | { cmd: "query.patch" }
   | { cmd: "query.fixture_defs" }

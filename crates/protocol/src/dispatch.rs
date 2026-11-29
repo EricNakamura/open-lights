@@ -82,6 +82,12 @@ pub enum EditRequest {
         name: String,
         value: String,
     },
+    /// Propriedade do EFX (F3).
+    EfxSetProperty {
+        id: u32,
+        property: String,
+        value: String,
+    },
     RgbMatrixSetColor {
         id: u32,
         index: u32,
@@ -1097,6 +1103,21 @@ pub fn apply_command_ctx(
             Some(matrix) => events.push(matrix_state(matrix)),
             None => error(&mut events, format!("matriz {id} não existe")),
         },
+        Command::QueryEfx { id } => match timer.efx_template(*id) {
+            Some(efx) => events.push(efx_state(efx)),
+            None => error(&mut events, format!("EFX {id} não existe")),
+        },
+        Command::EfxSetProperty { id, property, value } => {
+            if timer.efx_template(*id).is_none() {
+                error(&mut events, format!("EFX {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::EfxSetProperty {
+                    id: *id,
+                    property: property.clone(),
+                    value: value.clone(),
+                }));
+            }
+        }
         Command::QueryPatch => {
             let universes = context
                 .input_output_map
@@ -1280,6 +1301,68 @@ fn scene_state(scene: &openlights_engine::scene::Scene) -> Event {
                 fixture: value.fixture,
                 channel: value.channel,
                 value: value.value,
+            })
+            .collect(),
+    }
+}
+
+pub fn efx_state(efx: &openlights_engine::efx::Efx) -> Event {
+    use openlights_engine::chaser::{Direction, RunOrder};
+    use openlights_engine::efx::{EfxMode, Propagation};
+    Event::EfxState {
+        id: efx.id,
+        name: efx.name.clone(),
+        algorithm: efx.algorithm.as_name().to_string(),
+        width: efx.width,
+        height: efx.height,
+        rotation: efx.rotation,
+        start_offset: efx.start_offset,
+        is_relative: efx.is_relative,
+        fade_in: efx.fade_in,
+        fade_out: efx.fade_out,
+        duration: efx.duration,
+        direction: match efx.direction {
+            Direction::Forward => "Forward",
+            Direction::Backward => "Backward",
+        }
+        .into(),
+        run_order: match efx.run_order {
+            RunOrder::Loop => "Loop",
+            RunOrder::PingPong => "PingPong",
+            RunOrder::SingleShot => "SingleShot",
+            RunOrder::Random => "Random",
+        }
+        .into(),
+        propagation: match efx.propagation {
+            Propagation::Parallel => "Parallel",
+            Propagation::Serial => "Serial",
+            Propagation::Asymmetric => "Asymmetric",
+        }
+        .into(),
+        x_offset: efx.x_offset,
+        y_offset: efx.y_offset,
+        x_frequency: efx.x_frequency,
+        y_frequency: efx.y_frequency,
+        x_phase: efx.x_phase,
+        y_phase: efx.y_phase,
+        fixtures: efx
+            .fixtures
+            .iter()
+            .map(|fixture| crate::schema::EfxFixtureInfo {
+                fixture: fixture.fixture,
+                head: fixture.head,
+                mode: match fixture.mode {
+                    EfxMode::PanTilt => "pan_tilt",
+                    EfxMode::Dimmer => "dimmer",
+                    EfxMode::Rgb => "rgb",
+                }
+                .into(),
+                direction: match fixture.direction {
+                    Direction::Forward => "Forward",
+                    Direction::Backward => "Backward",
+                }
+                .into(),
+                start_offset: fixture.start_offset,
             })
             .collect(),
     }
@@ -1471,6 +1554,62 @@ mod tests {
             "<Function ID=\"0\" Type=\"Scene\" Name=\"S\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">5,200</FixtureVal></Function>",
             "<Frame><Button ID=\"20\"><Function ID=\"0\"/><Action>Toggle</Action></Button></Frame>",
         )
+    }
+
+    #[test]
+    fn efx_query_and_set_property() {
+        let mut timer = make_timer(
+            "<Function ID=\"7\" Name=\"Mov\" Type=\"EFX\">\
+<Speed Duration=\"20000\" FadeIn=\"0\" FadeOut=\"0\"/>\
+<PropagationMode>Parallel</PropagationMode>\
+<Direction>Forward</Direction>\
+<RunOrder>Loop</RunOrder>\
+<Algorithm>Circle</Algorithm>\
+<Width>127</Width><Height>127</Height><Rotation>0</Rotation>\
+<StartOffset>0</StartOffset><IsRelative>0</IsRelative>\
+<Axis Name=\"X\"><Offset>127</Offset><Frequency>2</Frequency><Phase>1.57</Phase></Axis>\
+<Axis Name=\"Y\"><Offset>127</Offset><Frequency>3</Frequency><Phase>0</Phase></Axis>\
+<Fixture><ID>0</ID><Head>0</Head><Mode>0</Mode><Direction>Forward</Direction><StartOffset>0</StartOffset></Fixture>\
+</Function>",
+            "",
+        );
+        let mut context = DispatchContext::default();
+        let events = apply_command_ctx(&Command::QueryEfx { id: 7 }, &mut timer, &mut context, 0);
+        let state = events
+            .iter()
+            .find_map(|event| match event {
+                Event::EfxState {
+                    algorithm, fixtures, ..
+                } => Some((algorithm.clone(), fixtures.len())),
+                _ => None,
+            })
+            .expect("efx.state");
+        assert_eq!(state, ("Circle".into(), 1));
+        assert!(Command::QueryEfx { id: 7 }.is_read_only());
+
+        apply_command_ctx(
+            &Command::EfxSetProperty {
+                id: 7,
+                property: "algorithm".into(),
+                value: "Leaf".into(),
+            },
+            &mut timer,
+            &mut context,
+            1,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::EfxSetProperty {
+                id: 7,
+                property: "algorithm".into(),
+                value: "Leaf".into(),
+            }))
+        );
+
+        // EFX inexistente → erro, sem pedido.
+        context.request = None;
+        let events = apply_command_ctx(&Command::QueryEfx { id: 99 }, &mut timer, &mut context, 2);
+        assert!(events.iter().any(|event| matches!(event, Event::Error { .. })));
     }
 
     #[test]

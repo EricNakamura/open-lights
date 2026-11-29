@@ -481,6 +481,9 @@ fn apply_edit(
                 if timer.matrix_template(id).is_some() {
                     timer.reload_matrix(&element, scripts);
                 }
+                if timer.efx_template(id).is_some() {
+                    timer.reload_efx(&element);
+                }
                 timer.set_project_dirty(true);
                 vec![function_speed_state(timer, id)]
             }
@@ -492,6 +495,18 @@ fn apply_edit(
                     timer.reload_matrix(&function_element(workspace, id), scripts);
                     timer.set_project_dirty(true);
                     vec![matrix_state_event(timer, id)]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
+        EditRequest::EfxSetProperty { id, property, value } => {
+            match edit::efx_set_property(workspace, id, &property, &value) {
+                Ok(()) => {
+                    timer.reload_efx(&function_element(workspace, id));
+                    timer.set_project_dirty(true);
+                    vec![openlights_protocol::dispatch::efx_state(
+                        timer.efx_template(id).expect("EFX recém-carregado"),
+                    )]
                 }
                 Err(edit_error) => error(edit_error.to_string()),
             }

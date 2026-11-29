@@ -628,6 +628,146 @@ pub fn group_delete(workspace: &mut Workspace, id: u32) -> Result<(), EditError>
     Ok(())
 }
 
+// ── EFX (efeito de movimento) ──────────────────────────────────────────────
+
+fn set_text_child(element: &mut Element, name: &str, value: &str) {
+    if let Some(Node::Element(child)) = element
+        .children
+        .iter_mut()
+        .find(|node| matches!(node, Node::Element(child) if child.name == name))
+    {
+        child.children.clear();
+        child.children.push(Node::Text(value.to_string()));
+        return;
+    }
+    let mut child = Element::new(name);
+    child.children.push(Node::Text(value.to_string()));
+    element.children.push(Node::Element(child));
+}
+
+/// Propriedade do EFX (`<Function Type="EFX">`), validada pelo tipo (issue F3).
+/// `duration`/`fade_in`/`fade_out` vão pelo `function_set_speed` (mesmo `Speed`).
+pub fn efx_set_property(
+    workspace: &mut Workspace,
+    id: u32,
+    property: &str,
+    value: &str,
+) -> Result<(), EditError> {
+    let number = |value: &str| -> Result<f64, EditError> {
+        value
+            .trim()
+            .parse::<f64>()
+            .map_err(|_| EditError::Invalid(format!("valor inválido: {value}")))
+    };
+    // Velocidades moram no `<Speed>` compartilhado com as outras funções.
+    if matches!(property, "duration" | "fade_in" | "fade_out") {
+        let parsed = number(value)?.max(0.0) as u32;
+        let known = workspace
+            .engine
+            .functions
+            .iter()
+            .any(|function| function.id() == id && function.kind == FunctionKind::Efx);
+        if !known {
+            return Err(EditError::FunctionNotFound(id));
+        }
+        return function_set_speed(
+            workspace,
+            id,
+            if property == "fade_in" { Some(parsed) } else { None },
+            if property == "fade_out" { Some(parsed) } else { None },
+            if property == "duration" { Some(parsed) } else { None },
+        );
+    }
+    let function = function_mut(workspace, id, FunctionKind::Efx, "EFX")?;
+    let element = &mut function.element;
+    match property {
+        "algorithm" => {
+            if !matches!(
+                value,
+                "Circle"
+                    | "Eight"
+                    | "Line"
+                    | "Line2"
+                    | "Diamond"
+                    | "Square"
+                    | "SquareChoppy"
+                    | "SquareTrue"
+                    | "Leaf"
+                    | "Lissajous"
+            ) {
+                return Err(EditError::Invalid(format!("algoritmo inválido: {value}")));
+            }
+            set_text_child(element, "Algorithm", value);
+        }
+        "width" | "height" => {
+            let parsed = number(value)?.clamp(0.0, 127.0);
+            set_text_child(element, if property == "width" { "Width" } else { "Height" }, &parsed.to_string());
+        }
+        "rotation" | "start_offset" => {
+            let parsed = number(value)?.clamp(0.0, 359.0) as i64;
+            set_text_child(
+                element,
+                if property == "rotation" { "Rotation" } else { "StartOffset" },
+                &parsed.to_string(),
+            );
+        }
+        "is_relative" => {
+            let parsed = value == "1" || value.eq_ignore_ascii_case("true");
+            set_text_child(element, "IsRelative", if parsed { "1" } else { "0" });
+        }
+        "direction" => {
+            if !matches!(value, "Forward" | "Backward") {
+                return Err(EditError::Invalid(format!("direção inválida: {value}")));
+            }
+            set_text_child(element, "Direction", value);
+        }
+        "run_order" => {
+            if !matches!(value, "Loop" | "PingPong" | "SingleShot") {
+                return Err(EditError::Invalid(format!("run order inválido: {value}")));
+            }
+            set_text_child(element, "RunOrder", value);
+        }
+        "propagation" => {
+            if !matches!(value, "Parallel" | "Serial" | "Asymmetric") {
+                return Err(EditError::Invalid(format!(
+                    "propagação inválida: {value}"
+                )));
+            }
+            set_text_child(element, "PropagationMode", value);
+        }
+        "x_offset" | "y_offset" | "x_frequency" | "y_frequency" | "x_phase" | "y_phase" => {
+            let parsed = number(value)?;
+            let (axis_name, child_name) = match property {
+                "x_offset" => ("X", "Offset"),
+                "y_offset" => ("Y", "Offset"),
+                "x_frequency" => ("X", "Frequency"),
+                "y_frequency" => ("Y", "Frequency"),
+                "x_phase" => ("X", "Phase"),
+                _ => ("Y", "Phase"),
+            };
+            let position = element.children.iter().position(|node| {
+                matches!(node, Node::Element(child)
+                    if child.name == "Axis" && child.attr("Name") == Some(axis_name))
+            });
+            let index = match position {
+                Some(index) => index,
+                None => {
+                    let mut axis = Element::new("Axis");
+                    axis.attrs.push(("Name".into(), axis_name.into()));
+                    element.children.push(Node::Element(axis));
+                    element.children.len() - 1
+                }
+            };
+            let Node::Element(axis) = &mut element.children[index] else {
+                unreachable!()
+            };
+            set_text_child(axis, child_name, &parsed.to_string());
+        }
+        _ => return Err(EditError::Invalid(format!("propriedade desconhecida: {property}"))),
+    }
+    Ok(())
+}
+
 // ── Paletas (pools CORES/POSIÇÕES & EFEITOS, issue 21) ────────────────────
 
 fn palette_id(element: &Element) -> Option<u32> {
@@ -1593,6 +1733,51 @@ mod tests {
         assert_eq!(params.attr("outputUni"), None);
         assert_eq!(params.attr("transmitMode"), Some("Standard"));
         assert_eq!(Workspace::load(&saved).unwrap().save(), saved); // R1
+    }
+
+    #[test]
+    fn efx_set_property_writes_and_round_trips() {
+        let source = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine>\
+<Function ID=\"7\" Name=\"Mov\" Type=\"EFX\">\
+<Speed Duration=\"20000\" FadeIn=\"0\" FadeOut=\"0\"/>\
+<PropagationMode>Parallel</PropagationMode>\
+<Direction>Forward</Direction>\
+<RunOrder>Loop</RunOrder>\
+<Algorithm>Circle</Algorithm>\
+<Width>127</Width><Height>127</Height><Rotation>0</Rotation>\
+<StartOffset>0</StartOffset><IsRelative>0</IsRelative>\
+<Axis Name=\"X\"><Offset>127</Offset><Frequency>2</Frequency><Phase>1.5707963</Phase></Axis>\
+<Axis Name=\"Y\"><Offset>127</Offset><Frequency>3</Frequency><Phase>0</Phase></Axis>\
+</Function></Engine></Workspace>";
+        let mut workspace = Workspace::load(source).unwrap();
+        efx_set_property(&mut workspace, 7, "algorithm", "Leaf").unwrap();
+        efx_set_property(&mut workspace, 7, "width", "90").unwrap();
+        efx_set_property(&mut workspace, 7, "x_offset", "100").unwrap();
+        efx_set_property(&mut workspace, 7, "propagation", "Serial").unwrap();
+        efx_set_property(&mut workspace, 7, "is_relative", "1").unwrap();
+        efx_set_property(&mut workspace, 7, "duration", "8000").unwrap();
+        let element = function_element(&workspace, 7);
+        assert_eq!(element.child("Algorithm").unwrap().text(), "Leaf");
+        assert_eq!(element.child("Width").unwrap().text(), "90");
+        assert_eq!(element.child("PropagationMode").unwrap().text(), "Serial");
+        assert_eq!(element.child("IsRelative").unwrap().text(), "1");
+        assert_eq!(
+            element.child("Speed").unwrap().attr("Duration"),
+            Some("8000")
+        );
+        let axis = element
+            .children_named("Axis")
+            .find(|axis| axis.attr("Name") == Some("X"))
+            .unwrap();
+        assert_eq!(axis.child("Offset").unwrap().text(), "100");
+
+        // Round-trip e validação.
+        let saved = workspace.save();
+        assert!(saved.contains("<Algorithm>Leaf</Algorithm>"));
+        assert_eq!(Workspace::load(&saved).unwrap().save(), saved); // R1
+        assert!(efx_set_property(&mut workspace, 7, "algorithm", "Nope").is_err());
+        assert!(efx_set_property(&mut workspace, 7, "width", "abc").is_err());
+        assert!(efx_set_property(&mut workspace, 99, "width", "10").is_err());
     }
 
     #[test]

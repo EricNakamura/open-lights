@@ -14,6 +14,7 @@ import type {
   ProgrammerValue,
   RgbMatrixMapEvent,
   RgbMatrixStateEvent,
+  EfxStateEvent,
   SceneStateEvent,
   UniversePatchInfo,
   WidgetInfo,
@@ -43,6 +44,8 @@ export interface AppState {
   channels: { universe: number; from: number; values: number[] } | null;
   // F2 — editores.
   sceneStates: Record<number, SceneStateEvent>;
+  /// Estado do EFX por id (editor).
+  efxStates: Record<number, EfxStateEvent>;
   matrixStates: Record<number, RgbMatrixStateEvent>;
   matrixMaps: Record<number, RgbMatrixMapEvent>;
   fixtures: FixtureInfo[];
@@ -90,6 +93,7 @@ export const initialState: AppState = {
   running: new Set(),
   channels: null,
   sceneStates: {},
+  efxStates: {},
   matrixStates: {},
   matrixMaps: {},
   fixtures: [],
@@ -225,6 +229,8 @@ export function reduce(state: AppState, event: Event): AppState {
       return { ...state, sceneStates: { ...state.sceneStates, [event.id]: event } };
     case "rgbmatrix.state":
       return { ...state, matrixStates: { ...state.matrixStates, [event.id]: event } };
+    case "efx.state":
+      return { ...state, efxStates: { ...state.efxStates, [event.id]: event } };
     case "rgbmatrix.map":
       return { ...state, matrixMaps: { ...state.matrixMaps, [event.id]: event } };
     case "fixtures.list":

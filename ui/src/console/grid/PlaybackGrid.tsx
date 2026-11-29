@@ -73,6 +73,7 @@ export function PlaybackGrid({
   onStored,
   client,
   onEditMatrix,
+  onEditEfx,
 }: {
   functions: FunctionInfo[];
   pages: ConsolePageInfo[];
@@ -84,6 +85,7 @@ export function PlaybackGrid({
   onStored: () => void;
   client: EngineClient;
   onEditMatrix: (id: number) => void;
+  onEditEfx: (id: number) => void;
 }) {
   const [menu, openMenu, closeMenu] = useContextMenu<{ fn: FunctionInfo; slot: number }>();
   const [emptyMenu, openEmptyMenu, closeEmptyMenu] = useContextMenu<number>();
@@ -224,6 +226,7 @@ export function PlaybackGrid({
           fn={menu.payload.fn}
           client={client}
           onEditMatrix={() => onEditMatrix(menu.payload.fn.id)}
+          onEditEfx={() => onEditEfx(menu.payload.fn.id)}
           onRename={() => setEditing({ id: menu.payload.fn.id, mode: "rename" })}
           onDelete={() => setEditing({ id: menu.payload.fn.id, mode: "delete" })}
           onMove={() => setMoving(menu.payload.slot)}

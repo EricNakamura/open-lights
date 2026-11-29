@@ -12,6 +12,7 @@ import { Bank } from "./bank/Bank";
 import { useConsole, type ConsoleMode } from "./ConsoleContext";
 import { ProgrammerDrawer } from "./drawer/ProgrammerDrawer";
 import { PlaybackGrid } from "./grid/PlaybackGrid";
+import { EfxEditor } from "./modals/EfxEditor";
 import { MatrixEditor } from "./modals/MatrixEditor";
 import { Pools } from "./pools/Pools";
 import { StatusBar } from "./StatusBar";
@@ -45,6 +46,7 @@ export function ShowScreen({
   const blind = state.blind;
   const [bankHeight, setBankHeight] = useState(() => storedBankHeight(mode));
   const [matrixEditor, setMatrixEditor] = useState<number | null>(null);
+  const [efxEditor, setEfxEditor] = useState<number | null>(null);
   const drag = useRef<{ y: number; start: number } | null>(null);
 
   // Cada modo lembra a própria altura (o EDIT começa menor).
@@ -120,6 +122,7 @@ export function ShowScreen({
             onStored={() => setStoreArmed(false)}
             client={client}
             onEditMatrix={setMatrixEditor}
+            onEditEfx={setEfxEditor}
           />
         </div>
         <div
@@ -183,6 +186,14 @@ export function ShowScreen({
           />
         )}
       </section>
+      {efxEditor !== null && (
+        <EfxEditor
+          id={efxEditor}
+          store={store}
+          client={client}
+          onClose={() => setEfxEditor(null)}
+        />
+      )}
       {matrixEditor !== null && (
         <MatrixEditor
           id={matrixEditor}

@@ -864,6 +864,79 @@ describe("SHOW · LIVE (S1)", () => {
     expect(grupo.className).toContain("border-edit");
   });
 
+  it("editor do EFX abre pelo menu e altera algoritmo (F3)", () => {
+    const { container, sent, store } = setup();
+    act(() =>
+      store.apply({
+        event: "functions.list",
+        functions: [{ id: 9, name: "MOV", kind: "EFX", running: false }],
+      }),
+    );
+    const cell = container.querySelector('[aria-label="Função 01 MOV"]') as HTMLElement;
+    act(() =>
+      cell.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+    );
+    const edit = [...container.querySelectorAll('[role="menuitem"]')].find(
+      (item) => item.textContent === "Editar efeito…",
+    ) as HTMLElement;
+    act(() => edit.click());
+    expect(sent).toContainEqual({ cmd: "query.efx", id: 9 });
+
+    act(() =>
+      store.apply({
+        event: "efx.state",
+        id: 9,
+        name: "MOV",
+        algorithm: "Circle",
+        width: 127,
+        height: 127,
+        rotation: 0,
+        start_offset: 0,
+        is_relative: false,
+        fade_in: 0,
+        fade_out: 0,
+        duration: 20000,
+        direction: "Forward",
+        run_order: "Loop",
+        propagation: "Parallel",
+        x_offset: 127,
+        y_offset: 127,
+        x_frequency: 2,
+        y_frequency: 3,
+        x_phase: 1.57,
+        y_phase: 0,
+        fixtures: [{ fixture: 0, head: 0, mode: "pan_tilt", direction: "Forward", start_offset: 0 }],
+      }),
+    );
+    const algorithm = container.querySelector('select[aria-label="Algoritmo"]') as HTMLSelectElement;
+    expect(algorithm.value).toBe("Circle");
+    act(() => {
+      algorithm.value = "Leaf";
+      algorithm.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(sent).toContainEqual({
+      cmd: "efx.set_property",
+      id: 9,
+      property: "algorithm",
+      value: "Leaf",
+    });
+
+    // Duração commita no blur/Enter.
+    const duration = container.querySelector('input[aria-label="Duração"]') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(duration, "8000");
+      duration.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => duration.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    expect(sent).toContainEqual({
+      cmd: "efx.set_property",
+      id: 9,
+      property: "duration",
+      value: "8000",
+    });
+  });
+
   it("menu da célula carrega a cena no programmer (issue 13)", () => {
     const { container, sent } = setup();
     const cell = container.querySelector('[aria-label="Cena 01 ABERTURA"]') as HTMLElement;

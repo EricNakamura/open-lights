@@ -18,6 +18,7 @@ export function CellMenu({
   onDelete,
   onMove,
   onUnbind,
+  onEditEfx,
   onClose,
 }: {
   x: number;
@@ -30,6 +31,8 @@ export function CellMenu({
   /// Vínculo de célula (issue 34): mover para outra célula / desvincular.
   onMove?: () => void;
   onUnbind?: () => void;
+  /// Editor do EFX (F3).
+  onEditEfx?: () => void;
   onClose: () => void;
 }) {
   const items: MenuItem[] = [];
@@ -41,6 +44,9 @@ export function CellMenu({
   }
   if (fn.kind === "RGBMatrix") {
     items.push({ label: "Editar matriz…", onSelect: onEditMatrix });
+  }
+  if (fn.kind === "EFX" && onEditEfx) {
+    items.push({ label: "Editar efeito…", onSelect: onEditEfx });
   }
   if (onMove) items.push({ label: "Mover para…", onSelect: onMove });
   if (onUnbind) items.push({ label: "Desvincular", onSelect: onUnbind });

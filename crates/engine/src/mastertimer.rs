@@ -11,6 +11,7 @@ use std::collections::HashMap;
 
 use crate::channel_preset::{Colour, Group};
 use crate::chaser::{Chaser, ChaserRun};
+use crate::efx::{Efx, EfxRun};
 use crate::collection::Collection;
 use crate::doc::{Doc, FixtureDefCache};
 use crate::fadechannel::{self, INVALID};
@@ -36,6 +37,7 @@ enum RunningFunction {
     RgbMatrix(RgbMatrix),
     Collection(CollectionRun),
     Chaser(ChaserRun),
+    Efx(EfxRun),
 }
 
 /// `<BeatGenerator>` do `InputOutputMap` (spec f3a §2): só o `Internal` bate.
@@ -117,6 +119,7 @@ pub struct MasterTimer {
     matrix_defs: HashMap<u32, RgbMatrix>,
     collection_defs: HashMap<u32, Collection>,
     chaser_defs: HashMap<u32, Chaser>,
+    efx_defs: HashMap<u32, Efx>,
     /// `<BeatGenerator>` (Internal/BPM); `beat` vale para o tick corrente.
     beat_clock: BeatClock,
     beat: bool,
@@ -168,6 +171,7 @@ impl MasterTimer {
         let mut matrix_defs = HashMap::new();
         let mut collection_defs = HashMap::new();
         let mut chaser_defs = HashMap::new();
+        let mut efx_defs = HashMap::new();
         for function in &workspace.engine.functions {
             match function.kind {
                 FunctionKind::Scene => {
@@ -188,6 +192,11 @@ impl MasterTimer {
                 FunctionKind::Chaser => {
                     if let Some(chaser) = Chaser::from_element(&function.element) {
                         chaser_defs.insert(chaser.id, chaser);
+                    }
+                }
+                FunctionKind::Efx => {
+                    if let Some(efx) = Efx::from_element(&function.element) {
+                        efx_defs.insert(efx.id, efx);
                     }
                 }
                 _ => {}
@@ -228,6 +237,7 @@ impl MasterTimer {
             matrix_defs,
             collection_defs,
             chaser_defs,
+            efx_defs,
             beat_clock: BeatClock::from_map(workspace.engine.input_output_map.as_ref()),
             beat: false,
             running: Vec::new(),
@@ -1004,7 +1014,8 @@ impl MasterTimer {
         let known = self.scene_defs.contains_key(&id)
             || self.matrix_defs.contains_key(&id)
             || self.collection_defs.contains_key(&id)
-            || self.chaser_defs.contains_key(&id);
+            || self.chaser_defs.contains_key(&id)
+            || self.efx_defs.contains_key(&id);
         if !known {
             return false;
         }
@@ -1164,6 +1175,7 @@ impl MasterTimer {
                 children = std::mem::take(&mut run.running_children)
             }
             RunningFunction::Chaser(mut run) => run.post_run(&mut self.doc),
+            RunningFunction::Efx(mut run) => run.post_run(&mut self.doc),
         }
         // `slotChildStopped`: nenhuma coleção segura um filho já parado.
         for running in &mut self.running {
@@ -1229,6 +1241,16 @@ impl MasterTimer {
             }
             return;
         }
+        if let Some(template) = self.efx_defs.get(&id) {
+            let mut run = EfxRun::new(template.clone());
+            let wrote = run.write(&mut self.doc, TICK_MS);
+            self.running.push(Running {
+                id,
+                function: RunningFunction::Efx(run),
+                stopped: !wrote,
+            });
+            return;
+        }
         if let Some(template) = self.chaser_defs.get(&id) {
             let mut run = ChaserRun::new(template.clone());
             // O dreno do fork dá o primeiro `write` no mesmo tick (a cena já faz
@@ -1285,6 +1307,7 @@ impl MasterTimer {
                 RunningFunction::RgbMatrix(matrix) => matrix.set_intensity(doc, intensity),
                 RunningFunction::Collection(_) => {} // v1: não propaga aos filhos
                 RunningFunction::Chaser(_) => {}     // idem (o Cue List traz o fader)
+                RunningFunction::Efx(run) => run.set_intensity(doc, intensity),
             }
         }
         if let Some(template) = self.scene_defs.get_mut(&id) {
@@ -1518,6 +1541,7 @@ impl MasterTimer {
                     }
                     RunningFunction::Collection(_) => {}
                     RunningFunction::Chaser(_) => {}
+                    RunningFunction::Efx(_) => {}
                 }
             }
         }
@@ -1561,12 +1585,27 @@ impl MasterTimer {
         }
     }
 
+    /// Recarrega o template de EFX (algoritmo/geometria/velocidades).
+    pub fn reload_efx(&mut self, element: &crate::xml::Element) {
+        if let Some(efx) = Efx::from_element(element) {
+            self.remember_function(efx.id, efx.name.clone(), "EFX");
+            self.efx_defs.insert(efx.id, efx);
+        }
+    }
+
+    /// Template do EFX (leitura — protocolo/editor).
+    pub fn efx_template(&self, id: u32) -> Option<&Efx> {
+        self.efx_defs.get(&id)
+    }
+
     /// Esquece um template (função apagada).
     pub fn forget_function(&mut self, id: u32) {
         self.function_info.retain(|(info_id, _, _)| *info_id != id);
         self.scene_defs.remove(&id);
         self.matrix_defs.remove(&id);
         self.collection_defs.remove(&id);
+        self.chaser_defs.remove(&id);
+        self.efx_defs.remove(&id);
     }
 
     /// Mantém o snapshot de `function_info` em dia depois de criar/renomear
@@ -1733,6 +1772,7 @@ fn write_running(
         // `Collection::write` para quando todos os filhos pararam.
         RunningFunction::Collection(run) => !run.running_children.is_empty(),
         RunningFunction::Chaser(run) => run.write(doc, scenes, beat, TICK_MS),
+        RunningFunction::Efx(run) => run.write(doc, TICK_MS),
     }
 }
 

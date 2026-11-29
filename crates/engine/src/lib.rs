@@ -6,6 +6,7 @@ pub mod clock;
 pub mod collection;
 pub mod doc;
 pub mod edit;
+pub mod efx;
 pub mod fadechannel;
 pub mod fixture_def;
 pub mod genericfader;
