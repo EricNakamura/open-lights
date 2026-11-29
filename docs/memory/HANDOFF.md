@@ -15,6 +15,8 @@
 
 ## Feito nesta sessão
 
+- **SETUP › FIXTURES (editor de definições)**: novo modo no header (Simples · Técnico · Desk · Fixtures). Lista as definições do `--fixtures`, abre uma (`query.fixture_def` → `fixture_def.state`) e edita: fabricante/modelo/tipo, canais (nome, preset QLC+, default, custom com grupo/cor/byte e capabilities), modos (lista ordenada de canais, heads por toggle, PanMax/TiltMax). Salvar (`fixture_def.save`) grava o `.qxf` no `--fixtures` com o formato do fork (DOCTYPE, Creator, ≥1 modo; canal com preset grava só Name/Default/Preset; custom grava Group/Colour/Capability), sobrescreve o `source` quando existe e recarrega catálogo + runtime. A tela mostra o diretório de gravação. Testes: Rust 245, UI 92, tsc limpo. **Ponte com o fork**: o arquivo é compatível (loader dele lê DOCTYPE/≥1 modo/nomes), mas o fork só o vê se o diretório for o mesmo (ou copiado).
+
 - **Presets por feature group (M4, ADR-0005)**: `palette.capture { group, name }` captura a seleção; formato **híbrido** — nativo do fork quando o grupo cabe (Color/PanTilt/Dimmer/Gobo/Zoom) e `<AttributeValues>` quando não (Focus/Beam/Control/Shutter); `Palette` lê/aplica o bloco; a UI (pool) ganhou "Capturar" no formulário de paleta com seletor de grupo. Testes: Rust 244, UI 91, tsc limpo.
 - **Atributos por feature group (M1–M3, ADR-0005)**: `Attribute` derivado do preset do `.qxf` (colapsa variantes de direção e aliases; `*Fine` = LSB do mesmo atributo, 16-bit); `ChannelInfo.attribute`/`inverted`; `RuntimeFixture::attributes()` + conversão graus/% ↔ DMX 8/16-bit com inversão; `programmer.state.attribute_pages` (só a seleção) e `programmer.set_attribute { attribute, value }` (graus para Pan/Tilt, % para o resto); drawer do programmer com **abas de página** (Dimmer/Position/Color/…) e encoders com slider+número; o pad Pan/Tilt saiu para `ui/src/console/tools/PositionPad.tsx` (não montado, ferramenta). Testes: Rust 243, UI 90, tsc limpo.
 
@@ -61,6 +63,8 @@
 - Apagar/apagar funções das telas clássicas usavam `confirm`/`prompt` — que o WebView2 não implementa; migrado para confirmação inline.
 
 ## Próximo passo exato
+
+- **Editor de fixtures**: validar no app real (criar uma definição, patchá-la e abrir o mesmo `.qxf` no fork apontando o `--fixtures` para a pasta do QLC+). Follow-ups: importar `.qxf` pelo editor (hoje só cria/edita), editar `ActsOn`/Physical completo e heads no formato visual do QLC+.
 
 - **Atributos/presets — M5**: valores individuais por fixture, fanning por atributo, presets seletivos e a ferramenta do pad (PositionPad). A captura cobre os 7 grupos; o pool ainda não tem abas por grupo (os presets capturados aparecem nas seções atuais).
 

@@ -8,6 +8,7 @@ import { overlaps, patchCards, resequence } from "../lib/patch";
 import { Library, type AddTarget } from "./Library";
 import { SetupHeader, type SetupMode } from "./SetupHeader";
 import { DeskView } from "./desk/DeskView";
+import { FixturesView } from "./fixtures/FixturesView";
 import { AddFixtureModal } from "./modals/AddFixtureModal";
 import { FirstRunModal } from "./modals/FirstRunModal";
 import { OutputsModal } from "./modals/OutputsModal";
@@ -90,6 +91,10 @@ export function SetupScreen({
       />
 
       <div className="flex min-h-0 flex-1">
+        {mode === "fixtures" ? (
+          <FixturesView store={store} client={client} />
+        ) : (
+          <>
         <Library fixtures={state.fixtures} defs={state.fixtureDefs} client={client} onAdd={setAddTarget} />
         <div className="flex min-w-0 flex-1 flex-col">
           {mode === "tecnico" ? (
@@ -128,6 +133,8 @@ export function SetupScreen({
             />
           )}
         </div>
+          </>
+        )}
       </div>
 
       {outputsOpen && (

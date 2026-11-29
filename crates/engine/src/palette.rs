@@ -137,7 +137,7 @@ impl PaletteKind {
 /// `QLCCapability::Preset` — nomes na **ordem do enum do fork** (`qlccapability.h`):
 /// o `Value` das paletas `Shutter` guarda o índice, e as `<Capability>` do `.qxf`
 /// guardam o nome.
-const CAPABILITY_PRESETS: [&str; 65] = [
+pub const CAPABILITY_PRESETS: [&str; 65] = [
     "Custom",
     "SlowToFast",
     "FastToSlow",

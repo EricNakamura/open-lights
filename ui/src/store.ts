@@ -5,7 +5,9 @@ import type {
   ConsolePageInfo,
   EngineMode,
   Event,
+  FixtureDefEdit,
   FixtureDefInfo,
+  FixturePresetInfo,
   FixtureInfo,
   FunctionInfo,
   GroupInfo,
@@ -52,6 +54,17 @@ export interface AppState {
   fixtures: FixtureInfo[];
   patch: UniversePatchInfo[];
   fixtureDefs: FixtureDefInfo[];
+  /// Definição aberta no editor (SETUP › FIXTURES).
+  fixtureDefEdit: FixtureDefEdit | null;
+  /// Catálogo do editor (tipos/presets/grupos/cores).
+  fixtureDefMeta: {
+    types: string[];
+    presets: FixturePresetInfo[];
+    groups: string[];
+    colours: string[];
+    capabilityPresets: string[];
+    fixturesDir: string | null;
+  } | null;
   groups: GroupInfo[];
   palettes: PaletteInfo[];
   /// Páginas de playback do console (issue 12). Vazio = grade sequencial.
@@ -101,6 +114,8 @@ export const initialState: AppState = {
   fixtures: [],
   patch: [],
   fixtureDefs: [],
+  fixtureDefEdit: null,
+  fixtureDefMeta: null,
   groups: [],
   palettes: [],
   consolePages: [],
@@ -274,6 +289,20 @@ export function reduce(state: AppState, event: Event): AppState {
       };
     case "fixture_defs.list":
       return { ...state, fixtureDefs: event.defs };
+    case "fixture_def.state":
+      return { ...state, fixtureDefEdit: event.def };
+    case "fixture_def.meta":
+      return {
+        ...state,
+        fixtureDefMeta: {
+          types: event.types,
+          presets: event.presets,
+          groups: event.groups,
+          colours: event.colours,
+          capabilityPresets: event.capability_presets,
+          fixturesDir: event.fixtures_dir,
+        },
+      };
     case "output.state": {
       const outputStates = { ...state.outputStates };
       for (const output of event.outputs) {

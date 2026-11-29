@@ -14,6 +14,9 @@ pub struct FixtureDef {
     pub channels: Vec<Channel>,
     pub modes: Vec<Mode>,
     pub physical: Option<Element>,
+    /// Nome do arquivo de origem no diretório de definições (preenchido pelo
+    /// host no `load_defs`; o editor usa para sobrescrever o mesmo `.qxf`).
+    pub source: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -133,6 +136,7 @@ impl FixtureDef {
             channels,
             modes,
             physical: root.child("Physical").cloned(),
+            source: None,
         })
     }
 
@@ -152,11 +156,30 @@ impl FixtureDef {
         for channel in &self.channels {
             let mut element = Element::new("Channel");
             element.attrs.push(("Name".into(), channel.name.clone()));
-            if let Some(preset) = &channel.preset {
-                element.attrs.push(("Preset".into(), preset.clone()));
-            }
             if let Some(default) = &channel.default {
                 element.attrs.push(("Default".into(), default.clone()));
+            }
+            // `QLCChannel::saveXML`: canal com preset grava só Name/Default/
+            // Preset (o fork sintetiza grupo/cor/capabilities do preset).
+            if let Some(preset) = channel.preset.as_deref().filter(|preset| !preset.is_empty()) {
+                element.attrs.push(("Preset".into(), preset.to_string()));
+                // Grupo/cor/capabilities são implícitos do preset (o fork os
+                // sintetiza); filhos desconhecidos (ex.: ChannelModifier)
+                // sobrevivem ao save.
+                if let Some(channel_type) = &channel.channel_type {
+                    element.attrs.push(("Type".into(), channel_type.clone()));
+                }
+                element.children = channel
+                    .children
+                    .iter()
+                    .filter(|node| {
+                        !matches!(node, Node::Element(child)
+                            if matches!(child.name.as_str(), "Group" | "Colour" | "Capability"))
+                    })
+                    .cloned()
+                    .collect();
+                root.children.push(Node::Element(element));
+                continue;
             }
             if let Some(channel_type) = &channel.channel_type {
                 element.attrs.push(("Type".into(), channel_type.clone()));

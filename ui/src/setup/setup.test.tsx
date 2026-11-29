@@ -354,6 +354,95 @@ describe("SETUP · SIMPLES (S3)", () => {
     expect(container.querySelector('[aria-label="Remover universo 1"]')).toBeNull();
   });
 
+  it("SETUP › FIXTURES: lista, abre a definição e salva o .qxf", () => {
+    const { container, sent, store } = setup();
+    act(() => button(container, "Fixtures").click());
+    expect(sent).toContainEqual({ cmd: "query.fixture_def_meta" });
+    expect(container.textContent).toContain("Par LED RGBW");
+
+    act(() =>
+      (
+        container.querySelector('[aria-label="Editar Genérico Par LED RGB"]') as HTMLElement
+      ).click(),
+    );
+    expect(sent).toContainEqual({
+      cmd: "query.fixture_def",
+      manufacturer: "Genérico",
+      model: "Par LED RGB",
+    });
+
+    act(() =>
+      store.apply({
+        event: "fixture_def.meta",
+        types: ["Other", "Moving Head"],
+        presets: [
+          { name: "IntensityMasterDimmer", group: "Intensity", colour: null },
+          { name: "IntensityRed", group: "Intensity", colour: "Red" },
+        ],
+        groups: ["Intensity", "Shutter", "Nothing"],
+        colours: ["Red", "Green", "Blue"],
+        capability_presets: ["ShutterOpen", "ShutterClose"],
+        fixtures_dir: "/tmp/fixtures",
+      }),
+    );
+    act(() =>
+      store.apply({
+        event: "fixture_def.state",
+        def: {
+          source: "Generic - Par LED RGB.qxf",
+          manufacturer: "Genérico",
+          model: "Par LED RGB",
+          type_name: "Color Changer",
+          channels: [
+            {
+              name: "Dimmer",
+              preset: "IntensityMasterDimmer",
+              default: null,
+              group: null,
+              colour: null,
+              byte: null,
+              capabilities: [],
+              channel_type: null,
+            },
+          ],
+          modes: [
+            {
+              name: "3ch",
+              channels: ["Dimmer"],
+              heads: [[0]],
+              pan_max: null,
+              tilt_max: null,
+            },
+          ],
+        },
+      }),
+    );
+    const model = container.querySelector('input[aria-label="Modelo"]') as HTMLInputElement;
+    expect(model.value).toBe("Par LED RGB");
+    expect(container.textContent).toContain("Generic - Par LED RGB.qxf");
+    expect(container.textContent).toContain("CANAIS · 1");
+    expect(container.querySelector('[aria-label="Nome do modo 0"]')).toBeTruthy();
+
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(model, "Par LED RGB v2");
+      model.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => button(container, "Salvar .qxf").click());
+    const saved = sent.find((command) => command.cmd === "fixture_def.save");
+    expect(saved).toMatchObject({
+      cmd: "fixture_def.save",
+      def: { model: "Par LED RGB v2", source: "Generic - Par LED RGB.qxf" },
+    });
+
+    // Nova definição abre um rascunho vazio.
+    act(() => button(container, "+ Nova definição").click());
+    expect((container.querySelector('input[aria-label="Modelo"]') as HTMLInputElement).value).toBe(
+      "",
+    );
+    expect(container.textContent).toContain("novo arquivo");
+  });
+
   it("DESK: canais por universo/banco, escreve e solta (issue 27)", () => {
     const { container, sent, store } = setup();
     act(() => button(container, "Desk").click());

@@ -17,6 +17,7 @@ use openlights_engine::mastertimer::{MasterTimer, Mode};
 use openlights_engine::rgbmatrix::ScriptCache;
 use openlights_engine::workspace::Workspace;
 use openlights_protocol::dispatch::{EditRequest, programmer_state};
+use openlights_protocol::schema::{FixtureCapabilityEdit, FixtureChannelEdit, FixtureDefEdit, FixtureModeEdit};
 use openlights_protocol::{
     dispatch::patch_universes_info, CommandLog, DispatchContext, Event, ProjectRequest,
     ProtocolServer, apply_command_ctx,
@@ -168,6 +169,450 @@ fn fixture_def_infos(defs: &FixtureDefCache) -> Vec<openlights_protocol::schema:
     infos.sort_by(|a, b| (&a.manufacturer, &a.model).cmp(&(&b.manufacturer, &b.model)));
     infos
 }
+
+// ── Editor de fixtures (SETUP › FIXTURES) ──────────────────────────────────
+
+/// Cria um `<Creator>` padrão para definições novas (o fork só lê o Author).
+fn default_creator() -> openlights_engine::xml::Element {
+    use openlights_engine::xml::{Element, Node};
+    let mut creator = Element::new("Creator");
+    for (tag, text) in [
+        ("Name", "Open Lights"),
+        ("Version", "0.1"),
+        ("Author", "Open Lights"),
+    ] {
+        let mut child = Element::new(tag);
+        child.children.push(Node::Text(text.into()));
+        creator.children.push(Node::Element(child));
+    }
+    creator
+}
+
+fn sanitize_filename(value: &str) -> String {
+    let name: String = value
+        .chars()
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':' | '\0') {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        "fixture".to_string()
+    } else {
+        name
+    }
+}
+
+fn set_element_attr(element: &mut openlights_engine::xml::Element, name: &str, value: &str) {
+    if let Some(pair) = element.attrs.iter_mut().find(|(key, _)| key == name) {
+        pair.1 = value.to_string();
+    } else {
+        element.attrs.push((name.to_string(), value.to_string()));
+    }
+}
+
+/// `FixtureDef` → DTO do editor (canais com grupo/cor/capabilities parseados).
+fn fixture_def_edit(def: &openlights_engine::fixture_def::FixtureDef) -> FixtureDefEdit {
+    use openlights_engine::xml::Node;
+    FixtureDefEdit {
+        source: def.source.clone(),
+        manufacturer: def.manufacturer.clone(),
+        model: def.model.clone(),
+        type_name: def.type_name.clone(),
+        channels: def
+            .channels
+            .iter()
+            .map(|channel| {
+                let mut group = None;
+                let mut colour = None;
+                let mut byte = None;
+                let mut capabilities = Vec::new();
+                for node in &channel.children {
+                    let Node::Element(element) = node else {
+                        continue;
+                    };
+                    match element.name.as_str() {
+                        "Group" => {
+                            group = Some(element.text().trim().to_string());
+                            byte = element
+                                .attr("Byte")
+                                .and_then(|value| value.parse().ok());
+                        }
+                        "Colour" => colour = Some(element.text().trim().to_string()),
+                        "Capability" => capabilities.push(FixtureCapabilityEdit {
+                            name: element.text().trim().to_string(),
+                            preset: element.attr("Preset").map(str::to_string),
+                            min: element
+                                .attr("Min")
+                                .and_then(|value| value.parse().ok())
+                                .unwrap_or(0),
+                            max: element
+                                .attr("Max")
+                                .and_then(|value| value.parse().ok())
+                                .unwrap_or(0),
+                        }),
+                        _ => {}
+                    }
+                }
+                FixtureChannelEdit {
+                    name: channel.name.clone(),
+                    preset: channel.preset.clone(),
+                    default: channel.default.as_deref().and_then(|value| value.parse().ok()),
+                    group,
+                    colour,
+                    byte,
+                    capabilities,
+                    channel_type: channel.channel_type.clone(),
+                }
+            })
+            .collect(),
+        modes: def
+            .modes
+            .iter()
+            .map(|mode| {
+                let focus = mode.physical.as_ref().and_then(|physical| physical.child("Focus"));
+                FixtureModeEdit {
+                    name: mode.name.clone(),
+                    channels: mode.channels.iter().map(|(_, name)| name.clone()).collect(),
+                    heads: mode.heads.clone(),
+                    pan_max: focus
+                        .and_then(|focus| focus.attr("PanMax"))
+                        .and_then(|value| value.parse().ok()),
+                    tilt_max: focus
+                        .and_then(|focus| focus.attr("TiltMax"))
+                        .and_then(|value| value.parse().ok()),
+                }
+            })
+            .collect(),
+    }
+}
+
+/// DTO do editor → `FixtureDef` (valida e preserva creator/physical/modifiers
+/// da definição original).
+fn fixture_def_build(
+    edit: &FixtureDefEdit,
+    original: Option<&openlights_engine::fixture_def::FixtureDef>,
+) -> Result<openlights_engine::fixture_def::FixtureDef, String> {
+    use openlights_engine::channel_preset::{colour_from_name, group_from_name};
+    use openlights_engine::fixture_def::{Channel, FixtureDef, Mode};
+    use openlights_engine::xml::{Element, Node};
+
+    let manufacturer = edit.manufacturer.trim();
+    let model = edit.model.trim();
+    let type_name = edit.type_name.trim();
+    if manufacturer.is_empty() || model.is_empty() {
+        return Err("fabricante e modelo são obrigatórios".into());
+    }
+    if edit.channels.is_empty() {
+        return Err("a definição precisa de pelo menos um canal".into());
+    }
+    if edit.modes.is_empty() {
+        return Err("a definição precisa de pelo menos um modo".into());
+    }
+    let mut names: Vec<String> = Vec::new();
+    for channel in &edit.channels {
+        let name = channel.name.trim().to_string();
+        if name.is_empty() {
+            return Err("canal sem nome".into());
+        }
+        if names.contains(&name) {
+            return Err(format!("canal duplicado: {name}"));
+        }
+        names.push(name);
+    }
+    let mut channels = Vec::new();
+    for channel in &edit.channels {
+        let name = channel.name.trim().to_string();
+        let preset = channel
+            .preset
+            .as_deref()
+            .map(str::trim)
+            .filter(|preset| !preset.is_empty() && *preset != "Custom")
+            .map(str::to_string);
+        if let Some(preset) = &preset {
+            if openlights_engine::channel_preset::preset(preset).is_none() {
+                return Err(format!("preset desconhecido: {preset}"));
+            }
+        }
+        let mut children: Vec<Node> = Vec::new();
+        if preset.is_none() {
+            let group = channel
+                .group
+                .as_deref()
+                .unwrap_or("Nothing");
+            let group = group_from_name(group)
+                .ok_or_else(|| format!("grupo desconhecido: {group}"))?;
+            let mut element = Element::new("Group");
+            element
+                .attrs
+                .push(("Byte".into(), channel.byte.unwrap_or(0).to_string()));
+            element.children.push(Node::Text(group.as_str().into()));
+            children.push(Node::Element(element));
+            if let Some(colour) = channel.colour.as_deref().and_then(colour_from_name) {
+                if let Some(text) = colour.as_str() {
+                    let mut element = Element::new("Colour");
+                    element.children.push(Node::Text(text.into()));
+                    children.push(Node::Element(element));
+                }
+            }
+            for capability in &channel.capabilities {
+                if capability.min > capability.max {
+                    return Err(format!(
+                        "capability com Min > Max no canal {name}: {}–{}",
+                        capability.min, capability.max
+                    ));
+                }
+                let mut element = Element::new("Capability");
+                element
+                    .attrs
+                    .push(("Min".into(), capability.min.to_string()));
+                element
+                    .attrs
+                    .push(("Max".into(), capability.max.to_string()));
+                if let Some(preset) = capability.preset.as_deref().filter(|preset| !preset.is_empty()) {
+                    element.attrs.push(("Preset".into(), preset.to_string()));
+                }
+                element.children.push(Node::Text(capability.name.clone()));
+                children.push(Node::Element(element));
+            }
+        } else if let Some(source) = original.and_then(|def| {
+            def.channels.iter().find(|source| source.name == name)
+        }) {
+            // Filhos desconhecidos (ChannelModifier) sobrevivem ao edit.
+            children = source
+                .children
+                .iter()
+                .filter(|node| matches!(node, Node::Element(element) if element.name == "ChannelModifier"))
+                .cloned()
+                .collect();
+        }
+        channels.push(Channel {
+            name,
+            preset,
+            default: channel.default.map(|value| value.to_string()),
+            channel_type: channel.channel_type.clone(),
+            children,
+        });
+    }
+    let mut modes = Vec::new();
+    for mode in &edit.modes {
+        let name = mode.name.trim().to_string();
+        if name.is_empty() {
+            return Err("modo sem nome".into());
+        }
+        if modes.iter().any(|existing: &Mode| existing.name == name) {
+            return Err(format!("modo duplicado: {name}"));
+        }
+        if mode.channels.is_empty() {
+            return Err(format!("modo «{name}» sem canais"));
+        }
+        let mode_channels: Vec<(u32, String)> = mode
+            .channels
+            .iter()
+            .enumerate()
+            .map(|(index, channel)| (index as u32, channel.trim().to_string()))
+            .collect();
+        for (_, channel) in &mode_channels {
+            if !names.contains(channel) {
+                return Err(format!("modo «{name}» cita canal inexistente: {channel}"));
+            }
+        }
+        for head in &mode.heads {
+            for index in head {
+                if *index as usize >= mode_channels.len() {
+                    return Err(format!("modo «{name}»: head fora da lista de canais"));
+                }
+            }
+        }
+        let original_mode = original.and_then(|def| {
+            def.modes.iter().find(|original| original.name == name)
+        });
+        let mut physical = original_mode.and_then(|mode| mode.physical.clone());
+        if original_mode.is_none() || mode.pan_max.is_some() || mode.tilt_max.is_some() {
+            let mut element = physical.take().unwrap_or_else(|| Element::new("Physical"));
+            let position = element
+                .children
+                .iter()
+                .position(|node| matches!(node, Node::Element(child) if child.name == "Focus"));
+            let focus = match position {
+                Some(index) => match &mut element.children[index] {
+                    Node::Element(focus) => focus,
+                    _ => unreachable!(),
+                },
+                None => {
+                    let mut focus = Element::new("Focus");
+                    focus.attrs.push(("Type".into(), "Fixed".into()));
+                    element.children.push(Node::Element(focus));
+                    match element.children.last_mut() {
+                        Some(Node::Element(focus)) => focus,
+                        _ => unreachable!(),
+                    }
+                }
+            };
+            if let Some(pan_max) = mode.pan_max {
+                set_element_attr(focus, "PanMax", &pan_max.to_string());
+            }
+            if let Some(tilt_max) = mode.tilt_max {
+                set_element_attr(focus, "TiltMax", &tilt_max.to_string());
+            }
+            physical = Some(element);
+        }
+        modes.push(Mode {
+            name,
+            channels: mode_channels,
+            heads: mode.heads.clone(),
+            physical,
+        });
+    }
+    Ok(FixtureDef {
+        manufacturer: manufacturer.to_string(),
+        model: model.to_string(),
+        type_name: if type_name.is_empty() {
+            "Other".to_string()
+        } else {
+            type_name.to_string()
+        },
+        creator: original
+            .and_then(|def| def.creator.clone())
+            .or_else(|| Some(default_creator())),
+        channels,
+        modes,
+        physical: original.and_then(|def| def.physical.clone()),
+        source: edit.source.clone(),
+    })
+}
+
+fn fixture_def_save(
+    defs: &mut FixtureDefCache,
+    workspace: &Workspace,
+    timer: &mut MasterTimer,
+    scripts: &ScriptCache,
+    fixtures_dir: Option<&str>,
+    edit: &FixtureDefEdit,
+) -> Vec<Event> {
+    let error = |reason: String| {
+        vec![Event::Error {
+            command: "fixture_def.save".into(),
+            reason,
+        }]
+    };
+    let Some(dir) = fixtures_dir else {
+        return error("sem diretório de definições: rode o engine com --fixtures".into());
+    };
+    let original = edit
+        .source
+        .as_deref()
+        .and_then(|source| defs.values().find(|def| def.source.as_deref() == Some(source)))
+        .or_else(|| defs.get(&(edit.manufacturer.clone(), edit.model.clone())));
+    if let Some(((manufacturer, model), existing)) = defs
+        .iter()
+        .find(|((manufacturer, model), _)| {
+            *manufacturer == edit.manufacturer && *model == edit.model
+        })
+    {
+        if original.map(|def| def.source.as_deref())
+            != Some(existing.source.as_deref())
+        {
+            return error(format!(
+                "já existe uma definição {manufacturer}/{model} (edite a existente)"
+            ));
+        }
+    }
+    let mut def = match fixture_def_build(edit, original) {
+        Ok(def) => def,
+        Err(reason) => return error(reason),
+    };
+    let filename = original
+        .and_then(|def| def.source.clone())
+        .unwrap_or_else(|| {
+            format!(
+                "{} - {}.qxf",
+                sanitize_filename(&def.manufacturer),
+                sanitize_filename(&def.model)
+            )
+        });
+    def.source = Some(filename.clone());
+    let path = std::path::Path::new(dir).join(&filename);
+    if let Err(cause) = std::fs::write(&path, def.save()) {
+        return error(format!("não consegui gravar {}: {cause}", path.display()));
+    }
+    *defs = load_defs(Some(dir));
+    reload_timer(workspace, defs, scripts, timer);
+    timer.set_project_dirty(true);
+    vec![
+        Event::FixtureDefState {
+            def: fixture_def_edit(&def),
+        },
+        Event::FixtureDefsList {
+            defs: fixture_def_infos(defs),
+        },
+        fixtures_list(timer),
+    ]
+}
+
+fn fixture_def_meta(fixtures_dir: Option<&str>) -> Event {
+    use openlights_engine::channel_preset::PRESETS;
+    Event::FixtureDefMeta {
+        types: [
+            "Other",
+            "Color Changer",
+            "Dimmer",
+            "Effect",
+            "Fan",
+            "Flower",
+            "Hazer",
+            "Laser",
+            "Moving Head",
+            "Scanner",
+            "Smoke",
+            "Strobe",
+            "LED Bar (Beams)",
+            "LED Bar (Pixels)",
+        ]
+        .map(String::from)
+        .to_vec(),
+        presets: PRESETS
+            .iter()
+            .map(|preset| openlights_protocol::schema::FixturePresetInfo {
+                name: preset.name.to_string(),
+                group: preset.group.as_str().to_string(),
+                colour: preset.colour.and_then(|colour| colour.as_str()).map(String::from),
+            })
+            .collect(),
+        groups: [
+            "Intensity",
+            "Colour",
+            "Gobo",
+            "Speed",
+            "Pan",
+            "Tilt",
+            "Shutter",
+            "Prism",
+            "Beam",
+            "Effect",
+            "Maintenance",
+            "Nothing",
+        ]
+        .map(String::from)
+        .to_vec(),
+        colours: [
+            "Red", "Green", "Blue", "Cyan", "Magenta", "Yellow", "Amber", "White", "UV",
+            "Lime", "Indigo",
+        ]
+        .map(String::from)
+        .to_vec(),
+        capability_presets: openlights_engine::palette::CAPABILITY_PRESETS
+            .iter()
+            .map(|preset| preset.to_string())
+            .collect(),
+        fixtures_dir: fixtures_dir.map(str::to_string),
+    }
+}
+
 
 #[allow(clippy::too_many_arguments)]
 fn run_loop(
@@ -357,6 +802,19 @@ fn run_project_request(
                 }
             }
         }
+        Some(ProjectRequest::FixtureDefState {
+            manufacturer,
+            model,
+        }) => match defs.get(&(manufacturer.clone(), model.clone())) {
+            Some(def) => vec![Event::FixtureDefState {
+                def: fixture_def_edit(def),
+            }],
+            None => vec![Event::Error {
+                command: "query.fixture_def".into(),
+                reason: format!("definição {manufacturer}/{model} não encontrada"),
+            }],
+        },
+        Some(ProjectRequest::FixtureDefMeta) => vec![fixture_def_meta(fixtures_dir)],
         Some(ProjectRequest::Edit(edit)) => {
             let events = apply_edit(edit, workspace, timer, defs, scripts, fixtures_dir);
             if timer.project_dirty() {
@@ -370,6 +828,7 @@ fn run_project_request(
                 context.fixture_groups = workspace.engine.fixture_groups.clone();
                 context.palettes = workspace.engine.palettes.clone();
                 context.console_pages = workspace.engine.console_pages.clone();
+                context.fixture_defs = fixture_def_infos(defs);
                 return events;
             }
             events
@@ -882,6 +1341,9 @@ fn apply_edit(
             slot,
         } => dmx_dump(workspace, timer, &name, nonzero_only, universe, page, slot),
         EditRequest::ConsoleGenerate => console_generate(workspace, timer),
+        EditRequest::FixtureDefSave { def } => {
+            fixture_def_save(defs, workspace, timer, scripts, fixtures_dir, &def)
+        }
         EditRequest::FixtureDefImport { filename, content } => fixture_def_import(
             workspace,
             timer,
@@ -1584,7 +2046,10 @@ pub fn load_defs(dir: Option<&str>) -> FixtureDefCache {
             .ok()
             .and_then(|source| FixtureDef::load(&source).ok());
         match parsed {
-            Some(def) => {
+            Some(mut def) => {
+                def.source = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().to_string());
                 cache.insert((def.manufacturer.clone(), def.model.clone()), def);
             }
             None => eprintln!("aviso: não carreguei {}", path.display()),
@@ -2042,6 +2507,179 @@ mod tests {
             .find(|node| node.attr("ID") == Some("0"))
             .expect("FixtureVal");
         assert_eq!(fixture_val.text(), "1,250,2,30");
+    }
+
+    /// SETUP › FIXTURES: cria/edita a definição e o `.qxf` resultante é válido
+    /// para o loader do QLC+ (DOCTYPE, ≥1 modo, canais e heads coerentes).
+    #[test]
+    fn fixture_def_save_creates_a_qlc_compatible_file_and_edits_it() {
+        use openlights_protocol::schema::{
+            FixtureCapabilityEdit, FixtureChannelEdit, FixtureDefEdit, FixtureModeEdit,
+        };
+        let dir = std::env::temp_dir().join(format!("openlights-fixtures-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir_str = dir.to_str().unwrap().to_string();
+        let workspace = Workspace::load(
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine/></Workspace>",
+        )
+        .unwrap();
+        let mut defs = FixtureDefCache::new();
+        let mut timer = MasterTimer::new(&workspace, &defs, &ScriptCache::default());
+
+        let edit = FixtureDefEdit {
+            source: None,
+            manufacturer: "Open".into(),
+            model: "Test Head".into(),
+            type_name: "Moving Head".into(),
+            channels: vec![
+                FixtureChannelEdit {
+                    name: "Pan".into(),
+                    preset: Some("PositionPan".into()),
+                    default: None,
+                    group: None,
+                    colour: None,
+                    byte: None,
+                    capabilities: vec![],
+                    channel_type: None,
+                },
+                FixtureChannelEdit {
+                    name: "Tilt".into(),
+                    preset: Some("PositionTilt".into()),
+                    default: None,
+                    group: None,
+                    colour: None,
+                    byte: None,
+                    capabilities: vec![],
+                    channel_type: None,
+                },
+                FixtureChannelEdit {
+                    name: "Dimmer".into(),
+                    preset: Some("IntensityDimmer".into()),
+                    default: Some(255),
+                    group: None,
+                    colour: None,
+                    byte: None,
+                    capabilities: vec![],
+                    channel_type: None,
+                },
+                FixtureChannelEdit {
+                    name: "Shutter".into(),
+                    preset: None,
+                    default: None,
+                    group: Some("Shutter".into()),
+                    colour: None,
+                    byte: Some(0),
+                    capabilities: vec![
+                        FixtureCapabilityEdit {
+                            name: "Open".into(),
+                            preset: Some("ShutterOpen".into()),
+                            min: 0,
+                            max: 10,
+                        },
+                        FixtureCapabilityEdit {
+                            name: "Strobe".into(),
+                            preset: Some("StrobeSlowToFast".into()),
+                            min: 11,
+                            max: 255,
+                        },
+                    ],
+                    channel_type: None,
+                },
+            ],
+            modes: vec![
+                FixtureModeEdit {
+                    name: "3ch".into(),
+                    channels: vec!["Pan".into(), "Tilt".into(), "Dimmer".into()],
+                    heads: vec![vec![0, 1, 2]],
+                    pan_max: Some(540.0),
+                    tilt_max: Some(270.0),
+                },
+                FixtureModeEdit {
+                    name: "4ch".into(),
+                    channels: vec!["Pan".into(), "Tilt".into(), "Dimmer".into(), "Shutter".into()],
+                    heads: vec![vec![0, 1, 2, 3]],
+                    pan_max: Some(540.0),
+                    tilt_max: Some(270.0),
+                },
+            ],
+        };
+        let events = fixture_def_save(
+            &mut defs,
+            &workspace,
+            &mut timer,
+            &ScriptCache::default(),
+            Some(&dir_str),
+            &edit,
+        );
+        assert!(
+            !events.iter().any(|event| matches!(event, Event::Error { .. })),
+            "{events:?}"
+        );
+        let path = dir.join("Open - Test Head.qxf");
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(content.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
+        assert!(content.contains("<!DOCTYPE FixtureDefinition>"));
+        assert!(content.contains("<Creator>"));
+        assert!(content.contains("<Manufacturer>Open</Manufacturer>"));
+        assert!(content.contains("<Channel Name=\"Pan\" Preset=\"PositionPan\"/>"));
+        assert!(content.contains("<Channel Name=\"Shutter\">"));
+        assert!(content.contains("<Group Byte=\"0\">Shutter</Group>"));
+        assert!(content.contains("<Capability Min=\"11\" Max=\"255\" Preset=\"StrobeSlowToFast\">Strobe</Capability>"));
+        assert!(content.contains("<Mode Name=\"4ch\">"));
+        let compact: String = content.split_whitespace().collect();
+        assert!(compact.contains("<Head><Channel>0</Channel><Channel>1</Channel><Channel>2</Channel><Channel>3</Channel></Head>"));
+        assert!(content.contains("<Focus Type=\"Fixed\" PanMax=\"540\" TiltMax=\"270\"/>"));
+
+        // O nosso loader (porte do fork) abre o arquivo com 2 modos.
+        let loaded = FixtureDef::load(&content).unwrap();
+        assert_eq!(loaded.manufacturer, "Open");
+        assert_eq!(loaded.model, "Test Head");
+        assert_eq!(loaded.modes.len(), 2);
+        assert_eq!(loaded.channels.len(), 4);
+        // O diretório recarregado encontra a definição (com o source).
+        let reloaded = load_defs(Some(&dir_str));
+        let source = reloaded
+            .get(&("Open".to_string(), "Test Head".to_string()))
+            .unwrap();
+        assert_eq!(source.source.as_deref(), Some("Open - Test Head.qxf"));
+
+        // Editar: novo DTO a partir da definição carregada, sem `source` do DTO
+        // antigo (o host acha pelo par) e com o modelo alterado.
+        let mut edited = fixture_def_edit(source);
+        edited.model = "Test Head 2".into();
+        let events = fixture_def_save(
+            &mut defs,
+            &workspace,
+            &mut timer,
+            &ScriptCache::default(),
+            Some(&dir_str),
+            &edited,
+        );
+        assert!(!events.iter().any(|event| matches!(event, Event::Error { .. })));
+        // Sobrescreve o mesmo arquivo (source preservado), não cria duplicata.
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(content.contains("<Model>Test Head 2</Model>"));
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            1,
+            "não deveria criar um segundo .qxf"
+        );
+
+        // Validação: definição sem modo é recusada.
+        let mut invalid = edited.clone();
+        invalid.modes.clear();
+        let events = fixture_def_save(
+            &mut defs,
+            &workspace,
+            &mut timer,
+            &ScriptCache::default(),
+            Some(&dir_str),
+            &invalid,
+        );
+        assert!(events.iter().any(|event| matches!(event, Event::Error { .. })));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// M4: captura de preset por grupo (nativo para Position; extensão para Focus).

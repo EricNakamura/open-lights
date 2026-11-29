@@ -210,6 +210,47 @@ export interface UniversePatchInfo {
   transmit_mode: string | null;
 }
 
+export interface FixturePresetInfo {
+  name: string;
+  group: string;
+  colour: string | null;
+}
+
+export interface FixtureCapabilityEdit {
+  name: string;
+  preset: string | null;
+  min: number;
+  max: number;
+}
+
+export interface FixtureChannelEdit {
+  name: string;
+  preset: string | null;
+  default: number | null;
+  group: string | null;
+  colour: string | null;
+  byte: number | null;
+  capabilities: FixtureCapabilityEdit[];
+  channel_type: string | null;
+}
+
+export interface FixtureModeEdit {
+  name: string;
+  channels: string[];
+  heads: number[][];
+  pan_max: number | null;
+  tilt_max: number | null;
+}
+
+export interface FixtureDefEdit {
+  source: string | null;
+  manufacturer: string;
+  model: string;
+  type_name: string;
+  channels: FixtureChannelEdit[];
+  modes: FixtureModeEdit[];
+}
+
 export interface FixtureDefInfo {
   manufacturer: string;
   model: string;
@@ -234,6 +275,8 @@ export type Event =
   | { event: "programmer.state"; selection: number[]; values: ProgrammerValue[]; origin: number | null; blind: boolean; fixture_values: ProgrammerFixtureValues[]; attribute_pages?: AttributePageInfo[] }
   | { event: "patch.list"; universes: UniversePatchInfo[] }
   | { event: "fixture_defs.list"; defs: FixtureDefInfo[] }
+  | { event: "fixture_def.state"; def: FixtureDefEdit }
+  | { event: "fixture_def.meta"; types: string[]; presets: FixturePresetInfo[]; groups: string[]; colours: string[]; capability_presets: string[]; fixtures_dir: string | null }
   | { event: "state"; mode: EngineMode; blackout: boolean; grandmaster: number; global_transition_ms: number; blind: boolean; bpm: number; universes: number; running: number[]; buttons: { id: number; value: number }[]; sliders: { id: number; value: number }[]; speed_dials: { id: number; ms: number; factor: number }[]; frames: { id: number; page: number }[]; project: { path: string; dirty: boolean } }
   | { event: "engine.state"; mode: EngineMode; blackout: boolean; grandmaster: number; global_transition_ms: number; blind: boolean; bpm: number }
   | { event: "widgets.list"; width: number; height: number; widgets: WidgetInfo[] }
@@ -277,6 +320,9 @@ export type Command =
   | { cmd: "query.fixtures" }
   | { cmd: "query.patch" }
   | { cmd: "query.fixture_defs" }
+  | { cmd: "query.fixture_def" ; manufacturer: string; model: string }
+  | { cmd: "query.fixture_def_meta" }
+  | { cmd: "fixture_def.save"; def: FixtureDefEdit }
   | { cmd: "fixture_def.import"; filename: string; content: string }
   | { cmd: "query.groups" }
   | { cmd: "query.palettes" }

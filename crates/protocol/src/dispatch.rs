@@ -43,6 +43,13 @@ pub enum ProjectRequest {
     Save,
     /// F2 — editores: o host aplica no `Workspace` e recarrega o runtime.
     Edit(EditRequest),
+    /// SETUP › FIXTURES: definição completa para o editor (cache do host).
+    FixtureDefState {
+        manufacturer: String,
+        model: String,
+    },
+    /// Catálogo estático do editor de fixtures.
+    FixtureDefMeta,
 }
 
 /// Mutações tipadas dos editores (o I/O e o runtime ficam com o host).
@@ -82,6 +89,10 @@ pub enum EditRequest {
         id: u32,
         name: String,
         value: String,
+    },
+    /// Grava uma definição editada no `--fixtures` (SETUP › FIXTURES).
+    FixtureDefSave {
+        def: crate::schema::FixtureDefEdit,
     },
     /// Propriedade do EFX (F3).
     EfxSetProperty {
@@ -948,6 +959,20 @@ pub fn apply_command_ctx(
             events.push(Event::FixtureDefsList {
                 defs: context.fixture_defs.clone(),
             });
+        }
+        Command::QueryFixtureDef { manufacturer, model } => {
+            context.request = Some(ProjectRequest::FixtureDefState {
+                manufacturer: manufacturer.clone(),
+                model: model.clone(),
+            });
+        }
+        Command::QueryFixtureDefMeta => {
+            context.request = Some(ProjectRequest::FixtureDefMeta);
+        }
+        Command::FixtureDefSave { def } => {
+            context.request = Some(ProjectRequest::Edit(EditRequest::FixtureDefSave {
+                def: def.clone(),
+            }));
         }
         Command::QueryPalettes => {
             let palettes = context

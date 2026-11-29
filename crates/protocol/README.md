@@ -95,6 +95,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `fixture.set_patch` | `id, universe?, address?, name?` | Patch/nome (endereço 0-based; sobreposição é permitida) |
 | `fixture.set_mode` | `id, mode` | Troca o modo da definição |
 | `fixture_def.import` | `filename, content` | Importa um `.qxf` (conteúdo cru; grava no diretório de definições e recarrega o catálogo — issue 17) |
+| `fixture_def.save` | `def{source?, manufacturer, model, type_name, channels[], modes[]}` | Grava a definição editada no diretório `--fixtures` (sobrescreve o `source`), recarrega o catálogo e re-instancia o runtime |
 | `patch.set_output` | `universe, output_ip?, output_uni?, transmit_mode?` | Patch de saída Art-Net do universo |
 | `patch.add_universe` | — | Cria um universo vazio com o próximo id (issue 43); reemite `patch.list` |
 | `patch.remove_universe` | `universe` | Remove universo sem fixtures patchadas; recusa se houver (issue 43) |
@@ -136,6 +137,8 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `query.scene` / `query.rgbmatrix` / `query.efx` | `id` | `scene.state` / `rgbmatrix.state` / `efx.state` |
 | `query.channels` | `universe, from, count` | `channels.values` (pós-GM, uma vez) |
 | `query.fixtures` / `query.patch` / `query.fixture_defs` | — | `fixtures.list` / `patch.list` / `fixture_defs.list` |
+| `query.fixture_def` | `manufacturer, model` | `fixture_def.state` (definição completa para o editor do SETUP) |
+| `query.fixture_def_meta` | — | `fixture_def.meta` (tipos/presets/grupos/cores do QLC+) |
 | `query.groups` | — | `groups.list` |
 | `query.palettes` | — | `palettes.list` |
 | `query.console` | — | `console.list` |
@@ -193,6 +196,8 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `fixtures.list` | `fixtures[{id, name, universe, address, channels, mode, manufacturer, model}]` |
 | `patch.list` | `universes[{universe, name, plugin, output_ip, output_uni, transmit_mode}]` |
 | `fixture_defs.list` | `defs[{manufacturer, model, modes[{name, channels}]}]` |
+| `fixture_def.state` | `def{source?, manufacturer, model, type_name, channels[{name, preset?, default?, group?, colour?, byte?, capabilities[{name, preset?, min, max}], channel_type?}], modes[{name, channels[], heads[[]], pan_max?, tilt_max?}]}` |
+| `fixture_def.meta` | `types[], presets[{name, group, colour}], groups[], colours[], capability_presets[], fixtures_dir` |
 | `channels.values` | `universe, from, values[]` (pós-GM; uma vez ou no stream do `subscribe`) |
 
 ## Exemplo de conversa

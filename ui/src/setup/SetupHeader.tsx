@@ -3,7 +3,7 @@
 //! canal do SETUP (issue 27); o salvar e o estado da conexão entram aqui
 //! (issues 37/44).
 
-export type SetupMode = "simples" | "tecnico" | "desk";
+export type SetupMode = "simples" | "tecnico" | "desk" | "fixtures";
 
 export function SetupHeader({
   projectName,
@@ -65,6 +65,9 @@ export function SetupHeader({
         </ModePill>
         <ModePill active={mode === "desk"} onClick={() => onMode("desk")} tone="edit">
           Desk
+        </ModePill>
+        <ModePill active={mode === "fixtures"} onClick={() => onMode("fixtures")} tone="edit">
+          Fixtures
         </ModePill>
       </div>
 

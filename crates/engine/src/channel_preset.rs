@@ -31,6 +31,45 @@ pub enum Group {
     NoGroup,
 }
 
+impl Group {
+    /// Nome no `.qxf` (`QLCChannel::groupToString`; o default é `Nothing`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Intensity => "Intensity",
+            Self::Colour => "Colour",
+            Self::Gobo => "Gobo",
+            Self::Speed => "Speed",
+            Self::Pan => "Pan",
+            Self::Tilt => "Tilt",
+            Self::Shutter => "Shutter",
+            Self::Prism => "Prism",
+            Self::Beam => "Beam",
+            Self::Effect => "Effect",
+            Self::Maintenance => "Maintenance",
+            Self::Nothing | Self::NoGroup => "Nothing",
+        }
+    }
+}
+
+/// Nome do `.qxf` → grupo (usado pelo editor de fixtures).
+pub fn group_from_name(name: &str) -> Option<Group> {
+    Some(match name {
+        "Intensity" => Group::Intensity,
+        "Colour" | "Color" => Group::Colour,
+        "Gobo" => Group::Gobo,
+        "Speed" => Group::Speed,
+        "Pan" => Group::Pan,
+        "Tilt" => Group::Tilt,
+        "Shutter" => Group::Shutter,
+        "Prism" => Group::Prism,
+        "Beam" => Group::Beam,
+        "Effect" => Group::Effect,
+        "Maintenance" => Group::Maintenance,
+        "Nothing" => Group::Nothing,
+        _ => return None,
+    })
+}
+
 /// `QLCChannel::PrimaryColour`: cor primária do canal (`qlcchannel.h:305`);
 /// discriminantes = RGB do C++.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -48,6 +87,43 @@ pub enum Colour {
     UV = 0x9400D3,
     Lime = 0xADFF2F,
     Indigo = 0x4B0082,
+}
+
+impl Colour {
+    /// Nome no `.qxf`; `NoColour` não tem elemento `<Colour>`.
+    pub fn as_str(self) -> Option<&'static str> {
+        Some(match self {
+            Self::NoColour => return None,
+            Self::Red => "Red",
+            Self::Green => "Green",
+            Self::Blue => "Blue",
+            Self::Cyan => "Cyan",
+            Self::Magenta => "Magenta",
+            Self::Yellow => "Yellow",
+            Self::Amber => "Amber",
+            Self::White => "White",
+            Self::UV => "UV",
+            Self::Lime => "Lime",
+            Self::Indigo => "Indigo",
+        })
+    }
+}
+
+pub fn colour_from_name(name: &str) -> Option<Colour> {
+    Some(match name {
+        "Red" => Colour::Red,
+        "Green" => Colour::Green,
+        "Blue" => Colour::Blue,
+        "Cyan" => Colour::Cyan,
+        "Magenta" => Colour::Magenta,
+        "Yellow" => Colour::Yellow,
+        "Amber" => Colour::Amber,
+        "White" => Colour::White,
+        "UV" => Colour::UV,
+        "Lime" => Colour::Lime,
+        "Indigo" => Colour::Indigo,
+        _ => return None,
+    })
 }
 
 /// Uma entrada de `PRESETS`.

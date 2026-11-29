@@ -322,6 +322,15 @@ pub enum Command {
     /// Definições disponíveis (do `--fixtures`; para o diálogo de adicionar).
     #[serde(rename = "query.fixture_defs")]
     QueryFixtureDefs,
+    /// Definição completa para o editor do SETUP (SETUP › FIXTURES).
+    #[serde(rename = "query.fixture_def")]
+    QueryFixtureDef { manufacturer: String, model: String },
+    /// Catálogo do editor (tipos, presets, grupos e cores do QLC+).
+    #[serde(rename = "query.fixture_def_meta")]
+    QueryFixtureDefMeta,
+    /// Grava uma definição editada/criada no diretório `--fixtures`.
+    #[serde(rename = "fixture_def.save")]
+    FixtureDefSave { def: FixtureDefEdit },
     /// Importa uma definição `.qxf` (conteúdo cru; o host grava no diretório de
     /// definições e recarrega o catálogo — issue 17).
     #[serde(rename = "fixture_def.import")]
@@ -362,6 +371,8 @@ impl Command {
                 | Command::QueryFixtures
                 | Command::QueryPatch
                 | Command::QueryFixtureDefs
+                | Command::QueryFixtureDef { .. }
+                | Command::QueryFixtureDefMeta
                 | Command::QueryGroups
                 | Command::QueryPalettes
                 | Command::QueryConsole
@@ -418,6 +429,9 @@ impl Command {
             Command::FixtureDelete { .. } => "fixture.delete",
             Command::FixtureSetMode { .. } => "fixture.set_mode",
             Command::QueryFixtureDefs => "query.fixture_defs",
+            Command::QueryFixtureDef { .. } => "query.fixture_def",
+            Command::QueryFixtureDefMeta => "query.fixture_def_meta",
+            Command::FixtureDefSave { .. } => "fixture_def.save",
             Command::FixtureDefImport { .. } => "fixture_def.import",
             Command::QueryScene { .. } => "query.scene",
             Command::QueryRgbMatrix { .. } => "query.rgbmatrix",
@@ -643,6 +657,21 @@ pub enum Event {
     /// Definições disponíveis (`--fixtures`).
     #[serde(rename = "fixture_defs.list")]
     FixtureDefsList { defs: Vec<FixtureDefInfo> },
+    /// Definição completa para o editor.
+    #[serde(rename = "fixture_def.state")]
+    FixtureDefState { def: FixtureDefEdit },
+    /// Catálogo estático do editor (tipos/presets/grupos/cores do QLC+).
+    #[serde(rename = "fixture_def.meta")]
+    FixtureDefMeta {
+        types: Vec<String>,
+        presets: Vec<FixturePresetInfo>,
+        groups: Vec<String>,
+        colours: Vec<String>,
+        /// Presets de `<Capability>` (`QLCCapability::Preset`), na ordem do fork.
+        capability_presets: Vec<String>,
+        /// Diretório `--fixtures` onde o host grava/recarrega as definições.
+        fixtures_dir: Option<String>,
+    },
     /// Botão: 0 = Inactive, 127 = Monitoring, 255 = Active (webaccess §7).
     #[serde(rename = "widget.button")]
     ButtonState { id: u32, state: u8 },
@@ -842,6 +871,62 @@ pub struct UniversePatchInfo {
     pub output_ip: Option<String>,
     pub output_uni: Option<u16>,
     pub transmit_mode: Option<String>,
+}
+
+/// Catálogo de presets do QLC+ (`Preset` do canal).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FixturePresetInfo {
+    pub name: String,
+    pub group: String,
+    pub colour: Option<String>,
+}
+
+/// Definição editável (SETUP › FIXTURES). `source` = arquivo de origem no
+/// diretório de definições (sobrescrito ao salvar); ausente = novo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FixtureDefEdit {
+    pub source: Option<String>,
+    pub manufacturer: String,
+    pub model: String,
+    pub type_name: String,
+    pub channels: Vec<FixtureChannelEdit>,
+    pub modes: Vec<FixtureModeEdit>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FixtureChannelEdit {
+    pub name: String,
+    /// Nome do preset QLC+; vazio/`None` = canal custom.
+    pub preset: Option<String>,
+    pub default: Option<u8>,
+    /// Só para custom: grupo, cor e byte de controle (0 = MSB, 1 = LSB).
+    pub group: Option<String>,
+    pub colour: Option<String>,
+    pub byte: Option<u8>,
+    /// `<Capability>` do canal (só faz sentido em custom; preservado quando o
+    /// canal tem preset).
+    pub capabilities: Vec<FixtureCapabilityEdit>,
+    /// Campo interno do engine (preservado; não editável na UI).
+    pub channel_type: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FixtureCapabilityEdit {
+    pub name: String,
+    pub preset: Option<String>,
+    pub min: u8,
+    pub max: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FixtureModeEdit {
+    pub name: String,
+    /// Nomes dos canais na ordem do modo (`Number` = índice).
+    pub channels: Vec<String>,
+    /// Heads: índices na lista de canais do modo.
+    pub heads: Vec<Vec<u32>>,
+    pub pan_max: Option<f32>,
+    pub tilt_max: Option<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
