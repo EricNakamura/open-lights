@@ -113,7 +113,7 @@ export function ProgrammerDrawer({
         </div>
       </section>
 
-      <section className="flex w-[470px] shrink-0 flex-col gap-1">
+      <section className="flex min-h-0 w-[470px] shrink-0 flex-col gap-1">
         <div className="flex items-center gap-1 overflow-x-auto">
           <SectionLabel>ATRIBUTOS</SectionLabel>
           {pages.map((page) => (
@@ -138,9 +138,9 @@ export function ProgrammerDrawer({
             sem atributos controláveis — selecione aparelhos
           </p>
         ) : (
-          <div className="flex min-h-0 flex-1 gap-2 overflow-y-auto">
+          <div className="flex min-h-0 flex-1 items-stretch gap-2 overflow-x-auto overflow-y-hidden">
             {active.group === "Color" && <ColorWheel client={client} />}
-            <div className="grid flex-1 grid-cols-2 content-start gap-x-3 gap-y-1">
+            <div className="flex h-full min-h-0 flex-row items-stretch gap-x-3">
               {active.attributes.map((attribute) => (
                 <AttributeRow
                   key={attribute.attribute}
@@ -246,19 +246,23 @@ function AttributeRow({
   const value = attribute.values[0]?.value ?? 0;
   const unit = attribute.unit === "degrees" ? "°" : "%";
   return (
-    <label className="flex items-center gap-1" title={`${attribute.label} (${unit})`}>
-      <span className="w-[76px] truncate text-[9px] tracking-[0.04em] text-dim uppercase">
+    <label
+      className="flex h-full w-[64px] shrink-0 flex-col items-center justify-between gap-1 text-center"
+      title={`${attribute.label} (${unit})`}
+    >
+      <span className="block h-6 w-full truncate text-[9px] leading-3 tracking-[0.04em] text-dim uppercase">
         {attribute.label}
       </span>
       <input
         type="range"
         min={0}
         max={attribute.max}
+        style={{ writingMode: "vertical-lr", direction: "rtl" }}
         step={0.1}
         value={value}
         aria-label={attribute.label}
         onChange={(event) => onWrite(Number(event.target.value))}
-        className="h-1 min-w-0 flex-1 accent-edit"
+        className="min-h-0 w-[18px] flex-1 accent-edit"
       />
       <input
         type="number"
@@ -284,7 +288,7 @@ function ColorWheel({ client }: { client: EngineClient }) {
   };
   const hex = `#${[rgb.r, rgb.g, rgb.b].map((c) => c.toString(16).padStart(2, "0")).join("")}`;
   return (
-    <div className="flex w-[74px] shrink-0 flex-col items-center gap-1">
+    <div className="flex w-[74px] shrink-0 flex-col items-center justify-center gap-1">
       <button
         type="button"
         aria-label="Roda de cor"
@@ -323,4 +327,3 @@ function hueToRgb(hue: number): [number, number, number] {
   };
   return [channel(5), channel(3), channel(1)];
 }
-
