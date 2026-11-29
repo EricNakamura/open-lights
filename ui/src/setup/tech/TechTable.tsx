@@ -94,6 +94,8 @@ function TechRow({
 }) {
   const [name, setName] = useState(fixture.name);
   const [patch, setPatch] = useState(formatPatch(fixture.universe, fixture.address));
+  // Excluir em 2 toques (issue 40) — `fixture.delete` limpa cenas, sem undo.
+  const [armed, setArmed] = useState(false);
 
   useEffect(() => setName(fixture.name), [fixture.name]);
   useEffect(
@@ -235,14 +237,39 @@ function TechRow({
           >
             Locate
           </button>
-          <button
-            type="button"
-            aria-label={`Excluir ${label}`}
-            onClick={onDelete}
-            className="h-6 cursor-pointer rounded border border-danger/50 px-1.5 text-[9px] text-danger uppercase hover:bg-danger/10"
-          >
-            Excluir
-          </button>
+          {armed ? (
+            <>
+              <button
+                type="button"
+                aria-label={`Confirmar excluir ${label}`}
+                title="cenas que usam ele perdem os valores"
+                onClick={() => {
+                  onDelete();
+                  setArmed(false);
+                }}
+                className="h-6 cursor-pointer rounded bg-danger px-1.5 text-[9px] text-app uppercase"
+              >
+                Excluir
+              </button>
+              <button
+                type="button"
+                aria-label={`Cancelar excluir ${label}`}
+                onClick={() => setArmed(false)}
+                className="h-6 w-6 cursor-pointer rounded border border-line bg-control text-[9px] text-dim"
+              >
+                ✕
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              aria-label={`Excluir ${label}`}
+              onClick={() => setArmed(true)}
+              className="h-6 cursor-pointer rounded border border-danger/50 px-1.5 text-[9px] text-danger uppercase hover:bg-danger/10"
+            >
+              Excluir
+            </button>
+          )}
         </div>
       </td>
     </tr>

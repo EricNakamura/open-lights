@@ -1,6 +1,7 @@
 //! Alerta de conflito do patch (referência quadro 05): interseção de faixas no
 //! mesmo universo + resolução automática (reendereça em sequência).
 
+import { useState } from "react";
 import type { PatchConflict } from "../../lib/patch";
 import { channelRange } from "../../lib/patch";
 
@@ -16,6 +17,8 @@ export function ConflictAlert({
   onResolve: () => void;
 }) {
   const first = conflicts[0];
+  // Resolver em 2 toques (issue 40): reendereça TODAS as fixtures do show.
+  const [armed, setArmed] = useState(false);
   return (
     <section
       aria-label="Conflito DMX"
@@ -34,12 +37,35 @@ export function ConflictAlert({
           </p>
         ))}
       </div>
-      <button
-        onClick={onResolve}
-        className="h-8 shrink-0 cursor-pointer rounded border border-danger bg-danger/20 px-3 text-[9px] font-medium tracking-[0.08em] text-danger uppercase hover:bg-danger/30"
-      >
-        Resolver automaticamente
-      </button>
+      {armed ? (
+        <span className="flex shrink-0 items-center gap-2">
+          <span className="text-[9px] text-danger">reendereça todas as fixtures do show</span>
+          <button
+            onClick={() => {
+              onResolve();
+              setArmed(false);
+            }}
+            className="h-8 cursor-pointer rounded border border-danger bg-danger/20 px-3 text-[9px] font-medium tracking-[0.08em] text-danger uppercase hover:bg-danger/30"
+          >
+            Resolver
+          </button>
+          <button
+            type="button"
+            aria-label="Cancelar resolução"
+            onClick={() => setArmed(false)}
+            className="h-8 w-8 cursor-pointer rounded border border-line bg-control text-[10px] text-dim"
+          >
+            ✕
+          </button>
+        </span>
+      ) : (
+        <button
+          onClick={() => setArmed(true)}
+          className="h-8 shrink-0 cursor-pointer rounded border border-danger bg-danger/20 px-3 text-[9px] font-medium tracking-[0.08em] text-danger uppercase hover:bg-danger/30"
+        >
+          Resolver automaticamente
+        </button>
+      )}
     </section>
   );
 }

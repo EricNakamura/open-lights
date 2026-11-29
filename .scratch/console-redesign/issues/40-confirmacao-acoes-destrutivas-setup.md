@@ -1,8 +1,16 @@
 # Ações destrutivas do SETUP sem confirmação (excluir fixture em lote, excluir por linha, reset universo)
 
 Type: implement
-Status: needs-triage
+Status: done (29/nov/2026)
 Blocked by: —
+
+## Relatório — 29/nov/2026
+
+- **Mudou**: confirmação em 2 toques inline (padrão da célula/issue 22) em **excluir em lote** (BulkBar mostra "excluir N aparelhos? cenas que os usam perdem os valores"), **excluir por linha** (TechRow), **reset universo** (DeskView: "soltar todos os canais?") e **resolver automático** (ConflictAlert: "reendereça todas as fixtures do show") — o 1º toque arma, ✕ cancela sem emitir.
+- **Arquivos**: `ui/src/setup/tech/BulkBar.tsx`, `ui/src/setup/tech/TechTable.tsx`, `ui/src/setup/desk/DeskView.tsx`, `ui/src/setup/patch/ConflictAlert.tsx`; testes `setup.test.tsx`/`setup-s4.test.tsx` atualizados (1º toque não emite).
+- **Verificação**: `npm --prefix ui test` → 83 verdes; `npx tsc -b` → limpo.
+- **Gotchas**: **importar `.qxf` com nome existente** (host sobrescreve em silêncio) ficou em aberto — exige decidir a confirmação no picker; fora do aceite, seguir como follow-up se o Eric quiser. Reuso do padrão inline, sem modal novo.
+- **Próximo**: nil — fechada. Verificação visual no app real segue acumulada.
 
 ## Contexto
 

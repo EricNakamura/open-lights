@@ -264,7 +264,10 @@ describe("SETUP · SIMPLES (S3)", () => {
     expect(container.textContent).toContain("· 1 conflito");
     expect(container.querySelectorAll('[data-conflict="true"]').length).toBe(2);
 
+    // Resolver automático em 2 toques (issue 40): o 1º toque não emite nada.
     act(() => button(container, "Resolver automaticamente").click());
+    expect(sent).toEqual([]);
+    act(() => button(container, "Resolver").click());
     expect(sent).toEqual([
       { cmd: "fixture.set_patch", id: 0, universe: 0, address: 0 },
       { cmd: "fixture.set_patch", id: 1, universe: 0, address: 7 },
@@ -347,7 +350,10 @@ describe("SETUP · SIMPLES (S3)", () => {
     );
     expect(sent).toContainEqual({ cmd: "simpledesk.reset", universe: 0, channel: 0 });
 
+    // Reset universo em 2 toques (issue 40): o 1º toque não emite nada.
     act(() => button(container, "Reset universo").click());
+    expect(sent).not.toContainEqual({ cmd: "simpledesk.reset", universe: 0 });
+    act(() => (container.querySelector('button[aria-label="Confirmar reset"]') as HTMLElement).click());
     expect(sent).toContainEqual({ cmd: "simpledesk.reset", universe: 0 });
 
     // Banco de 64 canais: o banco 4 começa no canal 256.

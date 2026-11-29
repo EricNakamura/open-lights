@@ -272,7 +272,7 @@ describe("SETUP · TÉCNICO + modais (S4)", () => {
     expect(container.textContent).toContain("0 selecionados");
   });
 
-  it("lote exclui os selecionados e a linha tem excluir individual", () => {
+  it("lote e linha excluem em 2 toques; o 1º toque não emite (issue 40)", () => {
     const fixtures = [
       fixture({ id: 0, name: "A", address: 0, channels: 3 }),
       fixture({ id: 1, name: "B", address: 3, channels: 3 }),
@@ -281,16 +281,27 @@ describe("SETUP · TÉCNICO + modais (S4)", () => {
     const { container, sent } = setup({ fixtures, groups: [] });
     openTechnical(container);
 
+    // Linha: 1º toque arma, cancelar não emite, confirmar emite.
     act(() => (container.querySelector('[aria-label="Excluir C"]') as HTMLElement).click());
+    expect(sent).toEqual([]);
+    act(() => (container.querySelector('[aria-label="Cancelar excluir C"]') as HTMLElement).click());
+    expect(sent).toEqual([]);
+    act(() => (container.querySelector('[aria-label="Excluir C"]') as HTMLElement).click());
+    act(() =>
+      (container.querySelector('[aria-label="Confirmar excluir C"]') as HTMLElement).click(),
+    );
     expect(sent).toEqual([
       { cmd: "fixture.delete", id: 2 },
       { cmd: "query.fixtures" },
     ]);
     sent.length = 0;
 
+    // Lote: 1º toque arma, confirmar emite para todos os selecionados.
     act(() => (container.querySelector('[aria-label="Selecionar A"]') as HTMLElement).click());
     act(() => (container.querySelector('[aria-label="Selecionar B"]') as HTMLElement).click());
     act(() => button(container, "Excluir").click());
+    expect(sent).toEqual([]);
+    act(() => (container.querySelector('[aria-label="Confirmar exclusão"]') as HTMLElement).click());
     expect(sent).toEqual([
       { cmd: "fixture.delete", id: 0 },
       { cmd: "fixture.delete", id: 1 },

@@ -126,3 +126,5 @@ Ordem de dependência; cada fatia deixa o app rodando. Paralelismo possível ent
 - **29/nov/2026 — issue 46 fechada (vencedor do conflito)**: `overlaps(cards, order)` usa a ordem do arquivo (a mesma do `fixtures.list`) e o vencedor por par é a primeira nela — espelho da regra do engine ("a primária define o canal"); alerta e destaque de cards passam a nomear quem a saída segue. Zero mudança de Rust. Testes: UI 81, tsc limpo.
 
 - **29/nov/2026 — issue 49 fechada (panic)**: botão PANIC no TopBar ao lado do BLACKOUT, 2 toques inline ("Parar tudo?"), emite `engine.stop_all`; `fade_and_stop_all` ficou de fora (follow-up se pedido). Testes: UI 83 (2 novos), tsc limpo.
+
+- **29/nov/2026 — issue 40 fechada (confirmações destrutivas)**: 2 toques inline no excluir em lote (com o alcance: "cenas que os usam perdem os valores"), excluir por linha, reset universo e resolver automático; 1º toque arma, ✕ cancela sem emitir. `.qxf` com nome existente (overwrite silencioso) ficou como follow-up de decisão. Testes: UI 83, tsc limpo.

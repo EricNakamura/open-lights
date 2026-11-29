@@ -14,6 +14,8 @@ export function DeskView({ client, state }: { client: EngineClient; state: AppSt
   const [universe, setUniverse] = useState(0);
   const [bank, setBank] = useState(0);
   const banks = Math.ceil(CHANNELS / BANK);
+  // Reset universo em 2 toques (issue 40): solta todos os canais de uma vez.
+  const [resetArmed, setResetArmed] = useState(false);
 
   // Assina os canais do universo na tela (spec 06 §3); sair do DESK cancela a
   // assinatura (canais vazias = sem stream).
@@ -98,14 +100,39 @@ export function DeskView({ client, state }: { client: EngineClient; state: AppSt
             ))}
           </select>
         </label>
-        <button
-          type="button"
-          title="restaura os defaults do universo e solta o Simple Desk"
-          onClick={() => client.send({ cmd: "simpledesk.reset", universe })}
-          className="ml-auto h-6 cursor-pointer rounded border border-danger/60 px-3 text-[10px] tracking-[0.08em] text-danger uppercase hover:bg-danger/10"
-        >
-          Reset universo
-        </button>
+        {resetArmed ? (
+          <span className="ml-auto flex items-center gap-2">
+            <span className="text-[9px] text-danger uppercase">soltar todos os canais?</span>
+            <button
+              type="button"
+              aria-label="Confirmar reset"
+              onClick={() => {
+                client.send({ cmd: "simpledesk.reset", universe });
+                setResetArmed(false);
+              }}
+              className="h-6 cursor-pointer rounded bg-danger px-3 text-[10px] text-app uppercase"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              aria-label="Cancelar reset"
+              onClick={() => setResetArmed(false)}
+              className="h-6 w-6 cursor-pointer rounded border border-line bg-control text-[10px] text-dim"
+            >
+              ✕
+            </button>
+          </span>
+        ) : (
+          <button
+            type="button"
+            title="restaura os defaults do universo e solta o Simple Desk"
+            onClick={() => setResetArmed(true)}
+            className="ml-auto h-6 cursor-pointer rounded border border-danger/60 px-3 text-[10px] tracking-[0.08em] text-danger uppercase hover:bg-danger/10"
+          >
+            Reset universo
+          </button>
+        )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
         <div className="grid grid-cols-4 gap-x-6 gap-y-1">{rows}</div>
