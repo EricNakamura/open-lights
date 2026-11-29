@@ -1,14 +1,17 @@
-//! Drawer do PROGRAMMER (referência quadro 02, 220px): selecionados, dimmer,
-//! pan/tilt, color·rgbw, tempo, DMX OUT (stream do universo 0) e os chips de
-//! STORE/edição. Os controles refletem os valores carregados no programmer
-//! (`fixture_values`, issue 30) — uniforme pela seleção: o primeiro valor
-//! presente; mexer num controle aplica a todos os selecionados.
+//! Drawer do PROGRAMMER (referência quadro 02): selecionados, **páginas de
+//! atributos** (feature groups à la grandMA3), tempo, DMX OUT e os chips de
+//! STORE/edição.
 //!
-//! DIMMER/COLOR usam os setters semânticos do engine (`programmer.set_dimmer` /
-//! `programmer.set_color`) — o front não conhece o índice dos canais.
+//! As páginas vêm de `programmer.state.attribute_pages` — só os atributos que a
+//! seleção tem. Escrever um encoder vai por `programmer.set_attribute` (graus
+//! para Pan/Tilt, % para o resto); o engine converte para DMX por fixture. O
+//! valor exibido é o primeiro da seleção e mexer aplica a todos (uniforme).
+//!
+//! O pad Pan/Tilt saiu do drawer e vive em `tools/PositionPad.tsx` (ferramenta
+//! guardada, não montada).
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { EngineClient } from "../../protocol";
+import type { AttributeInfo, EngineClient } from "../../protocol";
 import { AppStore } from "../../store";
 import { tapBpm } from "../../lib/tap";
 import { SpeedInput } from "../SpeedInput";
@@ -24,36 +27,11 @@ export function ProgrammerDrawer({
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const { storeArmed } = useConsole();
   const selection = state.programmer.selection;
-  const fixtureValues = state.programmer.fixtureValues;
-  const [dimmer, setDimmer] = useState(0);
-  const [rgbw, setRgbw] = useState({ r: 255, g: 255, b: 255, w: 0 });
-  const [panTilt, setPanTilt] = useState({ pan: 180, tilt: 135 });
+  const pages = state.programmer.attributePages;
+  const [activeGroup, setActiveGroup] = useState<string | null>(null);
   const taps = useRef<number[]>([]);
 
-  // Reflete o programmer nos controles (issue 30): o primeiro valor presente
-  // entre os selecionados; sem nenhum (CLEAR/seleção sem valores), defaults.
-  useEffect(() => {
-    const first = (
-      pick: (values: (typeof fixtureValues)[number]) => number | null,
-    ): number | null => {
-      for (const values of fixtureValues) {
-        const picked = pick(values);
-        if (picked !== null) return picked;
-      }
-      return null;
-    };
-    setDimmer(first((values) => values.dimmer) ?? 0);
-    setRgbw({
-      r: first((values) => values.red) ?? 255,
-      g: first((values) => values.green) ?? 255,
-      b: first((values) => values.blue) ?? 255,
-      w: first((values) => values.white) ?? 0,
-    });
-    setPanTilt({
-      pan: first((values) => values.pan) ?? 180,
-      tilt: first((values) => values.tilt) ?? 135,
-    });
-  }, [fixtureValues]);
+  const active = pages.find((page) => page.group === activeGroup) ?? pages[0];
 
   // Stream dos primeiros canais do universo 0 para o DMX OUT (12 Hz); sair do
   // EDIT cancela a assinatura (canais vazias = sem stream).
@@ -62,24 +40,12 @@ export function ProgrammerDrawer({
     return () => client.send({ cmd: "subscribe", channels: [], channels_hz: 12 });
   }, [client]);
 
-  const setColor = (next: typeof rgbw) => {
-    setRgbw(next);
+  const writeAttribute = (attribute: AttributeInfo, value: number) =>
     client.send({
-      cmd: "programmer.set_color",
-      red: next.r,
-      green: next.g,
-      blue: next.b,
-      white: next.w,
+      cmd: "programmer.set_attribute",
+      attribute: attribute.attribute,
+      value,
     });
-  };
-  const applyDimmer = (value: number) => {
-    setDimmer(value);
-    client.send({ cmd: "programmer.set_dimmer", value });
-  };
-  const applyPanTilt = (next: typeof panTilt) => {
-    setPanTilt(next);
-    client.send({ cmd: "programmer.set_pan_tilt", pan: next.pan, tilt: next.tilt });
-  };
   const tap = () => {
     const result = tapBpm(taps.current, performance.now());
     taps.current = result.taps;
@@ -107,9 +73,6 @@ export function ProgrammerDrawer({
     if (origin === null) return;
     client.send({ cmd: "function.set_speed", id: origin, ...speed });
   };
-  const hex = `#${[rgbw.r, rgbw.g, rgbw.b]
-    .map((channel) => channel.toString(16).padStart(2, "0"))
-    .join("")}`;
   const dmx = state.channels?.values ?? [];
 
   return (
@@ -140,125 +103,44 @@ export function ProgrammerDrawer({
         </div>
       </section>
 
-      <section className="flex w-[130px] shrink-0 flex-col gap-1">
-        <SectionLabel>DIMMER</SectionLabel>
-        <div className="flex items-center gap-2">
-          <Dial value={dimmer} onChange={applyDimmer} />
-          <input
-            aria-label="Dimmer"
-            type="number"
-            min={0}
-            max={255}
-            value={dimmer}
-            onChange={(event) => applyDimmer(Number(event.target.value) || 0)}
-            className="h-7 w-[46px] rounded border border-line bg-field px-1 text-center font-mono text-[11px] text-danger"
-          />
+      <section className="flex w-[470px] shrink-0 flex-col gap-1">
+        <div className="flex items-center gap-1 overflow-x-auto">
+          <SectionLabel>ATRIBUTOS</SectionLabel>
+          {pages.map((page) => (
+            <button
+              key={page.group}
+              type="button"
+              aria-label={`Página ${page.group}`}
+              aria-pressed={active?.group === page.group}
+              onClick={() => setActiveGroup(page.group)}
+              className={`h-[18px] shrink-0 cursor-pointer rounded px-1.5 text-[9px] tracking-[0.06em] uppercase ${
+                active?.group === page.group
+                  ? "bg-track text-ink"
+                  : "text-dim hover:text-muted"
+              }`}
+            >
+              {page.group}
+            </button>
+          ))}
         </div>
-        <p className="font-mono text-[9px] text-dim">{Math.round((dimmer / 255) * 100)}% · 0-255</p>
-      </section>
-
-      <section className="flex w-[150px] shrink-0 flex-col gap-1">
-        <SectionLabel>PAN / TILT</SectionLabel>
-        <button
-          type="button"
-          aria-label="Pad pan/tilt"
-          title="Clique para posicionar (graus)"
-          onClick={(event) => {
-            const rect = event.currentTarget.getBoundingClientRect();
-            const x = (event.clientX - rect.left) / rect.width;
-            const y = (event.clientY - rect.top) / rect.height;
-            applyPanTilt({
-              pan: Math.round(Math.max(0, Math.min(1, x)) * 360),
-              tilt: Math.round((1 - Math.max(0, Math.min(1, y))) * 270),
-            });
-          }}
-          className="relative h-[72px] w-full rounded border border-line bg-field"
-        >
-          <span
-            className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-edit"
-            style={{
-              left: `${(panTilt.pan / 360) * 100}%`,
-              top: `${(1 - panTilt.tilt / 270) * 100}%`,
-            }}
-          />
-        </button>
-        <div className="flex items-center gap-1">
-          <input
-            aria-label="Pan"
-            type="number"
-            min={0}
-            max={360}
-            value={panTilt.pan}
-            onChange={(event) =>
-              applyPanTilt({ ...panTilt, pan: Number(event.target.value) || 0 })
-            }
-            className="h-6 min-w-0 flex-1 rounded border border-line bg-field px-1 text-center font-mono text-[10px] text-ink"
-          />
-          <input
-            aria-label="Tilt"
-            type="number"
-            min={0}
-            max={270}
-            value={panTilt.tilt}
-            onChange={(event) =>
-              applyPanTilt({ ...panTilt, tilt: Number(event.target.value) || 0 })
-            }
-            className="h-6 min-w-0 flex-1 rounded border border-line bg-field px-1 text-center font-mono text-[10px] text-ink"
-          />
-        </div>
-      </section>
-
-      <section className="flex w-[200px] shrink-0 flex-col gap-1">
-        <SectionLabel>COLOR · RGBW</SectionLabel>
-        <div className="flex items-center gap-2">
-          <button
-            aria-label="Roda de cor"
-            title="cor (matiz)"
-            onClick={(event) => {
-              const rect = event.currentTarget.getBoundingClientRect();
-              const angle =
-                (Math.atan2(
-                  event.clientY - (rect.top + rect.height / 2),
-                  event.clientX - (rect.left + rect.width / 2),
-                ) *
-                  180) /
-                Math.PI;
-              const [r, g, b] = hueToRgb((angle + 360) % 360);
-              setColor({ r, g, b, w: 0 });
-            }}
-            className="h-[64px] w-[64px] shrink-0 rounded-full"
-            style={{
-              background:
-                "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)",
-            }}
-          />
-          <span
-            className="h-8 w-8 shrink-0 rounded border border-line"
-            style={{ backgroundColor: hex }}
-            title={hex}
-          />
-          <div className="flex w-0 min-w-0 flex-1 flex-col gap-0.5">
-            {(["r", "g", "b", "w"] as const).map((channel) => (
-              <label key={channel} className="flex items-center gap-1">
-                <span className="w-2 font-mono text-[9px] text-dim uppercase">{channel}</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={255}
-                  value={rgbw[channel]}
-                  aria-label={`Cor ${channel.toUpperCase()}`}
-                  onChange={(event) =>
-                    setColor({ ...rgbw, [channel]: Number(event.target.value) })
-                  }
-                  className="h-1 min-w-0 flex-1 accent-edit"
+        {pages.length === 0 || !active ? (
+          <p className="text-[10px] text-dim">
+            sem atributos controláveis — selecione aparelhos
+          </p>
+        ) : (
+          <div className="flex min-h-0 flex-1 gap-2 overflow-y-auto">
+            {active.group === "Color" && <ColorWheel client={client} />}
+            <div className="grid flex-1 grid-cols-2 content-start gap-x-3 gap-y-1">
+              {active.attributes.map((attribute) => (
+                <AttributeRow
+                  key={attribute.attribute}
+                  attribute={attribute}
+                  onWrite={(value) => writeAttribute(attribute, value)}
                 />
-                <span className="w-6 text-right font-mono text-[9px] text-ink">
-                  {rgbw[channel]}
-                </span>
-              </label>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </section>
 
       <section className="flex w-[150px] shrink-0 flex-col gap-1">
@@ -343,59 +225,84 @@ export function ProgrammerDrawer({
   );
 }
 
-function SectionLabel({ children }: { children: React.ReactNode }) {
+/// Um encoder: rótulo, slider e número na unidade do atributo (%, graus).
+function AttributeRow({
+  attribute,
+  onWrite,
+}: {
+  attribute: AttributeInfo;
+  onWrite: (value: number) => void;
+}) {
+  const value = attribute.values[0]?.value ?? 0;
+  const unit = attribute.unit === "degrees" ? "°" : "%";
   return (
-    <span className="text-[10px] tracking-[0.1em] text-muted uppercase">{children}</span>
+    <label className="flex items-center gap-1" title={`${attribute.label} (${unit})`}>
+      <span className="w-[76px] truncate text-[9px] tracking-[0.04em] text-dim uppercase">
+        {attribute.label}
+      </span>
+      <input
+        type="range"
+        min={0}
+        max={attribute.max}
+        step={0.1}
+        value={value}
+        aria-label={attribute.label}
+        onChange={(event) => onWrite(Number(event.target.value))}
+        className="h-1 min-w-0 flex-1 accent-edit"
+      />
+      <input
+        type="number"
+        min={0}
+        max={attribute.max}
+        step={0.1}
+        value={value}
+        aria-label={`${attribute.label} valor`}
+        onChange={(event) => onWrite(Number(event.target.value) || 0)}
+        className="h-6 w-[46px] rounded border border-line bg-field px-1 text-center font-mono text-[10px] text-ink"
+      />
+      <span className="w-2 font-mono text-[9px] text-dim">{unit}</span>
+    </label>
   );
 }
 
-/// Gauge de 270° (track em `--color-track`, valor em âmbar) + slider nativo.
-function Dial({ value, onChange }: { value: number; onChange: (value: number) => void }) {
-  const percent = value / 255;
-  const start = -225;
-  const track = arc(start, start + 270);
-  const level = percent > 0 ? arc(start, start + 270 * percent) : null;
+/// Atalho de matiz na página Color: escreve RGB (W = 0) pelo `set_color`.
+function ColorWheel({ client }: { client: EngineClient }) {
+  const [rgb, setRgb] = useState({ r: 255, g: 255, b: 255 });
+  const setColor = (next: typeof rgb) => {
+    setRgb(next);
+    client.send({ cmd: "programmer.set_color", red: next.r, green: next.g, blue: next.b, white: 0 });
+  };
+  const hex = `#${[rgb.r, rgb.g, rgb.b].map((c) => c.toString(16).padStart(2, "0")).join("")}`;
   return (
-    <div className="flex flex-col items-center">
-      <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden>
-        <path d={track} fill="none" stroke="var(--color-track)" strokeWidth="4" strokeLinecap="round" />
-        {level && (
-          <path d={level} fill="none" stroke="var(--color-edit)" strokeWidth="4" strokeLinecap="round" />
-        )}
-        <circle cx="32" cy="32" r="18" fill="var(--color-control)" stroke="var(--color-line)" />
-        <text
-          x="32"
-          y="36"
-          textAnchor="middle"
-          fill="var(--color-ink)"
-          fontFamily="var(--font-mono)"
-          fontSize="11"
-        >
-          {value}
-        </text>
-      </svg>
-      <input
-        aria-label="Dimmer dial"
-        type="range"
-        min={0}
-        max={255}
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
-        className="h-1 w-[64px] accent-edit"
+    <div className="flex w-[74px] shrink-0 flex-col items-center gap-1">
+      <button
+        type="button"
+        aria-label="Roda de cor"
+        title="cor (matiz)"
+        onClick={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          const angle =
+            (Math.atan2(
+              event.clientY - (rect.top + rect.height / 2),
+              event.clientX - (rect.left + rect.width / 2),
+            ) *
+              180) /
+            Math.PI;
+          const [r, g, b] = hueToRgb((angle + 360) % 360);
+          setColor({ r, g, b });
+        }}
+        className="h-[58px] w-[58px] rounded-full"
+        style={{ background: "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)" }}
       />
+      <span className="h-4 w-12 rounded border border-line" style={{ backgroundColor: hex }} title={hex} />
     </div>
   );
 }
 
-function arc(fromDegrees: number, toDegrees: number): string {
-  const point = (degrees: number) => {
-    const radians = (degrees * Math.PI) / 180;
-    return { x: 32 + 26 * Math.cos(radians), y: 32 + 26 * Math.sin(radians) };
-  };
-  const start = point(fromDegrees);
-  const end = point(toDegrees);
-  const large = toDegrees - fromDegrees > 180 ? 1 : 0;
-  return `M ${start.x} ${start.y} A 26 26 0 ${large} 1 ${end.x} ${end.y}`;
+function SectionLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="text-[10px] tracking-[0.1em] text-muted uppercase">{children}</span>
+  );
 }
 
 /// Matiz (0–360) em RGB pleno (mesma matemática do `QColor::fromHsv`).
@@ -406,3 +313,4 @@ function hueToRgb(hue: number): [number, number, number] {
   };
   return [channel(5), channel(3), channel(1)];
 }
+

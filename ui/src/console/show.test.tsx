@@ -449,7 +449,7 @@ describe("SHOW · LIVE (S1)", () => {
     expect(sent).not.toContainEqual({ cmd: "group.create", name: "Grupo 1" });
   });
 
-  it("drawer do EDIT: dimmer, cor e DMX OUT", () => {
+  it("drawer do EDIT: páginas de atributos e DMX OUT", () => {
     const { container, sent, store } = setup();
     const edit = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Edit",
@@ -458,34 +458,68 @@ describe("SHOW · LIVE (S1)", () => {
     expect(container.textContent).toContain("SELECIONADOS · 0");
     expect(container.textContent).toContain("DMX OUT · UNIV 1");
     expect(sent).toContainEqual({ cmd: "subscribe", channels: [0], channels_hz: 12 });
+    expect(container.textContent).toContain("sem atributos controláveis");
+
+    // O engine manda as páginas por feature group (Dimmer, Color, Position).
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [0],
+        values: [],
+        origin: null,
+        blind: false,
+        fixture_values: [],
+        attribute_pages: [
+          {
+            group: "Dimmer",
+            attributes: [
+              { attribute: "Dimmer", label: "Dimmer", unit: "percent", max: 100, values: [{ fixture: 0, head: 0, value: 0 }] },
+            ],
+          },
+          {
+            group: "Color",
+            attributes: [
+              { attribute: "Red", label: "Red", unit: "percent", max: 100, values: [{ fixture: 0, head: 0, value: 100 }] },
+            ],
+          },
+          {
+            group: "Position",
+            attributes: [
+              { attribute: "Pan", label: "Pan", unit: "degrees", max: 360, values: [{ fixture: 0, head: 0, value: 180 }] },
+            ],
+          },
+        ],
+      }),
+    );
 
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
     const dimmer = container.querySelector('input[aria-label="Dimmer"]') as HTMLInputElement;
     act(() => {
-      setter.call(dimmer, "200");
+      setter.call(dimmer, "80");
       dimmer.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(sent).toContainEqual({ cmd: "programmer.set_dimmer", value: 200 });
+    expect(sent).toContainEqual({ cmd: "programmer.set_attribute", attribute: "Dimmer", value: 80 });
 
-    const red = container.querySelector('input[aria-label="Cor R"]') as HTMLInputElement;
+    act(() =>
+      (container.querySelector('[aria-label="Página Color"]') as HTMLElement).click(),
+    );
+    const red = container.querySelector('input[aria-label="Red"]') as HTMLInputElement;
     act(() => {
       setter.call(red, "10");
       red.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(sent).toContainEqual({
-      cmd: "programmer.set_color",
-      red: 10,
-      green: 255,
-      blue: 255,
-      white: 0,
-    });
+    expect(sent).toContainEqual({ cmd: "programmer.set_attribute", attribute: "Red", value: 10 });
 
+    act(() =>
+      (container.querySelector('[aria-label="Página Position"]') as HTMLElement).click(),
+    );
     const pan = container.querySelector('input[aria-label="Pan"]') as HTMLInputElement;
+    expect(pan.max).toBe("360");
     act(() => {
       setter.call(pan, "90");
       pan.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(sent).toContainEqual({ cmd: "programmer.set_pan_tilt", pan: 90, tilt: 135 });
+    expect(sent).toContainEqual({ cmd: "programmer.set_attribute", attribute: "Pan", value: 90 });
 
     const clearBpm = container.querySelector('button[aria-label="Limpar BPM"]') as HTMLElement;
     act(() => clearBpm.click());
@@ -512,7 +546,7 @@ describe("SHOW · LIVE (S1)", () => {
     });
   });
 
-  it("drawer reflete os valores carregados no programmer (issue 30)", () => {
+  it("drawer reflete os atributos carregados no programmer (issue 30)", () => {
     const { container, store } = setup();
     act(() =>
       [...container.querySelectorAll("button")]
@@ -521,9 +555,9 @@ describe("SHOW · LIVE (S1)", () => {
     );
     const input = (label: string) =>
       container.querySelector(`input[aria-label="${label}"]`) as HTMLInputElement;
-    expect(input("Dimmer").value).toBe("0");
+    expect(input("Dimmer")).toBeNull(); // sem páginas até o engine responder
 
-    // Carregar cena: o engine manda os valores semânticos já resolvidos.
+    // Carregar cena: o engine resolve os atributos da seleção (%, graus).
     act(() =>
       store.apply({
         event: "programmer.state",
@@ -531,19 +565,46 @@ describe("SHOW · LIVE (S1)", () => {
         values: [{ fixture: 0, channel: 0, value: 224 }],
         origin: 0,
         blind: false,
-        fixture_values: [
-          { fixture: 0, dimmer: 224, red: 255, green: 122, blue: 46, white: 0, pan: 128, tilt: 96 },
+        fixture_values: [],
+        attribute_pages: [
+          {
+            group: "Dimmer",
+            attributes: [
+              { attribute: "MasterDimmer", label: "Master dimmer", unit: "percent", max: 100, values: [{ fixture: 0, head: 0, value: 87.8 }] },
+            ],
+          },
+          {
+            group: "Color",
+            attributes: [
+              { attribute: "Red", label: "Red", unit: "percent", max: 100, values: [{ fixture: 0, head: 0, value: 100 }] },
+              { attribute: "Green", label: "Green", unit: "percent", max: 100, values: [{ fixture: 0, head: 0, value: 47.8 }] },
+              { attribute: "Blue", label: "Blue", unit: "percent", max: 100, values: [{ fixture: 0, head: 0, value: 18 }] },
+            ],
+          },
+          {
+            group: "Position",
+            attributes: [
+              { attribute: "Pan", label: "Pan", unit: "degrees", max: 360, values: [{ fixture: 0, head: 0, value: 128 }] },
+              { attribute: "Tilt", label: "Tilt", unit: "degrees", max: 270, values: [{ fixture: 0, head: 0, value: 96 }] },
+            ],
+          },
         ],
       }),
     );
-    expect(input("Dimmer").value).toBe("224");
-    expect(input("Cor R").value).toBe("255");
-    expect(input("Cor G").value).toBe("122");
-    expect(input("Cor B").value).toBe("46");
+    expect(input("Master dimmer").value).toBe("87.8");
+    act(() =>
+      (container.querySelector('[aria-label="Página Color"]') as HTMLElement).click(),
+    );
+    expect(input("Red").value).toBe("100");
+    expect(input("Green").value).toBe("47.8");
+    expect(input("Blue").value).toBe("18");
+    act(() =>
+      (container.querySelector('[aria-label="Página Position"]') as HTMLElement).click(),
+    );
     expect(input("Pan").value).toBe("128");
     expect(input("Tilt").value).toBe("96");
 
-    // CLEAR: sem valores → defaults.
+    // CLEAR/edição sem atributos → volta ao estado vazio.
     act(() =>
       store.apply({
         event: "programmer.state",
@@ -552,10 +613,10 @@ describe("SHOW · LIVE (S1)", () => {
         origin: null,
         blind: false,
         fixture_values: [],
+        attribute_pages: [],
       }),
     );
-    expect(input("Dimmer").value).toBe("0");
-    expect(input("Pan").value).toBe("180");
+    expect(container.textContent).toContain("sem atributos controláveis");
   });
 
   it("STORE com programmer grava a cena via programmer.store", () => {

@@ -60,6 +60,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 
 | Comando | Campos | O que faz |
 |---|---|---|
+| `programmer.set_attribute` | `attribute, value` | Escreve o atributo na seleção (graus para Pan/Tilt, % para o resto); reemite `programmer.state` |
 | `programmer.select` | `fixtures[]?, groups[]?, toggle?` | Seleciona fixtures e/ou grupos (toggle alterna) |
 | `programmer.clear_selection` | — | Limpa a seleção |
 | `programmer.set_value` | `fixture, channel, value` | Valor cru no canal relativo da fixture |
@@ -179,7 +180,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `groups.list` | `groups[{id, name, fixtures[], size{x,y}, master}]` |
 | `group.master` | `id, value` |
 | `palettes.list` | `palettes[{id, type, name, value}]` (valor cru; `#rrggbb`/`#rrggbbwwaauv`) |
-| `programmer.state` | `selection[], values[{fixture, channel, value}], origin` (id da cena carregada ou `null`), `blind` (issue 20), `fixture_values[{fixture, dimmer, red, green, blue, white, pan, tilt}]` (valores semânticos do drawer — pan/tilt em graus; `null` = a fixture não tem o canal ou não há valor; issue 30) |
+| `programmer.state` | `selection[], values[{fixture, channel, value}], origin` (id da cena carregada ou `null`), `blind` (issue 20), `fixture_values[{fixture, dimmer, red, green, blue, white, pan, tilt}]` (valores semânticos do drawer — pan/tilt em graus; `null` = a fixture não tem o canal ou não há valor; issue 30), `attribute_pages[{group, attributes[{attribute, label, unit, values[{fixture, head, value}]}]}]` (páginas por feature group só com os atributos da seleção; `unit` = `degrees`/`percent`) |
 | `locate.state` | `fixtures[]` |
 | `console.list` | `pages[{id, cells[{slot, function}]}]` (slots 0-based; ausente = célula vazia) |
 | `output.state` | `outputs[{universe, transmitting, hz}]` (status real das saídas, ~1 Hz — issue 18) |

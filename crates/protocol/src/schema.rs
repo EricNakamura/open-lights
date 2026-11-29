@@ -243,6 +243,9 @@ pub enum Command {
     /// grupos por nome, 4 cenas prontas e o vínculo na página 0.
     #[serde(rename = "console.generate")]
     ConsoleGenerate,
+    /// Escreve um atributo na seleção (graus para Pan/Tilt, % para o resto).
+    #[serde(rename = "programmer.set_attribute")]
+    ProgrammerSetAttribute { attribute: String, value: f64 },
     /// Programmer do console (E2b): seleção + valores staged.
     #[serde(rename = "programmer.select")]
     ProgrammerSelect {
@@ -432,6 +435,7 @@ impl Command {
             Command::ConsoleSetCell { .. } => "console.set_cell",
             Command::ConsoleAddPage => "console.add_page",
             Command::ConsoleGenerate => "console.generate",
+            Command::ProgrammerSetAttribute { .. } => "programmer.set_attribute",
             Command::ProgrammerSelect { .. } => "programmer.select",
             Command::ProgrammerClearSelection => "programmer.clear_selection",
             Command::ProgrammerSetValue { .. } => "programmer.set_value",
@@ -625,6 +629,9 @@ pub enum Event {
         origin: Option<u32>,
         blind: bool,
         fixture_values: Vec<ProgrammerFixtureValues>,
+        /// Páginas por feature group (Dimmer/Position/Color/…) só com os
+        /// atributos presentes na seleção (grandMA3-like).
+        attribute_pages: Vec<AttributePageInfo>,
     },
     /// Patch de saída por universo (F2).
     #[serde(rename = "patch.list")]
@@ -770,6 +777,34 @@ pub struct ConsolePageInfo {
 pub struct ConsoleCellInfo {
     pub slot: u32,
     pub function: u32,
+}
+
+/// Página de atributos (feature group) da seleção do programmer.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AttributePageInfo {
+    /// `Dimmer`, `Position`, `Color`, `Gobo`, `Beam`, `Focus`, `Control`, …
+    pub group: String,
+    pub attributes: Vec<AttributeInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AttributeInfo {
+    /// Identificador estável (`Pan`, `Dimmer`, `Red`, `Zoom`, …).
+    pub attribute: String,
+    pub label: String,
+    /// `degrees` (Pan/Tilt) ou `percent`.
+    pub unit: String,
+    /// Máximo da unidade (graus: 360/540/270; %: 100).
+    pub max: f64,
+    pub values: Vec<AttributeValueInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AttributeValueInfo {
+    pub fixture: u32,
+    pub head: u32,
+    /// Graus ou % com 1 casa.
+    pub value: f64,
 }
 
 /// Valor staged do programmer (canal relativo da fixture).

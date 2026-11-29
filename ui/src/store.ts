@@ -10,6 +10,7 @@ import type {
   FunctionInfo,
   GroupInfo,
   PaletteInfo,
+  AttributePageInfo,
   ProgrammerFixtureValues,
   ProgrammerValue,
   RgbMatrixMapEvent,
@@ -64,6 +65,7 @@ export interface AppState {
     origin: number | null;
     blind: boolean;
     fixtureValues: ProgrammerFixtureValues[];
+    attributePages: AttributePageInfo[];
   };
   /// Fixtures com LOCATE/TESTAR ligado (issue 16).
   locate: number[];
@@ -102,7 +104,7 @@ export const initialState: AppState = {
   groups: [],
   palettes: [],
   consolePages: [],
-  programmer: { selection: [], values: [], origin: null, blind: false, fixtureValues: [] },
+  programmer: { selection: [], values: [], origin: null, blind: false, fixtureValues: [], attributePages: [] },
   locate: [],
   outputStates: {},
   lastError: null,
@@ -257,6 +259,7 @@ export function reduce(state: AppState, event: Event): AppState {
           origin: event.origin,
           blind: event.blind,
           fixtureValues: event.fixture_values,
+          attributePages: event.attribute_pages ?? [],
         },
       };
     case "locate.state":

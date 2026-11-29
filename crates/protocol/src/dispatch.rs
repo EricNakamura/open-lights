@@ -9,7 +9,8 @@ use openlights_engine::xml::Element;
 
 use crate::layout;
 use crate::schema::{
-    ColorInfo, Command, ConsoleCellInfo, ConsolePageInfo, DialValue, EngineMode, Event,
+    AttributeInfo, AttributePageInfo, AttributeValueInfo, ColorInfo, Command, ConsoleCellInfo,
+    ConsolePageInfo, DialValue, EngineMode, Event,
     FixtureInfo, FrameValue, FunctionInfo, FunctionStatus, GroupInfo, GroupSize, PaletteInfo,
     ProgrammerFixtureValues, ProgrammerValue, ProjectInfo, PropertyInfo, SceneValueInfo,
     SpeeddialAction, UniversePatchInfo, WidgetValue,
@@ -957,6 +958,35 @@ pub fn apply_command_ctx(
                 .collect();
             events.push(Event::PalettesList { palettes });
         }
+        Command::ProgrammerSetAttribute { attribute, value } => {
+            let Some(attr) = openlights_engine::fixture_features::Attribute::from_id(attribute)
+            else {
+                error(&mut events, format!("atributo desconhecido: {attribute}"));
+                return events;
+            };
+            let selection = timer.programmer().selection().to_vec();
+            let mut staged: Vec<openlights_engine::scene::SceneValue> = Vec::new();
+            for fixture_id in selection {
+                let Some(fixture) = timer.doc.fixture(fixture_id) else {
+                    continue;
+                };
+                staged.extend(fixture.attribute_scene_values(attr, *value));
+            }
+            if staged.is_empty() {
+                error(
+                    &mut events,
+                    format!(
+                        "nenhuma fixture da seleção tem o atributo {}",
+                        attr.as_str()
+                    ),
+                );
+            } else {
+                for value in staged {
+                    let _ = timer.programmer_set_value(value.fixture, value.channel, value.value);
+                }
+                events.push(programmer_state(timer));
+            }
+        }
         Command::ProgrammerSelect {
             fixtures,
             groups,
@@ -1284,6 +1314,36 @@ pub fn programmer_state(timer: &MasterTimer) -> Event {
                 tilt: values.tilt,
             })
             .collect(),
+        attribute_pages: timer
+            .programmer_attribute_pages()
+            .into_iter()
+            .map(|page| AttributePageInfo {
+                group: page.group.as_str().to_string(),
+                attributes: page
+                    .attributes
+                    .into_iter()
+                    .map(|attribute| AttributeInfo {
+                        attribute: attribute.attribute.as_str().to_string(),
+                        label: attribute.attribute.label().to_string(),
+                        unit: match attribute.attribute.unit() {
+                            openlights_engine::fixture_features::AttributeUnit::Degrees => "degrees",
+                            openlights_engine::fixture_features::AttributeUnit::Percent => "percent",
+                        }
+                        .to_string(),
+                        max: attribute.max,
+                        values: attribute
+                            .values
+                            .into_iter()
+                            .map(|(fixture, head, value)| AttributeValueInfo {
+                                fixture,
+                                head,
+                                value,
+                            })
+                            .collect(),
+                    })
+                    .collect(),
+            })
+            .collect(),
     }
 }
 
@@ -1554,6 +1614,161 @@ mod tests {
             "<Function ID=\"0\" Type=\"Scene\" Name=\"S\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">5,200</FixtureVal></Function>",
             "<Frame><Button ID=\"20\"><Function ID=\"0\"/><Action>Toggle</Action></Button></Frame>",
         )
+    }
+
+    #[test]
+    fn programmer_set_attribute_percent_and_degrees() {
+        // MiniLED: Red é 8-bit; 50 % → 128 e a página Color carrega o valor.
+        let mut timer = make_timer(
+            "<Function ID=\"0\" Type=\"Scene\" Name=\"S\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/></Function>",
+            "",
+        );
+        let mut context = DispatchContext::default();
+        apply_command_ctx(
+            &Command::ProgrammerSelect {
+                fixtures: vec![0],
+                groups: vec![],
+                toggle: false,
+            },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        context.request = None;
+        let events = apply_command_ctx(
+            &Command::ProgrammerSetAttribute {
+                attribute: "Red".into(),
+                value: 50.0,
+            },
+            &mut timer,
+            &mut context,
+            1,
+        );
+        let state = events
+            .iter()
+            .rev()
+            .find_map(|event| match event {
+                Event::ProgrammerState {
+                    values,
+                    attribute_pages,
+                    ..
+                } => Some((values.clone(), attribute_pages.clone())),
+                _ => None,
+            })
+            .expect("programmer.state");
+        assert!(
+            state.0.iter().any(|value| value.value == 128),
+            "50 % de Red = 128: {:?}",
+            state.0
+        );
+        let color = state
+            .1
+            .iter()
+            .find(|page| page.group == "Color")
+            .expect("página Color");
+        let red = color
+            .attributes
+            .iter()
+            .find(|attribute| attribute.attribute == "Red")
+            .expect("atributo Red");
+        assert_eq!(red.unit, "percent");
+        // 128/255 = 50,2 % (arredondamento do DMX).
+        assert_eq!(red.values[0].value, 50.2);
+
+        // Atributo que a seleção não tem → erro.
+        let events = apply_command_ctx(
+            &Command::ProgrammerSetAttribute {
+                attribute: "Pan".into(),
+                value: 10.0,
+            },
+            &mut timer,
+            &mut context,
+            2,
+        );
+        assert!(events.iter().any(|event| matches!(event, Event::Error { .. })));
+        // Atributo desconhecido → erro.
+        let events = apply_command_ctx(
+            &Command::ProgrammerSetAttribute {
+                attribute: "Nope".into(),
+                value: 10.0,
+            },
+            &mut timer,
+            &mut context,
+            3,
+        );
+        assert!(events.iter().any(|event| matches!(event, Event::Error { .. })));
+    }
+
+    #[test]
+    fn programmer_set_attribute_degrees_16bit() {
+        let def = "<?xml version=\"1.0\"?>\n<!DOCTYPE FixtureDefinition>\n<FixtureDefinition xmlns=\"x\">\
+<Manufacturer>Test</Manufacturer><Model>Head</Model><Type>Moving Head</Type>\
+<Channel Name=\"Pan\" Preset=\"PositionPan\"/>\
+<Channel Name=\"Pan Fine\" Preset=\"PositionPanFine\"/>\
+<Channel Name=\"Tilt\" Preset=\"PositionTilt\"/>\
+<Mode Name=\"3ch\"><Channel Number=\"0\">Pan</Channel><Channel Number=\"1\">Pan Fine</Channel><Channel Number=\"2\">Tilt</Channel>\
+<Head><Channel>0</Channel><Channel>1</Channel><Channel>2</Channel></Head>\
+<Physical><Focus Type=\"Fixed\" PanMax=\"360\" TiltMax=\"270\"/></Physical></Mode>\
+</FixtureDefinition>";
+        let xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine>\
+<InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>\
+<Fixture><Manufacturer>Test</Manufacturer><Model>Head</Model><Mode>3ch</Mode><ID>0</ID><Name>H</Name><Universe>0</Universe><Address>0</Address><Channels>3</Channels></Fixture>\
+</Engine></Workspace>";
+        let workspace = Workspace::load(xml).unwrap();
+        let mut defs = FixtureDefCache::new();
+        defs.insert(
+            ("Test".into(), "Head".into()),
+            openlights_engine::fixture_def::FixtureDef::load(def).unwrap(),
+        );
+        let mut timer = MasterTimer::new(&workspace, &defs, &ScriptCache::default());
+        timer.set_mode(openlights_engine::mastertimer::Mode::Operate);
+        let mut context = DispatchContext::default();
+        apply_command_ctx(
+            &Command::ProgrammerSelect {
+                fixtures: vec![0],
+                groups: vec![],
+                toggle: false,
+            },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        let events = apply_command_ctx(
+            &Command::ProgrammerSetAttribute {
+                attribute: "Pan".into(),
+                value: 180.0,
+            },
+            &mut timer,
+            &mut context,
+            1,
+        );
+        let values = events
+            .iter()
+            .rev()
+            .find_map(|event| match event {
+                Event::ProgrammerState {
+                    values,
+                    attribute_pages,
+                    ..
+                } => Some((values.clone(), attribute_pages.clone())),
+                _ => None,
+            })
+            .expect("programmer.state");
+        // 180° de 360° = metade → 32767 (MSB 127, LSB 255).
+        assert!(values.0.iter().any(|value| value.channel == 0 && value.value == 127));
+        assert!(values.0.iter().any(|value| value.channel == 1 && value.value == 255));
+        let position = values
+            .1
+            .iter()
+            .find(|page| page.group == "Position")
+            .expect("página Position");
+        let pan = position
+            .attributes
+            .iter()
+            .find(|attribute| attribute.attribute == "Pan")
+            .expect("atributo Pan");
+        assert_eq!(pan.unit, "degrees");
+        assert_eq!(pan.values[0].value, 180.0);
     }
 
     #[test]

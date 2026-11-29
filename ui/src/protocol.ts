@@ -100,6 +100,27 @@ export interface ProgrammerValue {
 
 /// Valores semânticos por fixture selecionada (issue 30): o drawer mostra
 /// direto; `null` = a fixture não tem o canal ou não há valor. Pan/Tilt em graus.
+export interface AttributeValueInfo {
+  fixture: number;
+  head: number;
+  /// Graus (Pan/Tilt) ou % com 1 casa.
+  value: number;
+}
+
+export interface AttributeInfo {
+  attribute: string;
+  label: string;
+  unit: "degrees" | "percent";
+  /// Máximo da unidade (graus: 360/540/270; %: 100).
+  max: number;
+  values: AttributeValueInfo[];
+}
+
+export interface AttributePageInfo {
+  group: string;
+  attributes: AttributeInfo[];
+}
+
 export interface ProgrammerFixtureValues {
   fixture: number;
   dimmer: number | null;
@@ -210,7 +231,7 @@ export type Event =
   | { event: "palettes.list"; palettes: PaletteInfo[] }
   | { event: "console.list"; pages: ConsolePageInfo[] }
   | { event: "output.state"; outputs: { universe: number; transmitting: boolean; hz: number }[] }
-  | { event: "programmer.state"; selection: number[]; values: ProgrammerValue[]; origin: number | null; blind: boolean; fixture_values: ProgrammerFixtureValues[] }
+  | { event: "programmer.state"; selection: number[]; values: ProgrammerValue[]; origin: number | null; blind: boolean; fixture_values: ProgrammerFixtureValues[]; attribute_pages?: AttributePageInfo[] }
   | { event: "patch.list"; universes: UniversePatchInfo[] }
   | { event: "fixture_defs.list"; defs: FixtureDefInfo[] }
   | { event: "state"; mode: EngineMode; blackout: boolean; grandmaster: number; global_transition_ms: number; blind: boolean; bpm: number; universes: number; running: number[]; buttons: { id: number; value: number }[]; sliders: { id: number; value: number }[]; speed_dials: { id: number; ms: number; factor: number }[]; frames: { id: number; page: number }[]; project: { path: string; dirty: boolean } }
@@ -263,6 +284,7 @@ export type Command =
   | { cmd: "console.set_cell"; page: number; slot: number; function: number | null }
   | { cmd: "console.add_page" }
   | { cmd: "console.generate" }
+  | { cmd: "programmer.set_attribute"; attribute: string; value: number }
   | { cmd: "programmer.select"; fixtures?: number[]; groups?: number[]; toggle?: boolean }
   | { cmd: "programmer.clear_selection" }
   | { cmd: "programmer.set_value"; fixture: number; channel: number; value: number }

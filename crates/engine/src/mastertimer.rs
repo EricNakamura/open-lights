@@ -657,6 +657,91 @@ impl MasterTimer {
         values
     }
 
+    /// Páginas de atributos da seleção (feature group → atributos → valores),
+    /// com fallback para a base da origem (mesma regra do `fixture_values`).
+    pub fn programmer_attribute_pages(
+        &self,
+    ) -> Vec<crate::fixture_features::AttributePageValues> {
+        use crate::fixture_features::AttributePageValues;
+        let base = self.programmer.origin_base();
+        let value = |fixture: u32, channel: u32| -> Option<u8> {
+            self.programmer
+                .value(fixture, channel)
+                .or_else(|| base.and_then(|base| base.get(&(fixture, channel)).copied()))
+        };
+        let mut pages: Vec<AttributePageValues> = Vec::new();
+        for &fixture_id in self.programmer.selection() {
+            let Some(fixture) = self.doc.fixture(fixture_id) else {
+                continue;
+            };
+            for entry in fixture.attributes() {
+                let Some(computed) = fixture.attribute_entry_value(&entry, &value) else {
+                    continue;
+                };
+                let group = entry.attribute.feature_group();
+                let page = match pages.iter_mut().find(|page| page.group == group) {
+                    Some(page) => page,
+                    None => {
+                        pages.push(AttributePageValues {
+                            group,
+                            attributes: Vec::new(),
+                        });
+                        pages.last_mut().expect("página recém-criada")
+                    }
+                };
+                let entry_max = match entry.attribute.unit() {
+                    crate::fixture_features::AttributeUnit::Degrees => {
+                        if entry.range > 0.0 {
+                            entry.range as f64
+                        } else if entry.attribute == crate::fixture_features::Attribute::Pan {
+                            360.0
+                        } else {
+                            270.0
+                        }
+                    }
+                    crate::fixture_features::AttributeUnit::Percent => 100.0,
+                };
+                let attribute = match page
+                    .attributes
+                    .iter_mut()
+                    .find(|attribute| attribute.attribute == entry.attribute)
+                {
+                    Some(attribute) => {
+                        attribute.max = attribute.max.max(entry_max);
+                        attribute
+                    }
+                    None => {
+                        page.attributes
+                            .push(crate::fixture_features::AttributeValues {
+                                attribute: entry.attribute,
+                                max: entry_max,
+                                values: Vec::new(),
+                            });
+                        page.attributes.last_mut().expect("atributo recém-criado")
+                    }
+                };
+                let key = (fixture_id, entry.head as u32);
+                match attribute
+                    .values
+                    .iter_mut()
+                    .find(|(fixture, head, _)| (*fixture, *head) == key)
+                {
+                    Some((_, _, value)) => *value = computed,
+                    None => attribute.values.push((fixture_id, entry.head as u32, computed)),
+                }
+            }
+        }
+        pages.sort_by_key(|page| page.group.index());
+        for page in &mut pages {
+            page.attributes
+                .sort_by_key(|attribute| attribute.attribute.index());
+            for attribute in &mut page.attributes {
+                attribute.values.sort_by_key(|(fixture, head, _)| (*fixture, *head));
+            }
+        }
+        pages
+    }
+
     /// Graus do pan/tilt a partir dos canais (MSB + LSB quando existe).
     fn position_degrees(
         &self,

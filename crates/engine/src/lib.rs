@@ -9,6 +9,7 @@ pub mod edit;
 pub mod efx;
 pub mod fadechannel;
 pub mod fixture_def;
+pub mod fixture_features;
 pub mod genericfader;
 pub mod lua_script;
 pub mod mastertimer;

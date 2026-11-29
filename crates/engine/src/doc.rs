@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use crate::channel_preset::{self, Colour, Group};
 use crate::fadechannel::{CAN_FADE, HTP, INTENSITY, LTP};
 use crate::fixture_def::{Channel as DefChannel, FixtureDef};
+use crate::fixture_features::{Attribute, AttributeUnit, FeatureGroup};
 use crate::scene::SceneValue;
 use crate::universe::{Forced, UNIVERSE_SIZE, Universe};
 use crate::workspace::Workspace;
@@ -29,6 +30,12 @@ pub struct ChannelInfo {
     pub capabilities: Vec<ChannelCapability>,
     /// `<ChannelModifier>` da definição (issue 23): inversão/swap/curva.
     pub modifiers: Vec<crate::fixture_def::ChannelModifier>,
+    /// Atributo do programmer (páginas por feature group). `None` = canal não
+    /// controlável (NoFunction/Maintenance) e fica fora das páginas.
+    pub attribute: Option<Attribute>,
+    /// A variante do preset inverte o DMX (`BigSmall`/`FastSlow`/…): o encoder
+    /// mostra a semântica física.
+    pub inverted: bool,
 }
 
 /// Uma `<Capability>` do canal do `.qxf` (`Preset` pelo nome, faixa DMX).
@@ -86,7 +93,155 @@ pub struct RuntimeFixture {
     pub forced_ltp: Vec<usize>,
 }
 
+/// Atributo controlável de uma fixture, com MSB e LSB já pareados (uma
+/// entrada por head). O programmer escreve e lê por aqui.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FixtureAttribute {
+    pub attribute: Attribute,
+    pub head: usize,
+    pub msb: u32,
+    pub lsb: Option<u32>,
+    /// O DMX da variante é invertido (`BigSmall`/`FastSlow`/…).
+    pub inverted: bool,
+    /// Curso em graus (só Pan/Tilt); `0` = default do fork (360/270).
+    pub range: f32,
+}
+
 impl RuntimeFixture {
+    /// Atributos controláveis da fixture (um por canal MSB, com o LSB pareado).
+    pub fn attributes(&self) -> Vec<FixtureAttribute> {
+        let mut out = Vec::new();
+        for channel in 0..self.channels as u32 {
+            let Some(info) = self.channel_info.get(channel as usize) else {
+                continue;
+            };
+            if info.lsb {
+                continue;
+            }
+            let Some(attribute) = info.attribute else {
+                continue;
+            };
+            let head = self.heads.iter().position(|head| head.contains(&channel));
+            let lsb = (0..self.channels as u32).find(|&candidate| {
+                self.channel_info.get(candidate as usize).is_some_and(|info| {
+                    info.lsb
+                        && info.attribute == Some(attribute)
+                        && self.heads.iter().position(|head| head.contains(&candidate)) == head
+                })
+            });
+            let range = match attribute {
+                Attribute::Pan => self.pan_max,
+                Attribute::Tilt => self.tilt_max,
+                _ => 0.0,
+            };
+            out.push(FixtureAttribute {
+                attribute,
+                head: head.unwrap_or(0),
+                msb: channel,
+                lsb,
+                inverted: info.inverted,
+                range,
+            });
+        }
+        out
+    }
+
+    /// Valor do atributo na unidade do encoder (graus/%), lendo os canais pelo
+    /// `value` (programmer → base da origem). `None` = fixture sem o atributo.
+    pub fn attribute_value(
+        &self,
+        attribute: Attribute,
+        value: &impl Fn(u32, u32) -> Option<u8>,
+    ) -> Option<f64> {
+        let entry = self
+            .attributes()
+            .into_iter()
+            .find(|entry| entry.attribute == attribute)?;
+        self.attribute_entry_value(&entry, value)
+    }
+
+    /// Idem, para uma entrada específica (heads múltiplos).
+    pub fn attribute_entry_value(
+        &self,
+        entry: &FixtureAttribute,
+        value: &impl Fn(u32, u32) -> Option<u8>,
+    ) -> Option<f64> {
+        let msb = value(self.id, entry.msb)?;
+        let dmx = match entry.lsb {
+            // Sem LSB staged, o MSB vale como parte alta (8 bits → 16 bits).
+            Some(lsb) => ((msb as u32) << 8) | value(self.id, lsb).unwrap_or(0) as u32,
+            None => msb as u32,
+        };
+        Some(self.dmx_to_unit(&entry, dmx))
+    }
+
+    /// DMX → unidade do encoder (a inversão da variante volta à semântica
+    /// física: 0 % = lento/estreito/near).
+    fn dmx_to_unit(&self, entry: &FixtureAttribute, mut dmx: u32) -> f64 {
+        let max = if entry.lsb.is_some() { 65535.0 } else { 255.0 };
+        if entry.inverted {
+            dmx = max as u32 - dmx;
+        }
+        match entry.attribute.unit() {
+            AttributeUnit::Degrees => {
+                let range = if entry.range > 0.0 {
+                    entry.range as f64
+                } else if entry.attribute == Attribute::Pan {
+                    360.0
+                } else {
+                    270.0
+                };
+                (dmx as f64 * range / 65535.0 * 10.0).round() / 10.0
+            }
+            AttributeUnit::Percent => (dmx as f64 * 1000.0 / max).round() / 10.0,
+        }
+    }
+
+    /// Valores DMX para escrever o atributo a partir da unidade do encoder.
+    /// Pan/Tilt usam graus (`position_to_values`, 16-bit); o resto é %.
+    pub fn attribute_scene_values(&self, attribute: Attribute, value: f64) -> Vec<SceneValue> {
+        if matches!(attribute, Attribute::Pan | Attribute::Tilt) {
+            let group = if attribute == Attribute::Pan {
+                Group::Pan
+            } else {
+                Group::Tilt
+            };
+            return self.position_to_values(group, value as f32);
+        }
+        let mut out = Vec::new();
+        for entry in self
+            .attributes()
+            .into_iter()
+            .filter(|entry| entry.attribute == attribute)
+        {
+            let max = if entry.lsb.is_some() { 65535.0 } else { 255.0 };
+            let mut dmx = ((value.clamp(0.0, 100.0) / 100.0) * max).round() as u32;
+            if entry.inverted {
+                dmx = max as u32 - dmx;
+            }
+            match entry.lsb {
+                Some(lsb) => {
+                    out.push(SceneValue {
+                        fixture: self.id,
+                        channel: entry.msb,
+                        value: (dmx >> 8) as u8,
+                    });
+                    out.push(SceneValue {
+                        fixture: self.id,
+                        channel: lsb,
+                        value: (dmx & 0xff) as u8,
+                    });
+                }
+                None => out.push(SceneValue {
+                    fixture: self.id,
+                    channel: entry.msb,
+                    value: dmx as u8,
+                }),
+            }
+        }
+        out
+    }
+
     /// Aplica os `<ChannelModifier>` da definição a um valor escrito (issue
     /// 23): Invert = 255-v; Curve = curva quadrática (applyCurve do fork);
     /// Swap é resolvido pelo par Pan/Tilt no chamador.
@@ -497,6 +652,11 @@ fn channel_info_for(def: &FixtureDef, mode_name: &str, channels: usize) -> Vec<C
                         group: channel_group(channel),
                         colour: channel_colour(channel),
                         lsb: preset.map(|preset| preset.control_byte).unwrap_or(false),
+                        attribute: channel_attribute(channel),
+                        inverted: channel
+                            .preset
+                            .as_deref()
+                            .is_some_and(Attribute::inverted_preset),
                         default: channel
                             .default
                             .as_deref()
@@ -513,9 +673,84 @@ fn channel_info_for(def: &FixtureDef, mode_name: &str, channels: usize) -> Vec<C
                     default: 0,
                     capabilities: Vec::new(),
                     modifiers: Vec::new(),
+                    attribute: None,
+                    inverted: false,
                 })
         })
         .collect()
+}
+
+/// Atributo do canal: preset → nome do canal → grupo (último recurso).
+fn channel_attribute(channel: &DefChannel) -> Option<Attribute> {
+    if let Some(attribute) = channel.preset.as_deref().and_then(Attribute::from_preset) {
+        return Some(attribute);
+    }
+    let name = channel.name.to_ascii_lowercase();
+    let has = |needle: &str| name.contains(needle);
+    let by_name = if has("master dimmer") || has("master intensity") {
+        Some(Attribute::MasterDimmer)
+    } else if has("pan") && has("speed") {
+        Some(Attribute::PanSpeed)
+    } else if has("tilt") && has("speed") {
+        Some(Attribute::TiltSpeed)
+    } else if has("speed") {
+        Some(Attribute::PanTiltSpeed)
+    } else if has("pan") {
+        Some(Attribute::Pan)
+    } else if has("tilt") {
+        Some(Attribute::Tilt)
+    } else if has("dimmer") || has("intensity") || has("intensidade") {
+        Some(Attribute::Dimmer)
+    } else if has("strobe") {
+        Some(Attribute::Strobe)
+    } else if has("iris") {
+        Some(Attribute::Iris)
+    } else if has("shutter") {
+        Some(Attribute::Strobe)
+    } else if has("gobo") && (has("index") || has("rotation") || has("rot")) {
+        Some(Attribute::GoboIndex)
+    } else if has("gobo") {
+        Some(Attribute::GoboWheel)
+    } else if has("zoom") {
+        Some(Attribute::Zoom)
+    } else if has("focus") {
+        Some(Attribute::Focus)
+    } else if has("prism") {
+        Some(Attribute::PrismRotation)
+    } else if has("red") || has("vermelho") {
+        Some(Attribute::Red)
+    } else if has("green") || has("verde") {
+        Some(Attribute::Green)
+    } else if has("blue") || has("azul") {
+        Some(Attribute::Blue)
+    } else if has("white") || has("branco") {
+        Some(Attribute::White)
+    } else if has("amber") || has("ambar") {
+        Some(Attribute::Amber)
+    } else if has("uv") || has("ultra") {
+        Some(Attribute::Uv)
+    } else if has("hue") || has("matiz") {
+        Some(Attribute::Hue)
+    } else if has("saturation") || has("saturação") || has("saturacao") {
+        Some(Attribute::Saturation)
+    } else {
+        None
+    };
+    if by_name.is_some() {
+        return by_name;
+    }
+    match channel_group(channel) {
+        Group::Intensity => Some(Attribute::Dimmer),
+        Group::Pan => Some(Attribute::Pan),
+        Group::Tilt => Some(Attribute::Tilt),
+        Group::Colour => Some(Attribute::ColorMixer),
+        Group::Gobo => Some(Attribute::GoboWheel),
+        Group::Shutter => Some(Attribute::Strobe),
+        Group::Beam => Some(Attribute::Zoom),
+        Group::Prism => Some(Attribute::PrismRotation),
+        Group::Speed => Some(Attribute::PanTiltSpeed),
+        _ => None,
+    }
 }
 
 /// O `<Group>` explícito sobrescreve o grupo do preset (spec §3.1).
@@ -601,6 +836,8 @@ fn generic_dimmer_info(channels: usize) -> Vec<ChannelInfo> {
             default: 0,
             capabilities: Vec::new(),
             modifiers: Vec::new(),
+            attribute: Some(Attribute::Dimmer),
+            inverted: false,
         })
         .collect()
 }
@@ -752,6 +989,116 @@ mod tests {
         assert_eq!(universe.channel_mask(0), MASK_HTP | MASK_INTENSITY);
         assert_eq!(universe.channel_mask(1), MASK_LTP);
         assert_eq!(universe.channel_mask(2), MASK_HTP | MASK_INTENSITY);
+    }
+
+    #[test]
+    fn attributes_from_presets_and_percent_conversion() {
+        let def = FixtureDef::load(MINILED).unwrap();
+        let mut doc = Doc::new(1);
+        doc.add_fixture(miniled_spec(0, 0, &def));
+        let fixture = &doc.fixtures()[0];
+        let attributes = fixture.attributes();
+        let ids: Vec<Attribute> = attributes.iter().map(|entry| entry.attribute).collect();
+        assert!(ids.contains(&Attribute::MasterDimmer));
+        assert!(ids.contains(&Attribute::Strobe));
+        for colour in [Attribute::Red, Attribute::Green, Attribute::Blue, Attribute::White] {
+            assert!(ids.contains(&colour), "faltou {colour:?}");
+        }
+        // Sem LSB no MiniLED: cada atributo é 8-bit (sem `lsb`).
+        assert!(attributes.iter().all(|entry| entry.lsb.is_none()));
+
+        // 50 % → 128 (arredondado de 127,5).
+        let values = fixture.attribute_scene_values(Attribute::MasterDimmer, 50.0);
+        assert_eq!(values.len(), 1);
+        assert_eq!(values[0].channel, 0);
+        assert_eq!(values[0].value, 128);
+        // 0 % e 100 %.
+        assert_eq!(fixture.attribute_scene_values(Attribute::MasterDimmer, 0.0)[0].value, 0);
+        assert_eq!(fixture.attribute_scene_values(Attribute::MasterDimmer, 100.0)[0].value, 255);
+
+        // Leitura de volta (programmer com 128 → 50,2 %).
+        let read = fixture.attribute_value(Attribute::MasterDimmer, &|_, channel| {
+            (channel == 0).then_some(128)
+        });
+        assert_eq!(read, Some(50.2));
+    }
+
+    #[test]
+    fn moving_head_pairs_fine_and_converts_degrees() {
+        let def = FixtureDef::load(
+            r#"<?xml version="1.0"?>
+<!DOCTYPE FixtureDefinition>
+<FixtureDefinition xmlns="x">
+<Manufacturer>Test</Manufacturer><Model>Head</Model><Type>Moving Head</Type>
+<Channel Name="Pan" Preset="PositionPan"/>
+<Channel Name="Pan Fine" Preset="PositionPanFine"/>
+<Channel Name="Tilt" Preset="PositionTilt"/>
+<Channel Name="Tilt Fine" Preset="PositionTiltFine"/>
+<Channel Name="Zoom" Preset="BeamZoomBigSmall"/>
+<Channel Name="Zoom Fine" Preset="BeamZoomFine"/>
+<Mode Name="6ch">
+<Channel Number="0">Pan</Channel><Channel Number="1">Pan Fine</Channel>
+<Channel Number="2">Tilt</Channel><Channel Number="3">Tilt Fine</Channel>
+<Channel Number="4">Zoom</Channel><Channel Number="5">Zoom Fine</Channel>
+<Head><Channel>0</Channel><Channel>1</Channel><Channel>2</Channel><Channel>3</Channel><Channel>4</Channel><Channel>5</Channel></Head>
+<Physical><Focus Type="Fixed" PanMax="540" TiltMax="270"/></Physical>
+</Mode>
+</FixtureDefinition>"#,
+        )
+        .unwrap();
+        let mut doc = Doc::new(1);
+        doc.add_fixture(FixtureSpec {
+            id: 0,
+            name: "H",
+            universe: 0,
+            address: 0,
+            channels: 6,
+            mode: "6ch",
+            manufacturer: "Test",
+            model: "Head",
+            def: Some(&def),
+            exclude_fade: vec![],
+            forced_htp: vec![],
+            forced_ltp: vec![],
+        });
+        let fixture = &doc.fixtures()[0];
+        let attributes = fixture.attributes();
+        let pan = attributes
+            .iter()
+            .find(|entry| entry.attribute == Attribute::Pan)
+            .unwrap();
+        assert_eq!(pan.msb, 0);
+        assert_eq!(pan.lsb, Some(1));
+        assert_eq!(pan.range, 540.0);
+
+        // Pan 180° de 540° = 1/3 → 21845.
+        let values = fixture.attribute_scene_values(Attribute::Pan, 180.0);
+        assert_eq!(
+            values,
+            vec![
+                SceneValue { fixture: 0, channel: 0, value: 85 },
+                SceneValue { fixture: 0, channel: 1, value: 85 },
+            ]
+        );
+        // Leitura: 85/85 → ~1/3 de 540 = 180.0°.
+        let read = fixture.attribute_value(Attribute::Pan, &|_, channel| match channel {
+            0 | 1 => Some(85),
+            _ => None,
+        });
+        assert_eq!(read, Some(180.0));
+
+        // Zoom invertido (BigSmall): 0 % no encoder = DMX máximo (grande→
+        // estreito? a variante inverte; a semântica física fica 0 % = 0).
+        let zoom = fixture
+            .attributes()
+            .into_iter()
+            .find(|entry| entry.attribute == Attribute::Zoom)
+            .unwrap();
+        assert!(zoom.inverted);
+        let values = fixture.attribute_scene_values(Attribute::Zoom, 0.0);
+        assert_eq!(values[0].value, 255); // DMX cru invertido
+        let values = fixture.attribute_scene_values(Attribute::Zoom, 100.0);
+        assert_eq!(values[0].value, 0);
     }
 
     #[test]
