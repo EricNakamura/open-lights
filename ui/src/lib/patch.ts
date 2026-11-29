@@ -97,9 +97,13 @@ export interface PatchConflict {
   loserCard: string;
 }
 
-/// Interseção de faixas no mesmo universo, por par de unidades. O endereço
-/// maior sobrescreve o menor (como no design: `Beam 7R 01 sobrescreve ...`).
-export function overlaps(cards: PatchCard[]): PatchConflict[] {
+/// Interseção de faixas no mesmo universo, por par de unidades. O vencedor é a
+/// fixture **primeira na ordem do arquivo** (`order` = a lista na ordem em que
+/// o engine emite `fixtures.list`) — a mesma regra da saída DMX ("a primária
+/// define o canal", `crates/engine/src/doc.rs`), não o maior endereço.
+export function overlaps(cards: PatchCard[], order: FixtureInfo[]): PatchConflict[] {
+  const fileOrder = new Map(order.map((fixture, index) => [fixture.id, index]));
+  const rank = (id: number) => fileOrder.get(id) ?? Number.MAX_SAFE_INTEGER;
   const conflicts: PatchConflict[] = [];
   for (let i = 0; i < cards.length; i++) {
     for (let j = i + 1; j < cards.length; j++) {
@@ -107,28 +111,22 @@ export function overlaps(cards: PatchCard[]): PatchConflict[] {
       const second = cards[j];
       if (first.universe !== second.universe) continue;
       if (Math.max(first.start, second.start) > Math.min(first.end, second.end)) continue;
-      const [winnerCard, loserCard] =
-        second.start > first.start || (second.start === first.start && second.fixtures[0].id > first.fixtures[0].id)
-          ? [second, first]
-          : [first, second];
-      for (const winner of winnerCard.fixtures) {
-        for (const loser of loserCard.fixtures) {
-          const start = Math.max(winner.address, loser.address);
-          const end = Math.min(
-            winner.address + winner.channels - 1,
-            loser.address + loser.channels - 1,
-          );
-          if (start <= end) {
-            conflicts.push({
-              universe: first.universe,
-              start,
-              end,
-              winner,
-              loser,
-              winnerCard: winnerCard.key,
-              loserCard: loserCard.key,
-            });
-          }
+      for (const a of first.fixtures) {
+        for (const b of second.fixtures) {
+          const start = Math.max(a.address, b.address);
+          const end = Math.min(a.address + a.channels - 1, b.address + b.channels - 1);
+          if (start > end) continue;
+          const aWins = rank(a.id) <= rank(b.id);
+          const [winner, loser] = aWins ? [a, b] : [b, a];
+          conflicts.push({
+            universe: first.universe,
+            start,
+            end,
+            winner,
+            loser,
+            winnerCard: aWins ? first.key : second.key,
+            loserCard: aWins ? second.key : first.key,
+          });
         }
       }
     }

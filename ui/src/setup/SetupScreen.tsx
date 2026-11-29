@@ -49,7 +49,7 @@ export function SetupScreen({
     [state.fixtures],
   );
   const cards = useMemo(() => patchCards(displayFixtures), [displayFixtures]);
-  const conflicts = useMemo(() => overlaps(cards), [cards]);
+  const conflicts = useMemo(() => overlaps(cards, displayFixtures), [cards, displayFixtures]);
 
   useEffect(() => {
     if (firstRunShown || state.projectPath === "") return;

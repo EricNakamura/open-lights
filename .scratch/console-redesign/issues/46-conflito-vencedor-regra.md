@@ -1,8 +1,16 @@
 # Conflito DMX: o alerta nomeia o vencedor errado (regra da UI ≠ engine)
 
 Type: implement
-Status: needs-triage
+Status: done (29/nov/2026)
 Blocked by: —
+
+## Relatório — 29/nov/2026
+
+- **Mudou**: `overlaps` agora recebe a lista de fixtures na ordem do arquivo (a ordem em que o engine emite `fixtures.list`) e o vencedor por par é a **primeira no arquivo** — a mesma regra da saída DMX (`doc.rs` "a primária define o canal"). Zero mudança de Rust/saída: só o alerta passou a nomear quem o engine realmente segue.
+- **Arquivos**: `ui/src/lib/patch.ts` (`overlaps(cards, order)`, vencedor por par de fixtures, não por card), `ui/src/setup/SetupScreen.tsx` (passa `displayFixtures`), `patch.test.ts` + `setup.test.tsx` (expectativas invertidas + caso invertido novo).
+- **Verificação**: `npm --prefix ui test` → 81 verdes; `npx tsc -b` → limpo.
+- **Gotchas**: decisão assumida (sem o Eric): espelhar o engine em vez de mudar a regra para "maior endereço vence" — mudar o engine alteraria a saída ao vivo de shows existentes. O copy da referência (quadro 05) presumia a regra antiga; o teste de integração foi atualizado para o vencedor real.
+- **Próximo**: nil — fechada. Se o Eric quiser "maior endereço vence", é ADR + mudança no engine (doc.rs/edit.rs) e a UI já está pronta para receber a ordem.
 
 ## Achado (QA de interface, 26/nov/2026 — verificado)
 

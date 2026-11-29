@@ -68,28 +68,38 @@ describe("patch", () => {
     expect(nextFreeAddress([fixture({ id: 0, address: 1, channels: 512 })], 1, 1)).toBeNull();
   });
 
-  it("conflito = interseção no mesmo universo; o endereço maior sobrescreve", () => {
-    const cards = patchCards([
+  it("conflito = interseção no mesmo universo; a primeira no arquivo vence (issue 46)", () => {
+    const list = [
       ...par4,
       fixture({ id: 4, name: "Beam 01", address: 22, channels: 16, mode: "16ch", model: "Beam 7R" }),
-    ]);
-    const [conflict] = overlaps(cards);
+    ];
+    const cards = patchCards(list);
+    const [conflict] = overlaps(cards, list);
     expect(conflict).toMatchObject({
       universe: 1,
       start: 22,
       end: 28,
-      winner: { id: 4 },
-      loser: { id: 3 },
-      winnerCard: cards[1].key,
-      loserCard: cards[0].key,
+      winner: { id: 3 },
+      loser: { id: 4 },
+      winnerCard: cards[0].key,
+      loserCard: cards[1].key,
     });
     expect(channelRange(conflict.start, conflict.end)).toBe("022–028");
 
-    const otherUniverse = patchCards([
+    // Caso invertido: o arquivo declara primeiro a fixture do endereço MENOR
+    // (id 1) — o engine dá o canal a ela, não à de endereço maior (id 0).
+    const inverted = [
+      fixture({ id: 1, name: "Primária", address: 1, channels: 16 }),
+      fixture({ id: 0, name: "Tardia", address: 10, channels: 7 }),
+    ];
+    const [flipped] = overlaps(patchCards(inverted), inverted);
+    expect(flipped).toMatchObject({ start: 10, end: 16, winner: { id: 1 }, loser: { id: 0 } });
+
+    const otherUniverse = [
       fixture({ id: 0, address: 1, channels: 7 }),
       fixture({ id: 1, universe: 2, address: 1, channels: 7 }),
-    ]);
-    expect(overlaps(otherUniverse)).toEqual([]);
+    ];
+    expect(overlaps(patchCards(otherUniverse), otherUniverse)).toEqual([]);
   });
 
   it("resolver reendereça em sequência por universo, do menor endereço", () => {

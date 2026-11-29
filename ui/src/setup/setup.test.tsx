@@ -258,7 +258,9 @@ describe("SETUP · SIMPLES (S3)", () => {
     ];
     const { container, sent } = setup({ fixtures });
     expect(container.textContent).toContain("Conflito DMX detectado nos canais 022–028.");
-    expect(container.textContent).toContain("Beam 7R 01 sobrescreve Par LED RGBW 04.");
+    // O vencedor é a primeira no arquivo (issue 46): o Par (id 3) define o
+    // canal 022–028, não o Beam de endereço maior.
+    expect(container.textContent).toContain("Par LED RGBW 04 sobrescreve Beam 7R 01.");
     expect(container.textContent).toContain("· 1 conflito");
     expect(container.querySelectorAll('[data-conflict="true"]').length).toBe(2);
 
