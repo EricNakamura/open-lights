@@ -25,6 +25,8 @@ import { useContextMenu, ContextMenu } from "@openlights/context-menu";
 import { kindTone, toneColor } from "../../lib/kinds";
 import { SectionHead } from "../SectionHead";
 import { CellMenu } from "../menus/CellMenu";
+import { useConsole } from "../ConsoleContext";
+import { displayShortcutKey } from "../shortcuts";
 
 const SLOTS = 33;
 const TOTAL = 48;
@@ -87,6 +89,12 @@ export function PlaybackGrid({
   onEditMatrix: (id: number) => void;
   onEditEfx: (id: number) => void;
 }) {
+  const { shortcutMode, assignTarget, setAssignTarget, shortcuts } = useConsole();
+  const assigning = shortcutMode === "configure";
+  const shortcutByFunction = new Map<number, string>();
+  for (const [key, id] of Object.entries(shortcuts)) {
+    if (!shortcutByFunction.has(id)) shortcutByFunction.set(id, key);
+  }
   const [menu, openMenu, closeMenu] = useContextMenu<{ fn: FunctionInfo; slot: number }>();
   const [emptyMenu, openEmptyMenu, closeEmptyMenu] = useContextMenu<number>();
   const [editing, setEditing] = useState<{ id: number; mode: CellEdit } | null>(null);
@@ -146,9 +154,11 @@ export function PlaybackGrid({
           <SectionHead
             label={`PLAYBACK · PÁGINA ${(page?.id ?? 0) + 1}`}
             meta={
-              moveArmed
-                ? "MOVER: CLIQUE NO DESTINO · ESC CANCELA"
-                : `${Math.min(functions.filter((fn) => fn.kind === "Scene").length, TOTAL)}/${TOTAL} CENAS`
+              assigning
+                ? "TECLAS: CLIQUE NA CENA E PRESSIONE A TECLA · ESC CANCELA"
+                : moveArmed
+                  ? "MOVER: CLIQUE NO DESTINO · ESC CANCELA"
+                  : `${Math.min(functions.filter((fn) => fn.kind === "Scene").length, TOTAL)}/${TOTAL} CENAS`
             }
           />
         </div>
@@ -199,6 +209,10 @@ export function PlaybackGrid({
               client={client}
               moveArmed={moveArmed}
               onMoveTo={completeMove}
+              assigning={assigning}
+              assigned={assignTarget === fn.id}
+              shortcut={shortcutByFunction.get(fn.id)}
+              onAssign={() => setAssignTarget(fn.id)}
               editing={editing?.id === fn.id ? editing.mode : null}
               onEdit={(mode) => setEditing(mode ? { id: fn.id, mode } : null)}
               onContext={(event) => openMenu(event, { fn, slot: index })}
@@ -214,6 +228,7 @@ export function PlaybackGrid({
               client={client}
               moveArmed={moveArmed}
               onMoveTo={completeMove}
+              assigning={assigning}
               onContext={(event) => openEmptyMenu(event, index)}
             />
           ),
@@ -287,6 +302,10 @@ function SceneCell({
   client,
   moveArmed,
   onMoveTo,
+  assigning,
+  assigned,
+  shortcut,
+  onAssign,
   editing,
   onEdit,
   onContext,
@@ -302,6 +321,10 @@ function SceneCell({
   client: EngineClient;
   moveArmed: boolean;
   onMoveTo: (slot: number) => void;
+  assigning: boolean;
+  assigned: boolean;
+  shortcut?: string;
+  onAssign: () => void;
   editing: CellEdit | null;
   onEdit: (mode: CellEdit | null) => void;
   onContext: (event: React.MouseEvent) => void;
@@ -324,7 +347,11 @@ function SceneCell({
       data-kind={fn.kind}
       data-running={running}
       aria-label={`${fn.kind === "Scene" ? "Cena" : "Função"} ${number} ${fn.name}`}
-      title={`${fn.name} · ${fn.kind} · ${storeIntoCell ? "STORE" : running ? "rodando" : "parada"} · clique direito/Shift+F10 para ações`}
+      title={
+        assigning
+          ? `${fn.name} · clique e pressione a tecla`
+          : `${fn.name} · ${fn.kind} · ${storeIntoCell ? "STORE" : running ? "rodando" : "parada"} · clique direito/Shift+F10 para ações`
+      }
       onContextMenu={onContext}
       onKeyDown={(event) => {
         // Teclado: Shift+F10 ou a tecla de menu abre as ações (item 7, issue 38).
@@ -340,6 +367,11 @@ function SceneCell({
         }
       }}
       onClick={() => {
+        // Configurando teclas: o clique só escolhe a célula (não dispara).
+        if (assigning) {
+          onAssign();
+          return;
+        }
         // Mover armado (issue 34): o clique completa a troca de vínculos.
         if (moveArmed) {
           onMoveTo(index);
@@ -365,11 +397,26 @@ function SceneCell({
         backgroundColor: `color-mix(in srgb, ${color} ${running ? "20%" : "10%"}, transparent)`,
       }}
       className={`flex h-20 w-full flex-col justify-between rounded-lg border p-2 text-left ${
-        moveArmed ? "cursor-crosshair hover:outline hover:outline-accent" : ""
-      }`}
+        assigning
+          ? "cursor-crosshair hover:outline hover:outline-edit"
+          : moveArmed
+            ? "cursor-crosshair hover:outline hover:outline-accent"
+            : ""
+      } ${assigned ? "outline outline-edit" : ""}`}
     >
-      <span className="font-mono text-[9px]" style={{ color }}>
-        {number}
+      <span className="flex items-center justify-between gap-1">
+        <span className="font-mono text-[9px]" style={{ color }}>
+          {number}
+        </span>
+        {shortcut && (
+          <span
+            data-shortcut={displayShortcutKey(shortcut)}
+            title="Atalho de teclado"
+            className="rounded bg-track px-1 font-mono text-[8px] text-ink-label"
+          >
+            {displayShortcutKey(shortcut)}
+          </span>
+        )}
       </span>
       <span className="min-w-0">
         <span className="block truncate text-[11px] text-ink uppercase">{fn.name}</span>
@@ -489,6 +536,7 @@ function EmptyCell({
   client,
   moveArmed,
   onMoveTo,
+  assigning,
   onContext,
 }: {
   index: number;
@@ -499,6 +547,7 @@ function EmptyCell({
   client: EngineClient;
   moveArmed: boolean;
   onMoveTo: (slot: number) => void;
+  assigning: boolean;
   onContext: (event: React.MouseEvent) => void;
 }) {
   const number = String(index + 1).padStart(2, "0");
@@ -586,6 +635,7 @@ function EmptyCell({
         }
       }}
       onClick={() => {
+        if (assigning) return;
         if (moveArmed) {
           onMoveTo(index);
           return;

@@ -1,12 +1,24 @@
 //! Shell do console: TopBar + área de trabalho + dock direito. O contexto de
-//! UI (LIVE/EDIT, STORE armado) mora aqui; blind/programmer vêm do engine.
+//! UI (LIVE/EDIT, STORE armado, atalhos de teclado) mora aqui; blind/programmer
+//! vêm do engine.
+//!
+//! Atalhos: **Teclas** liga o modo de configuração (clique numa cena e pressione
+//! a tecla); **Atalhos** liga o modo de uso (as teclas disparam as cenas e a
+//! digitação/edição por teclado é bloqueada). Os dois modos são exclusivos.
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { EngineClient } from "../protocol";
 import { AppStore } from "../store";
-import { ConsoleContext, type ConsoleMode } from "./ConsoleContext";
+import { ConsoleContext, type ConsoleMode, type ShortcutMode } from "./ConsoleContext";
 import { SideDock } from "./SideDock";
+import {
+  loadShortcuts,
+  normalizeShortcutKey,
+  saveShortcuts,
+} from "./shortcuts";
 import { TopBar } from "./TopBar";
+
+const MODIFIER_KEYS = ["Shift", "Control", "Alt", "Meta", "CapsLock"];
 
 export function Shell({
   store,
@@ -22,9 +34,101 @@ export function Shell({
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [mode, setMode] = useState<ConsoleMode>("live");
   const [storeArmed, setStoreArmed] = useState(false);
+  const project = state.projectPath;
+  const [shortcuts, setShortcuts] = useState<Record<string, number>>(() =>
+    loadShortcuts(project),
+  );
+  const [loadedFor, setLoadedFor] = useState(project);
+  const [shortcutMode, setShortcutModeState] = useState<ShortcutMode>(null);
+  const [assignTarget, setAssignTarget] = useState<number | null>(null);
+
+  // Trocar de projeto recarrega o mapa; o save só vale para o projeto carregado
+  // (senão o mapa antigo seria gravado na chave nova antes do load).
+  useEffect(() => {
+    if (loadedFor === project) return;
+    setShortcuts(loadShortcuts(project));
+    setLoadedFor(project);
+  }, [project, loadedFor]);
+  useEffect(() => {
+    if (loadedFor === project) saveShortcuts(project, shortcuts);
+  }, [shortcuts, project, loadedFor]);
+
+  const setShortcutMode = (next: ShortcutMode) => {
+    setShortcutModeState(next);
+    if (next !== "configure") setAssignTarget(null);
+    if (next === "play") {
+      (document.activeElement as HTMLElement | null)?.blur();
+    }
+  };
+
+  // Handler global: configuração captura a próxima tecla; uso dispara a cena e
+  // bloqueia digitação/edição (inputs, Enter/Espaço, setas) para o show não
+  // mudar por acidente. Modais ficam de fora (o usuário abriu de propósito).
+  useEffect(() => {
+    if (!shortcutMode) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const modalOpen = document.querySelector("[data-modal]") !== null;
+      if (shortcutMode === "configure") {
+        if (modalOpen) return;
+        if (event.key === "Escape") {
+          setAssignTarget(null);
+          return;
+        }
+        if (assignTarget === null || MODIFIER_KEYS.includes(event.key)) return;
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const key = normalizeShortcutKey(event);
+        setShortcuts((current) => ({ ...current, [key]: assignTarget }));
+        setAssignTarget(null);
+        return;
+      }
+      // Modo Atalhos: Cmd/Ctrl seguem funcionando (salvar, devtools etc.).
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      // Com um modal aberto, o teclado pertence ao modal (digitar/renomear).
+      if (modalOpen) return;
+      const key = normalizeShortcutKey(event);
+      const target = shortcuts[key];
+      if (
+        target !== undefined &&
+        store.getSnapshot().functions.some((fn) => fn.id === target)
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat) return;
+        const running = store.getSnapshot().running;
+        client.send({
+          cmd: "function.set_status",
+          id: target,
+          status: running.has(target) ? "stopped" : "running",
+        });
+        return;
+      }
+      if (event.key === "Escape" || event.key === "Tab" || /^F\d{1,2}$/.test(event.key)) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      const active = document.activeElement as HTMLElement | null;
+      if (active && active !== document.body) active.blur();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [shortcutMode, assignTarget, shortcuts, client, store]);
+
   const ui = useMemo(
-    () => ({ mode, setMode, storeArmed, setStoreArmed }),
-    [mode, storeArmed],
+    () => ({
+      mode,
+      setMode,
+      storeArmed,
+      setStoreArmed,
+      shortcutMode,
+      setShortcutMode,
+      assignTarget,
+      setAssignTarget,
+      shortcuts,
+    }),
+    [mode, storeArmed, shortcutMode, assignTarget, shortcuts],
   );
   return (
     <ConsoleContext.Provider value={ui}>

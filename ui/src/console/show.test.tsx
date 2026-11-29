@@ -685,6 +685,51 @@ describe("SHOW · LIVE (S1)", () => {
     expect(container.textContent).toContain("sem atributos controláveis");
   });
 
+  it("atalhos: configurar numa cena e usar no modo Atalhos (bloqueia digitação)", () => {
+    const { container, sent } = setup();
+    const dockButton = (label: string) =>
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === label,
+      ) as HTMLElement;
+    const configure = dockButton("Teclas");
+    act(() => configure.click());
+    expect(container.textContent).toContain("TECLAS: CLIQUE NA CENA E PRESSIONE A TECLA");
+
+    // Configurando, o clique só escolhe a célula (não dispara a cena).
+    const cell = container.querySelector('[aria-label="Cena 01 ABERTURA"]') as HTMLElement;
+    act(() => cell.click());
+    expect(sent).not.toContainEqual({ cmd: "function.set_status", id: 0, status: "running" });
+    act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true })));
+    expect(container.querySelector('[data-shortcut="1"]')).toBeTruthy();
+
+    // Sai da configuração e liga o uso.
+    act(() => configure.click());
+    const play = dockButton("Atalhos");
+    act(() => play.click());
+    act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true })));
+    expect(sent).toContainEqual({ cmd: "function.set_status", id: 0, status: "running" });
+
+    // Digitação bloqueada no modo Atalhos; Cmd+S continua passando.
+    const typing = new KeyboardEvent("keydown", { key: "x", bubbles: true, cancelable: true });
+    act(() => window.dispatchEvent(typing));
+    expect(typing.defaultPrevented).toBe(true);
+    const save = new KeyboardEvent("keydown", {
+      key: "s",
+      metaKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    // Cmd+S é capturado pelo atalho de salvar do app (não pelos bloqueios).
+    act(() => window.dispatchEvent(save));
+    expect(sent).toContainEqual({ cmd: "engine.save_project" });
+
+    // Desligar volta a digitar normalmente.
+    act(() => play.click());
+    const after = new KeyboardEvent("keydown", { key: "x", bubbles: true, cancelable: true });
+    act(() => window.dispatchEvent(after));
+    expect(after.defaultPrevented).toBe(false);
+  });
+
   it("STORE com programmer grava a cena via programmer.store", () => {
     const { container, sent, store } = setup();
     act(() =>

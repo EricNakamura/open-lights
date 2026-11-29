@@ -5,11 +5,22 @@ import { createContext, useContext } from "react";
 
 export type ConsoleMode = "live" | "edit";
 
+/// Modo dos atalhos de teclado: desligado, configurando (clique na cena e tecla)
+/// ou tocando (as teclas disparam; digitação/edição por teclado é bloqueada).
+export type ShortcutMode = "configure" | "play" | null;
+
 export interface ConsoleUi {
   mode: ConsoleMode;
   setMode: (mode: ConsoleMode) => void;
   storeArmed: boolean;
   setStoreArmed: (armed: boolean) => void;
+  shortcutMode: ShortcutMode;
+  setShortcutMode: (mode: ShortcutMode) => void;
+  /// Função escolhida na configuração à espera da tecla.
+  assignTarget: number | null;
+  setAssignTarget: (id: number | null) => void;
+  /// tecla normalizada → id da função.
+  shortcuts: Record<string, number>;
 }
 
 export const ConsoleContext = createContext<ConsoleUi | null>(null);

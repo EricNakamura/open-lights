@@ -42,7 +42,7 @@ export function ShowScreen({
   client: EngineClient;
 }) {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  const { mode, storeArmed, setStoreArmed } = useConsole();
+  const { mode, storeArmed, setStoreArmed, shortcutMode } = useConsole();
   const blind = state.blind;
   const [bankHeight, setBankHeight] = useState(() => storedBankHeight(mode));
   const [matrixEditor, setMatrixEditor] = useState<number | null>(null);
@@ -177,14 +177,20 @@ export function ShowScreen({
             message={
               blind
                 ? "BLIND ATIVO · NADA VAI PARA A SAÍDA DMX"
-                : selected > 0
-                  ? "APARELHOS SELECIONADOS"
-                  : "NENHUM APARELHO SELECIONADO"
+                : shortcutMode === "configure"
+                  ? "CONFIGURANDO TECLAS · CLIQUE NA CENA E PRESSIONE A TECLA"
+                  : shortcutMode === "play"
+                    ? "ATALHOS ATIVOS · DIGITAÇÃO BLOQUEADA"
+                    : selected > 0
+                      ? "APARELHOS SELECIONADOS"
+                      : "NENHUM APARELHO SELECIONADO"
             }
             count={
               blind
                 ? "SAÍDA CONGELADA"
-                : `${selected} ${selected === 1 ? "SELECIONADO" : "SELECIONADOS"}`
+                : shortcutMode !== null
+                  ? "TECLAS"
+                  : `${selected} ${selected === 1 ? "SELECIONADO" : "SELECIONADOS"}`
             }
             tone={blind ? "blind" : "normal"}
           />
