@@ -15,6 +15,8 @@
 
 ## Feito nesta sessão
 
+- **Programmer — wash sem `<Head>`**: o QLC+ sintetiza um head com todos os canais quando o modo não tem `<Head>` (`fixture.cpp:679`); o nosso `Doc` deixava `heads` vazio, então a fixture listava Pan/Tilt mas `position_to_values`/EFX/paletas não achavam canal e o `set_attribute` dava "não tem o atributo". Agora `add_fixture` sintetiza `[0..channels]` (caso real: `Generic-Wash-Lagoinha.qxf`). Teste novo no `doc.rs`. Testes: Rust 248, UI 93, tsc limpo.
+
 - **Programmer — atributos só do que está selecionado**: o engine já filtrava por fixture (teste garante que um par fixo **não** gera Position/Beam/Focus/Gobo), mas o clique num grupo usava `toggle: true` e **somava** à seleção anterior — um moving head continuava selecionado e a página Position aparecia. Agora clique simples no grupo **substitui** a seleção; Shift/Cmd/Ctrl soma (dica no pool atualizada). Testes: Rust 247, UI 93, tsc limpo.
 
 - **Programmer — atributos ao selecionar**: `programmer_attribute_pages` só incluía atributos com valor (staged/origem) — selecionar uma fixture limpa deixava o drawer sem páginas. Agora a página lista o que a fixture **tem**, com encoder 0 quando não há valor; teste `programmer_attribute_pages_list_unstaged_attributes`. Testes: Rust 247, UI 93, tsc limpo.

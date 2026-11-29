@@ -508,11 +508,17 @@ impl Doc {
             // Sem def (ou modo): "dimmer genérico" com a contagem do arquivo.
             None => generic_dimmer_info(spec.channels),
         };
-        let heads = spec
+        let mut heads = spec
             .def
             .and_then(|def| def.modes.iter().find(|mode| mode.name == spec.mode))
             .map(|mode| mode.heads.clone())
             .unwrap_or_default();
+        // `Fixture::setFixtureDef` do fork (fixture.cpp:679): modo sem `<Head>`
+        // ganha **um head com todos os canais**. Sem isso Pan/Tilt, EFX,
+        // paletas e RGBMatrix não acham canal (wash/defs antigos).
+        if heads.is_empty() {
+            heads = vec![(0..spec.channels as u32).collect()];
+        }
         for (index, info) in channel_info.iter().enumerate() {
             let local = spec.address as usize + index;
             if local >= UNIVERSE_SIZE {
@@ -1027,6 +1033,54 @@ mod tests {
             (channel == 0).then_some(128)
         });
         assert_eq!(read, Some(50.2));
+    }
+
+    #[test]
+    fn mode_without_head_synthesizes_a_head_with_all_channels() {
+        // Def de moving head sem `<Head>` (caso do wash): o fork cria um head
+        // com todos os canais ao montar a fixture.
+        let def = FixtureDef::load(
+            r#"<?xml version="1.0"?>
+<!DOCTYPE FixtureDefinition>
+<FixtureDefinition xmlns="x">
+<Manufacturer>Test</Manufacturer><Model>Wash</Model><Type>Moving Head</Type>
+<Channel Name="Pan" Preset="PositionPan"/>
+<Channel Name="Pan Fine" Preset="PositionPanFine"/>
+<Channel Name="Tilt" Preset="PositionTilt"/>
+<Mode Name="3ch">
+<Channel Number="0">Pan</Channel><Channel Number="1">Pan Fine</Channel><Channel Number="2">Tilt</Channel>
+<Physical><Focus Type="Fixed" PanMax="540" TiltMax="270"/></Physical>
+</Mode>
+</FixtureDefinition>"#,
+        )
+        .unwrap();
+        let mut doc = Doc::new(1);
+        doc.add_fixture(FixtureSpec {
+            id: 0,
+            name: "W",
+            universe: 0,
+            address: 0,
+            channels: 3,
+            mode: "3ch",
+            manufacturer: "Test",
+            model: "Wash",
+            def: Some(&def),
+            exclude_fade: vec![],
+            forced_htp: vec![],
+            forced_ltp: vec![],
+        });
+        let fixture = &doc.fixtures()[0];
+        assert_eq!(fixture.heads, vec![vec![0, 1, 2]]);
+        let attributes = fixture.attributes();
+        assert!(attributes.iter().any(|entry| entry.attribute == Attribute::Pan));
+        let values = fixture.attribute_scene_values(Attribute::Pan, 270.0);
+        assert_eq!(
+            values,
+            vec![
+                SceneValue { fixture: 0, channel: 0, value: 127 },
+                SceneValue { fixture: 0, channel: 1, value: 255 },
+            ]
+        );
     }
 
     #[test]
