@@ -15,6 +15,8 @@
 
 ## Feito nesta sessão
 
+- **Atributos por feature group (M1–M3, ADR-0005)**: `Attribute` derivado do preset do `.qxf` (colapsa variantes de direção e aliases; `*Fine` = LSB do mesmo atributo, 16-bit); `ChannelInfo.attribute`/`inverted`; `RuntimeFixture::attributes()` + conversão graus/% ↔ DMX 8/16-bit com inversão; `programmer.state.attribute_pages` (só a seleção) e `programmer.set_attribute { attribute, value }` (graus para Pan/Tilt, % para o resto); drawer do programmer com **abas de página** (Dimmer/Position/Color/…) e encoders com slider+número; o pad Pan/Tilt saiu para `ui/src/console/tools/PositionPad.tsx` (não montado, ferramenta). Testes: Rust 243, UI 90, tsc limpo.
+
 - Commits do trabalho pendente da sessão anterior (protocolo de sessão + skills; issue 13 parte STORE) — a árvore estava suja.
 - **Issue 13 fechada (UPDATE)**: carregar a cena no programmer (menu de contexto da célula → `programmer.load_scene`) e `programmer.update` gravando **só os canais alterados** desde o load; `programmer.state` ganhou `origin`; STORE/UPDATE reemitem o estado do programmer. Decisões com o Eric; origem paleta movida para a issue 21. Testes: engine 126, protocol 24, cli 10, UI 63; QA WS real (load → set → update → save → reload).
 - **Issue 22 fechada (corte do legado)**: rota dos Editores (F2) removida do app; `App`/`ConsoleApp`/`ShowScreen`/`PlaybackGrid` sem `onEditFunction`; `query.widgets` saiu do boot; menu da célula ganhou **Renomear…** (inline) e **Apagar** (confirmação em 2 toques — `prompt`/`confirm` não existem no WebView2). Telas clássicas em **quarentena**. Lacunas viraram issues 25 (velocidades da cena), 26 (editor de matriz), 27 (DESK no SETUP técnico). Grafo derivado inalterado (sem nova fronteira de crate/módulo).
@@ -58,6 +60,8 @@
 - Apagar/apagar funções das telas clássicas usavam `confirm`/`prompt` — que o WebView2 não implementa; migrado para confirmação inline.
 
 ## Próximo passo exato
+
+- **Atributos/presets — M4**: pool de presets por feature group com **captura do programmer**. Decisão em aberto (não bloqueia o resto): preset multi-atributo (Beam = zoom+focus) não cabe no `<Palette Value>` do fork — ou converter %/graus para os tipos nativos (Dimmer/Color/PanTilt/Shutter/Gobo/Zoom) e deixar Focus/Beam/Control de fora, ou um bloco `<AttributeValues>` novo no `.qxw` (o fork descarta ao salvar; R5 aceita). M5: valores individuais, fanning por atributo, seletivos e a ferramenta do pad.
 
 - **Esforços fechados**: `console-redesign` 49/49, `virtual-console` superseded (tickets 11–17), `construcao` até a F3 (f13 e f3 fechadas; **f17 — aceite do culto real — depende do Eric**, runbook em `notes/f17-aceite-runbook.md`). Follow-ups declarados, se o Eric quiser retomar: **17** GDTF (leitor zip + base64 + tabela de atributos do fork), **21** STORE/UPDATE com origem paleta, **23** formato real do `<ChannelModifier>` (confirmar com `channelmodifier.h` do fork) + Swap no cálculo DMX + modifiers em cenas, **42 item 7** (estado ao trocar modo do SETUP), **38 item 6** (master mudado durante FLASH), **40** (`.qxf` overwrite), **49** (`fade_and_stop_all`), **47** (limpar só `outputUni`). Verificação visual no app real segue acumulada.
 - Fora do esforço: **F4** (Monitor 2D completo, Shows, Script/áudio, entradas externas, empacotamento) e o follow-up do **editor de passos de chaser**.
