@@ -2,6 +2,11 @@
 //! bancos de 64 canais — porte do Simple Desk clássico (quarentena) para o
 //! visual do console. Os valores vêm do stream do Monitor (~25 Hz) e a escrita
 //! vai por `simpledesk.set_channel`/`simpledesk.reset` (prioridade máxima).
+//!
+//! Convenção (issue 48): a tela mostra canais **1-based** (como o resto do
+//! SETUP, `A001`); o engine é 0-based (o comando subtrai 1). O valor exibido é
+//! o do stream do Monitor — **pós-GM** (Grand Master e blackout afetam o
+//! número), sinalizado no cabeçalho.
 
 import { useEffect, useState } from "react";
 import type { EngineClient } from "../../protocol";
@@ -34,20 +39,21 @@ export function DeskView({ client, state }: { client: EngineClient; state: AppSt
   const rows = [];
   for (let channel = bank * BANK; channel < Math.min((bank + 1) * BANK, CHANNELS); channel++) {
     const value = valueOf(channel);
+    const label = String(channel + 1).padStart(3, "0"); // 1-based na tela
     rows.push(
-      <div key={channel} className="grid grid-cols-[34px_1fr_32px_24px] items-center gap-1.5">
-        <span className="text-right font-mono text-[10px] text-dim">{channel}</span>
+      <div key={channel} className="grid grid-cols-[40px_1fr_32px_24px] items-center gap-1.5">
+        <span className="text-right font-mono text-[10px] text-dim">{label}</span>
         <input
           type="range"
           min={0}
           max={255}
           value={value}
-          aria-label={`Canal ${channel}`}
+          aria-label={`Canal ${label}`}
           onChange={(event) =>
             client.send({
               cmd: "simpledesk.set_channel",
               universe,
-              channel,
+              channel, // 0-based no fio
               value: Number(event.target.value),
             })
           }
@@ -57,7 +63,7 @@ export function DeskView({ client, state }: { client: EngineClient; state: AppSt
         <button
           type="button"
           title="soltar o canal"
-          aria-label={`Soltar canal ${channel}`}
+          aria-label={`Soltar canal ${label}`}
           onClick={() => client.send({ cmd: "simpledesk.reset", universe, channel })}
           className="cursor-pointer text-[11px] text-dim hover:text-ink"
         >
@@ -95,11 +101,14 @@ export function DeskView({ client, state }: { client: EngineClient; state: AppSt
           >
             {Array.from({ length: banks }, (_, index) => (
               <option key={index} value={index}>
-                {index * BANK}–{index * BANK + BANK - 1}
+                {String(index * BANK + 1).padStart(3, "0")}–{String(index * BANK + BANK).padStart(3, "0")}
               </option>
             ))}
           </select>
         </label>
+        <span className="text-[9px] normal-case tracking-normal text-dim">
+          valores pós-GM · o Grand Master afeta o número exibido
+        </span>
         {resetArmed ? (
           <span className="ml-auto flex items-center gap-2">
             <span className="text-[9px] text-danger uppercase">soltar todos os canais?</span>

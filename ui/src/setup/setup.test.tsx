@@ -352,7 +352,8 @@ describe("SETUP · SIMPLES (S3)", () => {
     const { container, sent, store } = setup();
     act(() => button(container, "Desk").click());
     expect(sent).toContainEqual({ cmd: "subscribe", channels: [0], channels_hz: 25 });
-    const slider = container.querySelector('input[aria-label="Canal 0"]') as HTMLInputElement;
+    // Canais 1-based na tela (issue 48): o rodapé 001 enviado é o canal 0 do engine.
+    const slider = container.querySelector('input[aria-label="Canal 001"]') as HTMLInputElement;
     expect(slider).toBeTruthy();
 
     // O stream do monitor alimenta o valor mostrado.
@@ -372,7 +373,7 @@ describe("SETUP · SIMPLES (S3)", () => {
     });
 
     act(() =>
-      (container.querySelector('button[aria-label="Soltar canal 0"]') as HTMLElement).click(),
+      (container.querySelector('button[aria-label="Soltar canal 001"]') as HTMLElement).click(),
     );
     expect(sent).toContainEqual({ cmd: "simpledesk.reset", universe: 0, channel: 0 });
 
@@ -382,14 +383,14 @@ describe("SETUP · SIMPLES (S3)", () => {
     act(() => (container.querySelector('button[aria-label="Confirmar reset"]') as HTMLElement).click());
     expect(sent).toContainEqual({ cmd: "simpledesk.reset", universe: 0 });
 
-    // Banco de 64 canais: o banco 4 começa no canal 256.
+    // Banco de 64 canais: o banco 4 começa no canal 257 (0-based 256).
     const bank = container.querySelector('select[aria-label="Banco"]') as HTMLSelectElement;
     const selectSetter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
     act(() => {
       selectSetter.call(bank, "4");
       bank.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    expect(container.querySelector('input[aria-label="Canal 256"]')).toBeTruthy();
+    expect(container.querySelector('input[aria-label="Canal 257"]')).toBeTruthy();
 
     // Volta para SIMPLES e a régua/grade voltam.
     act(() => button(container, "Simples").click());

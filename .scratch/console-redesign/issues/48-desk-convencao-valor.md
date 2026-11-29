@@ -1,8 +1,16 @@
 # DESK: convenção de canal e valor exibido (pós-GM) a decidir
 
 Type: implement
-Status: needs-triage
+Status: done (29/nov/2026)
 Blocked by: —
+
+## Relatório — 29/nov/2026
+
+- **Mudou**: DESK passa a mostrar canais **1-based** (`001`–`512`, banco `001–064`), alinhado ao resto do SETUP (`A001`); os comandos seguem 0-based (`Canal 001` → `channel: 0`). Cabeçalho ganha o aviso "valores pós-GM · o Grand Master afeta o número exibido" — o stream do Monitor vem depois do GM (decisão declarada ao Eric: sem novo modo pré-GM no protocolo nesta fatia).
+- **Arquivos**: `ui/src/setup/desk/DeskView.tsx`, `ui/src/setup/setup.test.tsx` (rótulos).
+- **Verificação**: `npm --prefix ui test` → 86; `npx tsc -b` → limpo.
+- **Gotchas**: o override do Simple Desk tem prioridade máxima (`mastertimer.rs:306`), mas isso não é sinalizado por canal — fora desta fatia. O valor pós-GM é uma convenção do stream; pré-GM exigiria modo novo no `subscribe` (não pedido).
+- **Próximo**: nil — fechada. Verificação visual no app real segue acumulada.
 
 ## Achados (QA de interface, 26/nov/2026 — verificado)
 
