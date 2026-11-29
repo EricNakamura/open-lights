@@ -4,9 +4,45 @@
 //! globais → `setStepFloat` → `rgbMap` com leitura **crua** do mapa → erro
 //! mantém o frame anterior). **Divergência deliberada** (decisão do ticket 05):
 //! sandbox de bibliotecas — sem `io`/`os`/`package`/`debug`/`ffi` (o fork abre
-//! tudo com `luaL_openlibs`). O watchdog de tempo fica fora da VM.
+//! tudo com `luaL_openlibs`). O watchdog de tempo é o hook de instruções do
+//! mlua: carga e chamadas (`rgbMap`/`rgbMapStepCount`) têm um orçamento; um
+//! script que estoure é abortado como erro (o chamador mantém o frame).
 
-use mlua::{Function, Lua, LuaOptions, StdLib, Table, Value};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use mlua::{Function, HookTriggers, Lua, LuaOptions, StdLib, Table, Value, VmState};
+
+/// Orçamento de uma chamada Lua (carga, `rgbMap`, `rgbMapStepCount`). É uma
+/// rede de segurança contra laços infinitos — não é o orçamento de frame.
+const LUA_TIME_BUDGET: Duration = Duration::from_millis(50);
+
+/// Prazo compartilhado com o hook; `None` = sem orçamento armado.
+#[derive(Default)]
+struct Watchdog {
+    deadline: Mutex<Option<Instant>>,
+}
+
+impl Watchdog {
+    fn arm(&self) {
+        if let Ok(mut deadline) = self.deadline.lock() {
+            *deadline = Some(Instant::now() + LUA_TIME_BUDGET);
+        }
+    }
+
+    fn disarm(&self) {
+        if let Ok(mut deadline) = self.deadline.lock() {
+            *deadline = None;
+        }
+    }
+
+    fn expired(&self) -> bool {
+        self.deadline
+            .lock()
+            .map(|deadline| deadline.is_some_and(|deadline| Instant::now() > deadline))
+            .unwrap_or(false)
+    }
+}
 
 pub struct LuaScript {
     lua: Lua,
@@ -16,6 +52,7 @@ pub struct LuaScript {
     rgb_map: Option<Function>,
     step_count: Option<Function>,
     step_float: f64,
+    watchdog: Arc<Watchdog>,
 }
 
 impl LuaScript {
@@ -32,7 +69,26 @@ impl LuaScript {
             LuaOptions::default(),
         )
         .ok()?;
-        lua.load(source).exec().ok()?;
+        // Watchdog: a cada 10k instruções o hook checa o prazo armado.
+        let watchdog = Arc::new(Watchdog::default());
+        let hook_watchdog = Arc::clone(&watchdog);
+        lua.set_hook(
+            HookTriggers::new().every_nth_instruction(10_000),
+            move |_, _| {
+                if hook_watchdog.expired() {
+                    Err(mlua::Error::runtime(
+                        "watchdog: script Lua excedeu o orçamento de tempo",
+                    ))
+                } else {
+                    Ok(VmState::Continue)
+                }
+            },
+        )
+        .ok()?;
+        watchdog.arm();
+        let loaded = lua.load(source).exec();
+        watchdog.disarm();
+        loaded.ok()?;
 
         let api_version = match lua.globals().get::<Value>("apiVersion") {
             Ok(Value::Integer(value)) => value as i32,
@@ -56,6 +112,7 @@ impl LuaScript {
             rgb_map: Some(rgb_map),
             step_count,
             step_float: 0.0,
+            watchdog,
         };
         script.load_properties();
         Some(script)
@@ -129,7 +186,10 @@ impl LuaScript {
         let Some(function) = &self.step_count else {
             return -1;
         };
-        match function.call::<i64>((width, height)) {
+        self.watchdog.arm();
+        let result = function.call::<i64>((width, height));
+        self.watchdog.disarm();
+        match result {
             Ok(value) => value as i32,
             Err(_) => -1,
         }
@@ -142,11 +202,16 @@ impl LuaScript {
         let Some(function) = &self.rgb_map else {
             return false;
         };
+        self.watchdog.arm();
         let result =
             match function.call::<Table>((width as i64, height as i64, rgb, self.step_float)) {
                 Ok(table) => table,
-                Err(_) => return false,
+                Err(_) => {
+                    self.watchdog.disarm();
+                    return false;
+                }
             };
+        self.watchdog.disarm();
         let y_len = result.raw_len();
         map.resize(y_len, Vec::new());
         for y in 0..y_len.min(height) {
@@ -291,6 +356,21 @@ mod tests {
         let script = LuaScript::from_source(source).unwrap();
         let ok: bool = script.lua.globals().get("ok").unwrap();
         assert!(ok, "sandbox deixou bibliotecas perigosas abertas");
+    }
+
+    #[test]
+    fn watchdog_aborts_infinite_loops() {
+        // Laço infinito na carga: o script é descartado, sem travar o processo.
+        let loading = b"apiVersion = 2\nwhile true do end\nfunction rgbMap() return {} end\n";
+        assert!(LuaScript::from_source(loading).is_none());
+
+        // Laço infinito dentro do rgbMap: erro → false (frame anterior).
+        let running =
+            b"apiVersion = 2\nfunction rgbMap() while true do end end\n";
+        let script = LuaScript::from_source(running).unwrap();
+        let mut map = vec![vec![7u32]];
+        assert!(!script.rgb_map(1, 1, 0, &mut map));
+        assert_eq!(map, vec![vec![7u32]]);
     }
 
     #[test]

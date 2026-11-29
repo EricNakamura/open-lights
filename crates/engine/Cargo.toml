@@ -5,5 +5,10 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+# macOS assinado (hardened runtime): o LuaJIT "vendored" padrão morre com SIGKILL
+# no primeiro trace JIT sob `com.apple.security.cs.allow-jit`. Empacote com LuaJIT
+# compilado com `-DLUAJIT_ENABLE_OSX_HRT` (LUA_LIB/LUA_LINK=static, ver
+# `.scratch/web-version/research/05-luajit.md` §4.2/§5.3) — ou rode com `jit.off()`
+# (mesmos números, mais lento). O watchdog de tempo está em `lua_script.rs`.
 mlua = { version = "0.12", features = ["luajit", "vendored"] }
 quick-xml = "0.36"

@@ -1,5 +1,11 @@
 # Virtual Console em paridade com o fork
 
+> **SUPERSEDED (29/nov/2026)** — o app adotou o console SHOW/SETUP + programmer
+> (`console-redesign`, 49 issues fechadas) e as telas clássicas (VC, Simple Desk,
+> Monitor, Editores) foram para quarentena (issue 22). A spec da VC deixou de ser
+> o destino do produto; os tickets 11–17 foram fechados como superseded e os
+> arquivos ficam como pesquisa de referência. Reabrir só se o VC voltar.
+
 ## Destination
 
 Decisões fechadas + spec de implementação da tela Virtual Console do Open Lights — biblioteca (M2) + canvas + inspetor (M3) + toolbar/GM (M1.5) — em paridade comportamental e de layout com o redesenho do fork `qlcplus-LEGACY`, cobrindo os 14 tipos de widget, operação e edição, com aceite por checklist funcional sobre o `.qxw` real. Handoff: `.scratch/virtual-console/spec.md`.
@@ -41,3 +47,6 @@ Decisões fechadas + spec de implementação da tela Virtual Console do Open Lig
 - Entradas externas (MIDI/OSC/HID/entrada Art-Net) e feedback.
 - Implementação/planejamento das features de engine que faltam (cue stack, EFX/XY, áudio, clock) — seguem F3/F4.
 - Kiosk, overscan, detach/reattach, touch, i18n e multi-operador.
+## Comments
+
+- **29/nov/2026 — esforço superseded**: o `console-redesign` substituiu a VC no app (SHOW/SETUP + programmer; telas clássicas em quarentena pela issue 22). Tickets 11–17 fechados como `superseded`; 01–10 seguem como decisões/pesquisa de referência (histórico do fork, propriedades de XML, contrato de edição). Nada foi apagado.
