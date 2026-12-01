@@ -100,6 +100,15 @@ export function EfxEditor({
               onChange={(value) => set("run_order", value)}
             />
             <Select
+              label="Tempo"
+              value={efx.tempo}
+              options={[
+                ["Time", "Tempo"],
+                ["Beats", "Batidas"],
+              ]}
+              onChange={(value) => set("tempo", value)}
+            />
+            <Select
               label="Propagação"
               value={efx.propagation}
               options={[
@@ -139,7 +148,16 @@ export function EfxEditor({
           </div>
 
           <div className="flex flex-wrap gap-x-4 gap-y-2">
-            <NumberField label="Duração" suffix="ms" value={efx.duration} step={100} onCommit={(value) => set("duration", value)} />
+            <NumberField
+              label="Duração"
+              suffix={efx.tempo === "Beats" ? "batidas" : "ms"}
+              value={efx.tempo === "Beats" ? efx.duration / 1000 : efx.duration}
+              step={efx.tempo === "Beats" ? 0.25 : 100}
+              min={0}
+              onCommit={(value) =>
+                set("duration", efx.tempo === "Beats" ? Math.round(value * 1000) : value)
+              }
+            />
             <NumberField label="FadeIn" suffix="ms" value={efx.fade_in} step={100} onCommit={(value) => set("fade_in", value)} />
             <NumberField label="FadeOut" suffix="ms" value={efx.fade_out} step={100} onCommit={(value) => set("fade_out", value)} />
           </div>

@@ -222,7 +222,7 @@ describe("Editores — matrizes", () => {
     act(() =>
       store.apply({
         event: "rgbmatrix.state",
-        id: 4, name: "Sine", fade_in: 550, fade_out: 860, duration: 818, speed_multiplier: 0.9,
+        id: 4, name: "Sine", fade_in: 550, fade_out: 860, duration: 818, tempo: "Time", speed_multiplier: 0.9,
         blend_mode: "subtractive", control_mode: "dimmer", fixture_group: 0, run_order: "loop",
         backward: false,
         colors: [{ index: 0, argb: 0xffffffff }],

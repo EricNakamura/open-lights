@@ -373,6 +373,7 @@ describe("SETUP · SIMPLES (S3)", () => {
         fade_in: 0,
         fade_out: 0,
         duration: 1000,
+        tempo: "Time",
         direction: "Forward",
         run_order: "Loop",
         propagation: "Parallel",

@@ -932,6 +932,7 @@ describe("SHOW · LIVE (S1)", () => {
         fade_in: 0,
         fade_out: 0,
         duration: 1000,
+        tempo: "Time",
         speed_multiplier: 1,
         blend_mode: "normal",
         control_mode: "rgb",
@@ -973,6 +974,42 @@ describe("SHOW · LIVE (S1)", () => {
       tag: "ControlMode",
       value: "UV",
     });
+
+    // Tempo → rgbmatrix.set_property (name "tempo"); em Batidas a Duração vira
+    // número de batidas (2000 milésimos = 2).
+    const tempo = dialog.querySelector('select[aria-label="Tempo"]') as HTMLSelectElement;
+    act(() => {
+      selectSetter.call(tempo, "Beats");
+      tempo.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(sent).toContainEqual({
+      cmd: "rgbmatrix.set_property",
+      id: 4,
+      name: "tempo",
+      value: "Beats",
+    });
+    act(() =>
+      store.apply({
+        event: "rgbmatrix.state",
+        id: 4,
+        name: "PISCO A",
+        fade_in: 0,
+        fade_out: 0,
+        duration: 2000,
+        tempo: "Beats",
+        speed_multiplier: 1,
+        blend_mode: "normal",
+        control_mode: "rgb",
+        fixture_group: 0,
+        run_order: "loop",
+        backward: false,
+        colors: [{ index: 0, argb: 0xffff0000 }],
+        properties: [],
+      }),
+    );
+    expect(
+      (dialog.querySelector('input[aria-label="Duração (batidas)"]') as HTMLInputElement).value,
+    ).toBe("2");
 
     act(() => (dialog.querySelector('button[aria-label="Fechar"]') as HTMLElement).click());
     expect(container.querySelector('[role="dialog"]')).toBeNull();
@@ -1174,6 +1211,7 @@ describe("SHOW · LIVE (S1)", () => {
         fade_in: 0,
         fade_out: 0,
         duration: 20000,
+        tempo: "Time",
         direction: "Forward",
         run_order: "Loop",
         propagation: "Parallel",
@@ -1213,6 +1251,49 @@ describe("SHOW · LIVE (S1)", () => {
       property: "duration",
       value: "8000",
     });
+
+    // Tempo → efx.set_property "tempo"; em Batidas a Duração vira batidas.
+    const tempo = container.querySelector('select[aria-label="Tempo"]') as HTMLSelectElement;
+    act(() => {
+      tempo.value = "Beats";
+      tempo.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(sent).toContainEqual({
+      cmd: "efx.set_property",
+      id: 9,
+      property: "tempo",
+      value: "Beats",
+    });
+    act(() =>
+      store.apply({
+        event: "efx.state",
+        id: 9,
+        name: "MOV",
+        algorithm: "Circle",
+        width: 127,
+        height: 127,
+        rotation: 0,
+        start_offset: 0,
+        is_relative: false,
+        fade_in: 0,
+        fade_out: 0,
+        duration: 20000,
+        tempo: "Beats",
+        direction: "Forward",
+        run_order: "Loop",
+        propagation: "Parallel",
+        x_offset: 127,
+        y_offset: 127,
+        x_frequency: 2,
+        y_frequency: 3,
+        x_phase: 1.57,
+        y_phase: 0,
+        fixtures: [],
+      }),
+    );
+    expect(
+      (container.querySelector('input[aria-label="Duração"]') as HTMLInputElement).value,
+    ).toBe("20");
   });
 
   it("menu da célula carrega a cena no programmer (issue 13)", () => {

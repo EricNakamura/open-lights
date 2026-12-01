@@ -347,7 +347,7 @@ export function PlaybackGrid({
           event.preventDefault();
           event.stopPropagation();
         }}
-        className={`mt-3 grid grid-cols-11 items-start gap-x-[7.6px] auto-rows-[190px] ${
+        className={`mt-3 grid grid-cols-11 items-start gap-x-[7.6px] gap-4 ${
           dragging ? "select-none" : ""
         }`}
       >

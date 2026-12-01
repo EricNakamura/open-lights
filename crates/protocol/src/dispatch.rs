@@ -1978,7 +1978,7 @@ fn scene_state(scene: &openlights_engine::scene::Scene) -> Event {
 }
 
 pub fn efx_state(efx: &openlights_engine::efx::Efx) -> Event {
-    use openlights_engine::chaser::{Direction, RunOrder};
+    use openlights_engine::chaser::{Direction, RunOrder, Tempo};
     use openlights_engine::efx::{EfxMode, Propagation};
     Event::EfxState {
         id: efx.id,
@@ -1992,6 +1992,11 @@ pub fn efx_state(efx: &openlights_engine::efx::Efx) -> Event {
         fade_in: efx.fade_in,
         fade_out: efx.fade_out,
         duration: efx.duration,
+        tempo: match efx.tempo {
+            Tempo::Time => "Time",
+            Tempo::Beats => "Beats",
+        }
+        .into(),
         direction: match efx.direction {
             Direction::Forward => "Forward",
             Direction::Backward => "Backward",
@@ -2111,6 +2116,7 @@ pub fn chaser_state_info(timer: &MasterTimer, id: u32) -> Option<Event> {
 }
 
 fn matrix_state(matrix: &openlights_engine::rgbmatrix::RgbMatrix) -> Event {
+    use openlights_engine::chaser::Tempo;
     use openlights_engine::rgbmatrix::{ControlMode, RunOrder};
     use openlights_engine::universe::BlendMode;
     let blend_mode = match matrix.blend_mode {
@@ -2138,6 +2144,11 @@ fn matrix_state(matrix: &openlights_engine::rgbmatrix::RgbMatrix) -> Event {
         fade_in: matrix.fade_in,
         fade_out: matrix.fade_out,
         duration: matrix.duration,
+        tempo: match matrix.tempo {
+            Tempo::Time => "Time",
+            Tempo::Beats => "Beats",
+        }
+        .into(),
         speed_multiplier: matrix.speed_multiplier,
         blend_mode: blend_mode.to_string(),
         control_mode: control_mode.to_string(),

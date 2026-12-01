@@ -1679,7 +1679,7 @@ impl MasterTimer {
             let mut matrix = template.clone();
             matrix.flash(overrides, force_ltp);
             let ok = matrix.pre_run(&mut self.doc);
-            let wrote = ok && matrix.write(&mut self.doc, TICK_MS);
+            let wrote = ok && matrix.write(&mut self.doc, self.beat_clock.beat_ms(), TICK_MS);
             self.running.push(Running {
                 id,
                 function: RunningFunction::RgbMatrix(matrix),
@@ -1752,6 +1752,7 @@ impl MasterTimer {
                 let scene_defs = &self.scene_defs;
                 let matrix_defs = &self.matrix_defs;
                 let beat = self.beat;
+                let beat_ms = self.beat_clock.beat_ms();
                 let speed_master = self.speed_master;
                 let size_master = self.size_master;
                 for index in 0..running.len() {
@@ -1777,7 +1778,7 @@ impl MasterTimer {
                         remove.push(index);
                         stopped_a_function = true;
                     } else if first_iteration
-                        && !write_running(&mut entry.function, doc, scene_defs, beat)
+                        && !write_running(&mut entry.function, doc, scene_defs, beat, beat_ms)
                     {
                         entry.stopped = true; // `stop(master)` durante o write
                     }
@@ -1853,7 +1854,7 @@ impl MasterTimer {
         if let Some(template) = self.matrix_defs.get(&id) {
             let mut matrix = template.clone();
             let ok = matrix.pre_run(&mut self.doc);
-            let wrote = ok && matrix.write(&mut self.doc, TICK_MS);
+            let wrote = ok && matrix.write(&mut self.doc, self.beat_clock.beat_ms(), TICK_MS);
             self.running.push(Running {
                 id,
                 function: RunningFunction::RgbMatrix(matrix),
@@ -1877,7 +1878,7 @@ impl MasterTimer {
         }
         if let Some(template) = self.efx_defs.get(&id) {
             let mut run = EfxRun::new(template.clone());
-            let wrote = run.write(&mut self.doc, TICK_MS);
+            let wrote = run.write(&mut self.doc, self.beat_clock.beat_ms(), TICK_MS);
             self.running.push(Running {
                 id,
                 function: RunningFunction::Efx(run),
@@ -2447,17 +2448,18 @@ fn write_running(
     doc: &mut Doc,
     scenes: &HashMap<u32, Scene>,
     beat: bool,
+    beat_ms: u32,
 ) -> bool {
     match function {
         RunningFunction::Scene(scene) => {
             scene.write(doc); // só a primeira write cria faders (fork)
             true
         }
-        RunningFunction::RgbMatrix(matrix) => matrix.write(doc, TICK_MS),
+        RunningFunction::RgbMatrix(matrix) => matrix.write(doc, beat_ms, TICK_MS),
         // `Collection::write` para quando todos os filhos pararam.
         RunningFunction::Collection(run) => !run.running_children.is_empty(),
         RunningFunction::Chaser(run) => run.write(doc, scenes, beat, TICK_MS),
-        RunningFunction::Efx(run) => run.write(doc, TICK_MS),
+        RunningFunction::Efx(run) => run.write(doc, beat_ms, TICK_MS),
     }
 }
 

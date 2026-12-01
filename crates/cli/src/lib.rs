@@ -3298,6 +3298,7 @@ fn function_speed_state(timer: &MasterTimer, id: u32) -> Event {
 }
 
 fn matrix_state_event(timer: &MasterTimer, id: u32) -> Event {
+    use openlights_engine::chaser::Tempo;
     use openlights_engine::rgbmatrix::{ControlMode, RunOrder};
     use openlights_engine::universe::BlendMode;
     let matrix = timer.matrix_template(id).expect("matriz recém-carregada");
@@ -3326,6 +3327,11 @@ fn matrix_state_event(timer: &MasterTimer, id: u32) -> Event {
         fade_in: matrix.fade_in,
         fade_out: matrix.fade_out,
         duration: matrix.duration,
+        tempo: match matrix.tempo {
+            Tempo::Time => "Time",
+            Tempo::Beats => "Beats",
+        }
+        .to_string(),
         speed_multiplier: matrix.speed_multiplier,
         blend_mode: blend_mode.to_string(),
         control_mode: control_mode.to_string(),

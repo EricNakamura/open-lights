@@ -58,3 +58,4 @@ Nenhuma — as 10 issues do review da #15 (#16–#25) foram fechadas em 01/dez/2
 - [23 Seleção acessível](issues/23-selecao-acessivel.md): `aria-pressed` + Ctrl/Cmd+Espaço; UI 129, tsc limpo.
 - [24 Rodapés/unbind compartilhados](issues/24-lote-rodapes-e-unbind-compartilhados.md): `ModalFooter` + `unbindFunctions`; UI 129, tsc limpo.
 - [25 tsbuildinfo](issues/25-remover-tsbuildinfo.md): fora do git (`.gitignore`).
+- [26 BPM nos efeitos](issues/26-bpm-efeitos.md): `Tempo` (Tempo/Batidas) no EFX e na RGBMatrix — em Batidas a duração segue o BPM (`duration × 60000/BPM`, BPM 0 = 120), persistido em `<Tempo>`; `efx.set_property`/`rgbmatrix.set_property` aceitam `tempo` e os states expõem; Rust workspace verde, UI 143, tsc limpo.

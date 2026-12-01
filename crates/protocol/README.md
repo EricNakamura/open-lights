@@ -118,8 +118,8 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `function.delete` / `function.rename` | `id, name?` | Apaga/renomeia qualquer função |
 | `function.set_speed` | `id, fade_in?, fade_out?, duration?` (ms) | Tempos da função |
 | `dmxdump.to_scene` | `name, nonzero_only, universe?, page?, slot?` | Cena nova a partir do DMX atual (pre-GM); `page`+`slot` vinculam à célula do console |
-| `rgbmatrix.set_property` | `id, name, value` | Propriedade da matriz (ex.: `M1`, `Angle`) |
-| `efx.set_property` | `id, property, value` | Altera algoritmo/geometria/velocidades do EFX (F3) |
+| `rgbmatrix.set_property` | `id, name, value` | Propriedade da matriz (ex.: `M1`, `Angle`); `name: "tempo"` grava `Time`/`Beats` (BPM) |
+| `efx.set_property` | `id, property, value` | Altera algoritmo/geometria/velocidades do EFX (F3); `property: "tempo"` = `Time`/`Beats` (BPM) |
 | `efx.add_fixture` / `efx.remove_fixture` | `id, fixture, head` | Membro (fixture/head) do EFX; reemite `efx.state` |
 | `efx.create` | `name` | Cria um EFX vazio (Circle, sem fixtures); reemite `functions.list`, `efx.state` e `efx.created` |
 | `chaser.set_property` | `id, property, value` | Tempos/direção/run order/tempo/modos de velocidade do cue list |
@@ -195,8 +195,8 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `functions.list` | `functions[{id, name, kind, running}]` |
 | `function.state` | `id, running` |
 | `scene.state` | `id, name, fade_in, fade_out, duration, values[{fixture, channel, value}]` |
-| `rgbmatrix.state` | `id, name, fade_in, fade_out, duration, speed_multiplier, blend_mode, control_mode, fixture_group, run_order, backward, colors[], properties[]` |
-| `efx.state` | `id, name, algorithm, width, height, rotation, start_offset, is_relative, fade_in, fade_out, duration, direction, run_order, propagation, x_offset, y_offset, x_frequency, y_frequency, x_phase, y_phase, fixtures[{fixture, head, mode, direction, start_offset}]` |
+| `rgbmatrix.state` | `id, name, fade_in, fade_out, duration, tempo, speed_multiplier, blend_mode, control_mode, fixture_group, run_order, backward, colors[], properties[]` |
+| `efx.state` | `id, name, algorithm, width, height, rotation, start_offset, is_relative, fade_in, fade_out, duration, tempo, direction, run_order, propagation, x_offset, y_offset, x_frequency, y_frequency, x_phase, y_phase, fixtures[{fixture, head, mode, direction, start_offset}]` |
 | `chaser.state` | `id, name, fade_in, fade_out, duration, fade_in_mode, fade_out_mode, duration_mode, direction, run_order, tempo, steps[{scene, name, fade_in, hold, fade_out}]` |
 | `matricks.preview` | `steps[levels[fixture]]` (0–255 por fixture original, um vetor por passo) |
 | `cue.generated` | `chaser, name, bound?, generated` (slot da célula vinculada; `null` = não vinculado; `generated` = veio do Matricks) |

@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::channel_preset::{Colour, Group};
+use crate::chaser::Tempo;
 use crate::doc::{Doc, RuntimeFixture};
 use crate::fadechannel;
 use crate::genericfader::FaderPriority;
@@ -121,7 +122,9 @@ pub struct RgbMatrix {
     pub name: String,
     pub fade_in: u32,
     pub fade_out: u32,
+    /// Duração do passo (ms no `Time`; milésimos de batida no `Beats`).
     pub duration: u32,
+    pub tempo: Tempo,
     pub speed_multiplier: f64,
     pub blend_mode: BlendMode,
     pub control_mode: ControlMode,
@@ -169,6 +172,7 @@ impl Clone for RgbMatrix {
             fade_in: self.fade_in,
             fade_out: self.fade_out,
             duration: self.duration,
+            tempo: self.tempo,
             speed_multiplier: self.speed_multiplier,
             blend_mode: self.blend_mode,
             control_mode: self.control_mode,
@@ -213,6 +217,14 @@ impl RgbMatrix {
             .and_then(|speed| speed.attr("Duration"))
             .and_then(|value| value.parse().ok())
             .unwrap_or(0);
+        let tempo = match element
+            .child("Tempo")
+            .map(|tempo| tempo.text().trim().to_string())
+            .as_deref()
+        {
+            Some("Beats") => Tempo::Beats,
+            _ => Tempo::Time,
+        };
         let backward = element
             .child("Direction")
             .map(|direction| direction.text().trim() == "Backward")
@@ -300,6 +312,7 @@ impl RgbMatrix {
             fade_in,
             fade_out,
             duration,
+            tempo,
             speed_multiplier,
             blend_mode,
             control_mode,
@@ -339,6 +352,17 @@ impl RgbMatrix {
 
     pub fn step_index(&self) -> i32 {
         self.step_index
+    }
+
+    /// Duração efetiva do passo. No `Beats` a `duration` é em milésimos de
+    /// batida e vira ms com `60000/BPM` (BPM 0 cai em 120, como o busk).
+    pub fn effective_duration(&self, beat_ms: u32) -> u32 {
+        if self.tempo == Tempo::Beats {
+            let beat_ms = if beat_ms == 0 { 500 } else { beat_ms };
+            ((u64::from(self.duration) * u64::from(beat_ms)) / 1000) as u32
+        } else {
+            self.duration
+        }
     }
 
     fn start_color(&self) -> Rgb {
@@ -583,11 +607,14 @@ impl RgbMatrix {
     /// `write()` do tick: fase (nominal 20 ms) → `rgbMap` → `updateMapChannels`,
     /// depois fade-in e `roundCheck`. Devolve `false` quando o `SingleShot`
     /// terminou (o `MasterTimer` faz o `postRun` no tick seguinte).
-    pub fn write(&mut self, doc: &mut Doc, tick_ms: u32) -> bool {
+    pub fn write(&mut self, doc: &mut Doc, beat_ms: u32, tick_ms: u32) -> bool {
         if doc.fixture_group(self.fixture_group).is_none() {
             return false;
         }
-        if self.duration == 0 {
+        // `Beats`: a duração do passo segue o BPM; a fase continua avançando
+        // a cada tick (sem salto por batida).
+        let duration = self.effective_duration(beat_ms);
+        if duration == 0 {
             return true; // nada: sem fase, sem render
         }
         if self.script.is_none() {
@@ -599,7 +626,7 @@ impl RgbMatrix {
             .unwrap_or((0, 0));
 
         if !self.paused {
-            let delta_phase = (tick_ms as f64 / self.duration as f64) * self.speed_multiplier;
+            let delta_phase = (tick_ms as f64 / duration as f64) * self.speed_multiplier;
             self.phase += delta_phase;
             while self.phase >= 1.0 {
                 self.phase -= 1.0;
@@ -628,11 +655,11 @@ impl RgbMatrix {
                 let base = self.intensity;
                 self.adjust_faders_intensity(doc, base * fade_intensity);
             }
-            if self.elapsed >= self.duration {
+            if self.elapsed >= duration {
                 if !self.check_next_step() {
                     return false; // SingleShot na ponta: para
                 }
-                self.elapsed %= self.duration;
+                self.elapsed %= duration;
             }
         }
         true
@@ -856,6 +883,24 @@ mod tests {
         matrix.refresh_steps_count(8, 1);
         assert_eq!(matrix.steps_count, 12); // resolution=12
         assert_eq!(matrix.script.as_ref().unwrap().rgb_map_step_count(8, 1), 12);
+    }
+
+    /// `<Tempo>Beats</Tempo>`: a duração do passo segue o BPM (contínua).
+    #[test]
+    fn beats_tempo_scales_duration_by_bpm() {
+        let beats = matrix(
+            "<Function ID=\"4\" Type=\"RGBMatrix\" Name=\"M\"><Tempo>Beats</Tempo><Speed Duration=\"4000\"/><Algorithm Type=\"RGBLua\">Onda Sine Continua</Algorithm></Function>",
+        );
+        assert_eq!(beats.tempo, Tempo::Beats);
+        assert_eq!(beats.effective_duration(500), 2000); // 4 batidas a 120 BPM
+        assert_eq!(beats.effective_duration(400), 1600); // 4 batidas a 150 BPM
+        assert_eq!(beats.effective_duration(0), 2000); // BPM 0 → 120 (busk)
+
+        let time = matrix(
+            "<Function ID=\"4\" Type=\"RGBMatrix\" Name=\"M\"><Speed Duration=\"4000\"/><Algorithm Type=\"RGBLua\">Onda Sine Continua</Algorithm></Function>",
+        );
+        assert_eq!(time.tempo, Tempo::Time);
+        assert_eq!(time.effective_duration(500), 4000);
     }
 
     #[test]

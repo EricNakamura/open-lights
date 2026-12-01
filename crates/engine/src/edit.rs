@@ -1366,6 +1366,12 @@ pub fn efx_set_property(
             }
             set_text_child(element, "RunOrder", value);
         }
+        "tempo" => {
+            if !matches!(value, "Time" | "Beats") {
+                return Err(EditError::Invalid(format!("tempo inválido: {value}")));
+            }
+            set_text_child(element, "Tempo", value);
+        }
         "propagation" => {
             if !matches!(value, "Parallel" | "Serial" | "Asymmetric") {
                 return Err(EditError::Invalid(format!("propagação inválida: {value}")));
@@ -2144,6 +2150,15 @@ pub fn rgbmatrix_set_property(
     name: &str,
     value: &str,
 ) -> Result<(), EditError> {
+    // `Tempo` é irmão do `<Speed>`, não um `<Property Name=…>` do script.
+    if name == "tempo" {
+        if !matches!(value, "Time" | "Beats") {
+            return Err(EditError::Invalid(format!("tempo inválido: {value}")));
+        }
+        let function = function_mut(workspace, id, FunctionKind::RgbMatrix, "matriz")?;
+        set_text_child(&mut function.element, "Tempo", value);
+        return Ok(());
+    }
     let function = function_mut(workspace, id, FunctionKind::RgbMatrix, "matriz")?;
     let element = &mut function.element;
     let position = element.children.iter().position(|node| {
@@ -2746,6 +2761,23 @@ mod tests {
         );
     }
 
+    #[test]
+    fn rgbmatrix_tempo_writes_tempo_sibling_and_round_trips() {
+        let mut workspace = legacy();
+        rgbmatrix_set_property(&mut workspace, 4, "tempo", "Beats").unwrap();
+        let element = function_element(&workspace, 4);
+        assert_eq!(element.child("Tempo").unwrap().text(), "Beats");
+        // Não vira um `<Property Name="tempo">` do script.
+        assert!(
+            !element
+                .children_named("Property")
+                .any(|property| property.attr("Name") == Some("tempo"))
+        );
+        let saved = workspace.save();
+        assert_eq!(Workspace::load(&saved).unwrap().save(), saved); // R1
+        assert!(rgbmatrix_set_property(&mut workspace, 4, "tempo", "Nope").is_err());
+    }
+
     fn fixture_of(workspace: &Workspace, id: u32) -> Element {
         workspace
             .engine
@@ -2824,11 +2856,13 @@ mod tests {
         efx_set_property(&mut workspace, 7, "propagation", "Serial").unwrap();
         efx_set_property(&mut workspace, 7, "is_relative", "1").unwrap();
         efx_set_property(&mut workspace, 7, "duration", "8000").unwrap();
+        efx_set_property(&mut workspace, 7, "tempo", "Beats").unwrap();
         let element = function_element(&workspace, 7);
         assert_eq!(element.child("Algorithm").unwrap().text(), "Leaf");
         assert_eq!(element.child("Width").unwrap().text(), "90");
         assert_eq!(element.child("PropagationMode").unwrap().text(), "Serial");
         assert_eq!(element.child("IsRelative").unwrap().text(), "1");
+        assert_eq!(element.child("Tempo").unwrap().text(), "Beats");
         assert_eq!(
             element.child("Speed").unwrap().attr("Duration"),
             Some("8000")
@@ -2845,6 +2879,7 @@ mod tests {
         assert_eq!(Workspace::load(&saved).unwrap().save(), saved); // R1
         assert!(efx_set_property(&mut workspace, 7, "algorithm", "Nope").is_err());
         assert!(efx_set_property(&mut workspace, 7, "width", "abc").is_err());
+        assert!(efx_set_property(&mut workspace, 7, "tempo", "Nope").is_err());
         assert!(efx_set_property(&mut workspace, 99, "width", "10").is_err());
     }
 

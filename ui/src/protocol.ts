@@ -217,6 +217,7 @@ export type RgbMatrixStateEvent = {
   fade_in: number;
   fade_out: number;
   duration: number;
+  tempo: "Time" | "Beats";
   speed_multiplier: number;
   blend_mode: "normal" | "mask" | "additive" | "subtractive";
   control_mode: "rgb" | "white" | "amber" | "uv" | "dimmer" | "shutter";
@@ -248,6 +249,7 @@ export type EfxStateEvent = {
   fade_in: number;
   fade_out: number;
   duration: number;
+  tempo: "Time" | "Beats";
   direction: "Forward" | "Backward";
   run_order: "Loop" | "PingPong" | "SingleShot" | "Random";
   propagation: "Parallel" | "Serial" | "Asymmetric";

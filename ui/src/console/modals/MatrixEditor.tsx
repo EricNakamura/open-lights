@@ -74,12 +74,24 @@ export function MatrixEditor({
       ) : (
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
-            <SpeedInput
-              label="Duração"
-              title="Duração do passo da matriz"
-              value={matrix.duration}
-              onCommit={(duration) => client.send({ cmd: "function.set_speed", id, duration })}
-            />
+            {matrix.tempo === "Beats" ? (
+              <NumberInput
+                label="Duração (batidas)"
+                title="Duração do passo em batidas (1 = uma batida do BPM)"
+                value={matrix.duration / 1000}
+                step={0.25}
+                onCommit={(beats) =>
+                  client.send({ cmd: "function.set_speed", id, duration: Math.round(beats * 1000) })
+                }
+              />
+            ) : (
+              <SpeedInput
+                label="Duração"
+                title="Duração do passo da matriz"
+                value={matrix.duration}
+                onCommit={(duration) => client.send({ cmd: "function.set_speed", id, duration })}
+              />
+            )}
             <SpeedInput
               label="FadeIn"
               title="Fade de entrada da matriz"
@@ -140,6 +152,17 @@ export function MatrixEditor({
                 { value: "backward", label: "Backward" },
               ]}
               onChange={(direction) => option("Direction", capitalize(direction))}
+            />
+            <Select
+              label="Tempo"
+              value={matrix.tempo}
+              options={[
+                { value: "Time", label: "Tempo" },
+                { value: "Beats", label: "Batidas" },
+              ]}
+              onChange={(tempo) =>
+                client.send({ cmd: "rgbmatrix.set_property", id, name: "tempo", value: tempo })
+              }
             />
           </div>
           <div className="flex flex-wrap gap-2">

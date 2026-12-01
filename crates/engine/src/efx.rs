@@ -10,7 +10,7 @@
 //! do padrão usa o `FadeIn` do `<Speed>` (sem override de velocidade).
 
 use crate::channel_preset::{Colour, Group};
-use crate::chaser::{Direction, RunOrder};
+use crate::chaser::{Direction, RunOrder, Tempo};
 use crate::doc::Doc;
 use crate::fadechannel;
 use crate::genericfader::FaderPriority;
@@ -108,8 +108,10 @@ pub struct Efx {
     pub name: String,
     pub fade_in: u32,
     pub fade_out: u32,
-    /// `Speed Duration` — duração de um laço do padrão.
+    /// `Speed Duration` — duração de um laço do padrão (ms no `Time`; milésimos
+    /// de batida no `Beats`).
     pub duration: u32,
+    pub tempo: Tempo,
     pub direction: Direction,
     pub run_order: RunOrder,
     pub algorithm: EfxAlgorithm,
@@ -204,6 +206,10 @@ impl Efx {
             fade_in: speed_attr("FadeIn"),
             fade_out: speed_attr("FadeOut"),
             duration: speed_attr("Duration"),
+            tempo: match text("Tempo").as_deref() {
+                Some("Beats") => Tempo::Beats,
+                _ => Tempo::Time,
+            },
             direction: match text("Direction").as_deref() {
                 Some("Backward") => Direction::Backward,
                 _ => Direction::Forward,
@@ -342,6 +348,17 @@ impl Efx {
         (radians.cos(), radians.sin())
     }
 
+    /// Duração efetiva de um laço. No `Beats` a `duration` é em milésimos de
+    /// batida e vira ms com `60000/BPM` (BPM 0 cai em 120, como o busk).
+    pub fn effective_duration(&self, beat_ms: u32) -> u32 {
+        if self.tempo == Tempo::Beats {
+            let beat_ms = if beat_ms == 0 { 500 } else { beat_ms };
+            ((u64::from(self.duration) * u64::from(beat_ms)) / 1000) as u32
+        } else {
+            self.duration
+        }
+    }
+
     /// Escala do padrão no fade-in (`rotateAndScale` do fork): 0→1 no `FadeIn`.
     fn fade_scale(&self, elapsed: u32) -> f64 {
         if self.fade_in > 0 && elapsed <= self.fade_in {
@@ -424,10 +441,10 @@ impl EfxRun {
 
     /// `EFXFixture::timeOffset`: Serial/Asymmetric distribuem o laço entre as
     /// fixtures (`duration / (n + 1) * serial`).
-    fn time_offset(&self, run: &FixtureRun) -> u32 {
+    fn time_offset(&self, duration: u32, run: &FixtureRun) -> u32 {
         match self.efx.propagation {
             Propagation::Serial | Propagation::Asymmetric => {
-                self.efx.duration / (self.fixtures.len() as u32 + 1) * run.serial
+                duration / (self.fixtures.len() as u32 + 1) * run.serial
             }
             Propagation::Parallel => 0,
         }
@@ -435,8 +452,10 @@ impl EfxRun {
 
     /// `EFX::write`: um passo por fixture por tick. `false` = SingleShot acabou
     /// (todas as fixtures concluídas) e a função para.
-    pub fn write(&mut self, doc: &mut Doc, tick_ms: u32) -> bool {
-        if self.efx.duration == 0 {
+    pub fn write(&mut self, doc: &mut Doc, beat_ms: u32, tick_ms: u32) -> bool {
+        // `Beats`: a duração do laço segue o BPM (contas contínuas, sem salto).
+        let duration = self.efx.effective_duration(beat_ms);
+        if duration == 0 {
             return true;
         }
         if self.efx.fixtures.is_empty() {
@@ -459,7 +478,7 @@ impl EfxRun {
             }
             // `EFXFixture::nextStep`.
             self.fixtures[index].elapsed = self.fixtures[index].elapsed.saturating_add(tick_ms);
-            if self.fixtures[index].elapsed > self.efx.duration {
+            if self.fixtures[index].elapsed > duration {
                 match self.efx.run_order {
                     RunOrder::PingPong => {
                         self.fixtures[index].runtime_direction =
@@ -478,7 +497,7 @@ impl EfxRun {
                 }
                 self.fixtures[index].elapsed = 0;
             }
-            let time_offset = self.time_offset(&self.fixtures[index]);
+            let time_offset = self.time_offset(duration, &self.fixtures[index]);
             if self.efx.propagation == Propagation::Serial
                 && self.fixtures[index].elapsed < time_offset
                 && !self.fixtures[index].started
@@ -486,8 +505,8 @@ impl EfxRun {
                 continue; // esperando a vez na propagação serial
             }
             self.fixtures[index].started = true;
-            let position = (self.fixtures[index].elapsed + time_offset) % self.efx.duration;
-            let angle = f64::from(position) / f64::from(self.efx.duration) * TWO_PI;
+            let position = (self.fixtures[index].elapsed + time_offset) % duration;
+            let angle = f64::from(position) / f64::from(duration) * TWO_PI;
             let (x, y) = self.efx.point(
                 self.fixtures[index].runtime_direction,
                 self.fixtures[index].spec.start_offset,
@@ -753,6 +772,21 @@ mod tests {
         assert_eq!(efx.fixtures[0].start_offset, 90);
     }
 
+    /// `<Tempo>Beats</Tempo>`: a duração é em milésimos de batida e segue o BPM.
+    #[test]
+    fn beats_tempo_scales_duration_by_bpm() {
+        let efx = Efx::from_element(&element(&efx_xml("<Tempo>Beats</Tempo>"))).unwrap();
+        assert_eq!(efx.tempo, Tempo::Beats);
+        // 20000 milésimos = 20 batidas.
+        assert_eq!(efx.effective_duration(500), 10_000); // 120 BPM
+        assert_eq!(efx.effective_duration(400), 8_000); // 150 BPM
+        assert_eq!(efx.effective_duration(0), 10_000); // BPM 0 → 120 (busk)
+        // Sem `<Tempo>` continua em ms.
+        let time = Efx::from_element(&element(&efx_xml(""))).unwrap();
+        assert_eq!(time.tempo, Tempo::Time);
+        assert_eq!(time.effective_duration(500), 20_000);
+    }
+
     #[test]
     fn circle_points_and_rotation_scale() {
         let efx = Efx::from_element(&element(&efx_xml(""))).unwrap();
@@ -838,7 +872,7 @@ mod tests {
         let fixture = "<Fixture><ID>0</ID><Head>0</Head><Mode>0</Mode><Direction>Forward</Direction><StartOffset>0</StartOffset></Fixture>";
         let efx = Efx::from_element(&element(&efx_xml(fixture))).unwrap();
         let mut run = EfxRun::new(efx);
-        assert!(run.write(&mut doc, 20));
+        assert!(run.write(&mut doc, 0, 20));
         // O fader só escreve no universo quando processado (tick do timer).
         doc.universes_mut()[0].process_faders(20);
         let output = doc.universes()[0].output();
@@ -877,7 +911,7 @@ mod tests {
         let efx = Efx::from_element(&element(&efx_xml(fixture))).unwrap();
         let mut run = EfxRun::new(efx);
         run.set_size_multiplier(0.0);
-        assert!(run.write(&mut doc, 20));
+        assert!(run.write(&mut doc, 0, 20));
         doc.universes_mut()[0].process_faders(20);
         let output = doc.universes()[0].output();
         assert!((output[0] as i32 - 127).abs() <= 2, "pan {output:?}");
@@ -888,10 +922,10 @@ mod tests {
         let efx = Efx::from_element(&element(&efx_xml(fixture))).unwrap();
         let mut run = EfxRun::new(efx);
         run.set_speed_multiplier(0.0);
-        run.write(&mut doc, 20);
+        run.write(&mut doc, 0, 20);
         doc.universes_mut()[0].process_faders(20);
         let first = doc.universes()[0].output().to_vec();
-        run.write(&mut doc, 5000);
+        run.write(&mut doc, 0, 5000);
         doc.universes_mut()[0].process_faders(5000);
         let second = doc.universes()[0].output().to_vec();
         assert_eq!(first, second);
