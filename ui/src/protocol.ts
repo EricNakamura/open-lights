@@ -502,6 +502,7 @@ export type Command =
   | { cmd: "patch.remove_universe"; universe: number }
   | { cmd: "scene.create"; name: string; page?: number; slot?: number }
   | { cmd: "scene.set_value"; id: number; fixture: number; channel: number; value: number }
+  | { cmd: "scene.set_values"; ids: number[]; values: ProgrammerValue[] }
   | { cmd: "scene.remove_value"; id: number; fixture: number; channel: number }
   | { cmd: "function.delete"; id: number }
   | { cmd: "function.rename"; id: number; name: string }

@@ -109,6 +109,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 |---|---|---|
 | `scene.create` | `name, page?, slot?` | Cena nova vazia; `page`+`slot` vinculam à célula do console (issue 12) |
 | `scene.set_value` / `scene.remove_value` | `id, fixture, channel, value?` | Valores da cena |
+| `scene.set_values` | `ids, values` | Vários valores em várias cenas num pedido só (issue 19); um `scene_state` por cena |
 | `function.delete` / `function.rename` | `id, name?` | Apaga/renomeia qualquer função |
 | `function.set_speed` | `id, fade_in?, fade_out?, duration?` (ms) | Tempos da função |
 | `dmxdump.to_scene` | `name, nonzero_only, universe?, page?, slot?` | Cena nova a partir do DMX atual (pre-GM); `page`+`slot` vinculam à célula do console |

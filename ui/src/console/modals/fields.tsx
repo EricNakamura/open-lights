@@ -3,6 +3,44 @@
 
 import { useEffect, useState } from "react";
 
+/// Rodapé "Cancelar + ação primária" dos modais de lote (issue 24).
+/// `danger` troca o accent do botão primário (apagar).
+export function ModalFooter({
+  onCancel,
+  label,
+  onApply,
+  disabled,
+  danger,
+}: {
+  onCancel: () => void;
+  label: string;
+  onApply: () => void;
+  disabled?: boolean;
+  danger?: boolean;
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        onClick={onCancel}
+        className="h-8 cursor-pointer rounded border border-line px-3 text-[9px] font-medium tracking-[0.08em] text-ink-label uppercase hover:border-hover"
+      >
+        Cancelar
+      </button>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={onApply}
+        className={`h-8 cursor-pointer rounded px-4 text-[9px] font-medium tracking-[0.08em] text-app uppercase disabled:cursor-not-allowed disabled:opacity-40 ${
+          danger ? "bg-danger" : "bg-edit"
+        }`}
+      >
+        {label}
+      </button>
+    </>
+  );
+}
+
 export function Select({
   label,
   value,

@@ -119,6 +119,7 @@ export function ShowScreen({
           <PlaybackGrid
             functions={state.functions}
             pages={state.consolePages}
+            faders={state.consoleFaders}
             running={state.running}
             sceneStates={state.sceneStates}
             storeArmed={storeArmed}

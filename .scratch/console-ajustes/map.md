@@ -13,6 +13,10 @@ Pequenos ajustes de operação no console (SHOW/SETUP) pedidos pelo Eric depois 
 
 <!-- índice: uma linha por issue fechada -->
 
+## Abertas
+
+Nenhuma — as 10 issues do review da #15 (#16–#25) foram fechadas em 01/dez/2026.
+
 ## Not yet specified
 
 <!-- névoa; graduará em issues -->
@@ -44,3 +48,13 @@ Pequenos ajustes de operação no console (SHOW/SETUP) pedidos pelo Eric depois 
 - [13 Fixtures: prioridade show](issues/13-fixtures-prioridade-show.md): editor em **sem `.qxf` → no show → restantes**; Library com mesma ordem e badges **SEM DEF**/**SHOW**; UI 107, tsc/build limpos.
 - [14 Substituir fixture](issues/14-substituir-fixture.md): `fixture.replace` mantém ID/nome/patch, remapeia cenas por grupo/cor; ação no Técnico (linha) e no Simples (card inteiro); Rust workspace verde, UI 109.
 - [15 Edições em lote](issues/15-edicoes-em-lote-cenas.md): seleção múltipla (Ctrl/Cmd/Shift e arraste em caixa) + barra **Lote** com tempos, valores do programmer, renomear, mover para página, desvincular e apagar; só UI, reusa os comandos existentes; UI 120, tsc limpo.
+- [16 Fill página 0](issues/16-fill-pagina-0-global.md): `consoleSlots` em `grid/slots.ts`; fill usa vínculos de todas as páginas; UI 129, tsc limpo.
+- [17 Mover: slots visíveis](issues/17-mover-para-pagina-slots-visiveis.md): destino usa os slots visíveis (fill) e reconhece "já estão nesta página"; UI 129, tsc limpo.
+- [18 Célula vazia](issues/18-celula-vazia-modificadores.md): Ctrl/Cmd/Shift não abre a nomeação; UI 129, tsc limpo.
+- [19 Valores em lote](issues/19-valores-programmer-lote-comando.md): `scene.set_values { ids, values }` (1 mensagem, 1 `scene_state` por cena); Rust ok, UI 129, tsc limpo.
+- [20 Arraste com pointer capture](issues/20-arraste-caixa-pointer-capture.md): handlers no grid + captura no início do arraste; `pointercancel` limpa; UI 129, tsc limpo.
+- [21 Desvincular faders](issues/21-desvincular-faders.md): limpa células e faders via `unbindFunctions`; UI 129, tsc limpo.
+- [22 Barra Lote](issues/22-barra-lote-sem-deslocar-grade.md): depois da grade, sem deslocar as células; UI 129, tsc limpo.
+- [23 Seleção acessível](issues/23-selecao-acessivel.md): `aria-pressed` + Ctrl/Cmd+Espaço; UI 129, tsc limpo.
+- [24 Rodapés/unbind compartilhados](issues/24-lote-rodapes-e-unbind-compartilhados.md): `ModalFooter` + `unbindFunctions`; UI 129, tsc limpo.
+- [25 tsbuildinfo](issues/25-remover-tsbuildinfo.md): fora do git (`.gitignore`).

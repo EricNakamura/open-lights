@@ -109,6 +109,12 @@ pub enum Command {
         channel: u32,
         value: u8,
     },
+    /// Vários valores em várias cenas num pedido só (issue 19).
+    #[serde(rename = "scene.set_values")]
+    SceneSetValues {
+        ids: Vec<u32>,
+        values: Vec<ProgrammerValue>,
+    },
     #[serde(rename = "scene.remove_value")]
     SceneRemoveValue { id: u32, fixture: u32, channel: u32 },
     #[serde(rename = "function.delete")]
@@ -377,10 +383,7 @@ pub enum Command {
     FixtureDefSave { def: FixtureDefEdit },
     /// Apaga o `.qxf` (recusa se houver fixtures patchadas com ele).
     #[serde(rename = "fixture_def.delete")]
-    FixtureDefDelete {
-        manufacturer: String,
-        model: String,
-    },
+    FixtureDefDelete { manufacturer: String, model: String },
     /// Importa uma definição `.qxf` (conteúdo cru; o host grava no diretório de
     /// definições e recarrega o catálogo — issue 17).
     #[serde(rename = "fixture_def.import")]
@@ -440,10 +443,7 @@ pub enum Command {
     ChaserCreate { name: String },
     /// Preview da janela Matricks (mesma função do gerador).
     #[serde(rename = "console.preview_matricks")]
-    ConsolePreviewMatricks {
-        count: u32,
-        matricks: MatricksInfo,
-    },
+    ConsolePreviewMatricks { count: u32, matricks: MatricksInfo },
     /// Gera cenas + cue list a partir de grupos, look base e Matricks.
     #[serde(rename = "console.generate_cue_list")]
     ConsoleGenerateCueList {
@@ -533,6 +533,7 @@ impl Command {
             Command::QueryChannels { .. } => "query.channels",
             Command::SceneCreate { .. } => "scene.create",
             Command::SceneSetValue { .. } => "scene.set_value",
+            Command::SceneSetValues { .. } => "scene.set_values",
             Command::SceneRemoveValue { .. } => "scene.remove_value",
             Command::FunctionDelete { .. } => "function.delete",
             Command::FunctionRename { .. } => "function.rename",
@@ -1144,7 +1145,7 @@ pub struct AttributeValueInfo {
 }
 
 /// Valor staged do programmer (canal relativo da fixture).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ProgrammerValue {
     pub fixture: u32,
     pub channel: u32,

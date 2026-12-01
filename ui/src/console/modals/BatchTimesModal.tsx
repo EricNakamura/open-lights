@@ -4,6 +4,7 @@
 import { useState } from "react";
 import type { EngineClient } from "../../protocol";
 import { Modal } from "../../setup/modals/Modal";
+import { ModalFooter } from "./fields";
 
 function OptionalSeconds({
   label,
@@ -73,23 +74,7 @@ export function BatchTimesModal({
       width="w-[420px]"
       onClose={onClose}
       footer={
-        <>
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-8 cursor-pointer rounded border border-line px-3 text-[9px] font-medium tracking-[0.08em] text-ink-label uppercase hover:border-hover"
-          >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            disabled={!any}
-            onClick={apply}
-            className="h-8 cursor-pointer rounded bg-edit px-4 text-[9px] font-medium tracking-[0.08em] text-app uppercase disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            Aplicar
-          </button>
-        </>
+        <ModalFooter onCancel={onClose} label="Aplicar" onApply={apply} disabled={!any} />
       }
     >
       <p className="text-[11px] text-dim">

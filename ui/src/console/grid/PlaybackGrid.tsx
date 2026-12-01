@@ -25,6 +25,7 @@
 //! dos comandos existentes — um pedido por função selecionada.
 
 import type {
+  ConsoleFaderInfo,
   ConsolePageInfo,
   EngineClient,
   FunctionInfo,
@@ -39,45 +40,14 @@ import { CellMenu } from "../menus/CellMenu";
 import { useConsole } from "../ConsoleContext";
 import { displayShortcutKey } from "../shortcuts";
 import { BatchBar } from "./BatchBar";
-import { SLOTS, TOTAL } from "./constants";
-
-/// Slot → função da página. Sem página, é o sequencial de hoje. Com página, os
-/// vinculados ficam no slot; `fill` (primeira página) deixa as funções soltas
-/// preencherem as lacunas na ordem (issue 34: páginas seguintes são explícitas).
-function consoleSlots(
-  functions: FunctionInfo[],
-  page?: ConsolePageInfo,
-  fill = true,
-): (FunctionInfo | undefined)[] {
-  if (!page) {
-    const count = Math.max(SLOTS, functions.length);
-    return Array.from({ length: count }, (_, index) => functions[index]);
-  }
-  const byId = new Map(functions.map((fn) => [fn.id, fn]));
-  const bound = new Map<number, FunctionInfo>();
-  for (const cell of page.cells) {
-    const fn = byId.get(cell.function);
-    if (fn && cell.slot < TOTAL && !bound.has(cell.slot)) bound.set(cell.slot, fn);
-  }
-  if (fill) {
-    const used = new Set([...bound.values()].map((fn) => fn.id));
-    let cursor = 0;
-    for (const fn of functions) {
-      if (used.has(fn.id)) continue;
-      while (bound.has(cursor)) cursor += 1;
-      if (cursor >= TOTAL) break;
-      bound.set(cursor, fn);
-      used.add(fn.id);
-      cursor += 1;
-    }
-  }
-  const count = Math.max(SLOTS, ...[...bound.keys()].map((slot) => slot + 1));
-  return Array.from({ length: Math.min(count, TOTAL) }, (_, index) => bound.get(index));
-}
+import { consoleSlots } from "./slots";
+import { unbindFunctions } from "./unbind";
+import { TOTAL } from "./constants";
 
 export function PlaybackGrid({
   functions,
   pages,
+  faders,
   running,
   sceneStates,
   storeArmed,
@@ -90,6 +60,8 @@ export function PlaybackGrid({
 }: {
   functions: FunctionInfo[];
   pages: ConsolePageInfo[];
+  /// Faders de playback (issue 21: Desvincular limpa célula e fader).
+  faders: ConsoleFaderInfo[];
   running: Set<number>;
   sceneStates: Record<number, SceneStateEvent>;
   storeArmed: boolean;
@@ -142,7 +114,7 @@ export function PlaybackGrid({
     height: number;
   } | null>(null);
   const [dragging, setDragging] = useState(false);
-  const slots = consoleSlots(functions, page, safeIndex === 0);
+  const slots = consoleSlots(functions, pages, safeIndex);
   const explicit = new Map((page?.cells ?? []).map((cell) => [cell.function, cell.slot]));
   const wantsNewPage = useRef(false);
 
@@ -173,54 +145,67 @@ export function PlaybackGrid({
   }, [selected.size]);
 
   // Arraste em caixa (issue 15): o retângulo é medido em coordenadas de tela e
-  // as células são testadas por interseção do `getBoundingClientRect`.
-  useEffect(() => {
-    if (!dragging) return;
-    const onMove = (event: PointerEvent) => {
-      const drag = dragRef.current;
-      if (!drag) return;
-      const dx = event.clientX - drag.startX;
-      const dy = event.clientY - drag.startY;
-      if (!drag.active && Math.hypot(dx, dy) <= 4) return;
+  // as células são testadas por interseção do `getBoundingClientRect`. Os
+  // handlers ficam no próprio grid com pointer capture (issue 20): soltar o
+  // botão fora da janela não deixa o arraste preso.
+  const onPointerMove = (event: React.PointerEvent) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    if (!drag.active && Math.hypot(dx, dy) <= 4) return;
+    if (!drag.active) {
       drag.active = true;
-      event.preventDefault();
-      const left = Math.min(drag.startX, event.clientX);
-      const top = Math.min(drag.startY, event.clientY);
-      const right = Math.max(drag.startX, event.clientX);
-      const bottom = Math.max(drag.startY, event.clientY);
-      setBox({ left, top, width: right - left, height: bottom - top });
-      const ids = new Set<number>();
-      for (const element of gridRef.current?.querySelectorAll<HTMLElement>(
-        "[data-function-id]",
-      ) ?? []) {
-        const rect = element.getBoundingClientRect();
-        if (
-          rect.right >= left &&
-          rect.left <= right &&
-          rect.bottom >= top &&
-          rect.top <= bottom
-        ) {
-          const id = Number(element.dataset.functionId);
-          if (Number.isFinite(id)) ids.add(id);
-        }
+      // Captura só quando o arraste começa: capturar no pointerdown faria o
+      // `click` da célula mirar a grade (Chrome) e quebraria o disparo da cena.
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        /* jsdom não implementa */
       }
-      setSelected(drag.additive ? new Set([...drag.base, ...ids]) : ids);
-    };
-    const onUp = () => {
-      if (dragRef.current?.active) suppressClick.current = true;
-      dragRef.current = null;
-      setBox(null);
-      setDragging(false);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
-    return () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-    };
-  }, [dragging]);
+    }
+    event.preventDefault();
+    const left = Math.min(drag.startX, event.clientX);
+    const top = Math.min(drag.startY, event.clientY);
+    const right = Math.max(drag.startX, event.clientX);
+    const bottom = Math.max(drag.startY, event.clientY);
+    setBox({ left, top, width: right - left, height: bottom - top });
+    const ids = new Set<number>();
+    for (const element of gridRef.current?.querySelectorAll<HTMLElement>(
+      "[data-function-id]",
+    ) ?? []) {
+      const rect = element.getBoundingClientRect();
+      if (
+        rect.right >= left &&
+        rect.left <= right &&
+        rect.bottom >= top &&
+        rect.top <= bottom
+      ) {
+        const id = Number(element.dataset.functionId);
+        if (Number.isFinite(id)) ids.add(id);
+      }
+    }
+    setSelected(drag.additive ? new Set([...drag.base, ...ids]) : ids);
+  };
+  const onPointerUp = (event: React.PointerEvent) => {
+    if (!dragRef.current) return;
+    if (dragRef.current.active) suppressClick.current = true;
+    dragRef.current = null;
+    setBox(null);
+    setDragging(false);
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      /* sem captura */
+    }
+  };
+  const onPointerCancel = () => {
+    // Cancelado (ex.: soltou fora da janela): limpa a caixa e não suprime o
+    // clique seguinte.
+    dragRef.current = null;
+    setBox(null);
+    setDragging(false);
+  };
 
   // O host reemite console.list depois do add_page; a nova página é a última.
   useEffect(() => {
@@ -348,22 +333,12 @@ export function PlaybackGrid({
           +
         </button>
       </div>
-      {selectedFunctions.length > 0 && (
-        <BatchBar
-          selected={selectedFunctions}
-          pages={pages}
-          currentPage={pageId}
-          programmerValues={programmerValues}
-          client={client}
-          onClear={() => {
-            setSelected(new Set());
-            setAnchor(null);
-          }}
-        />
-      )}
       <div
         ref={gridRef}
         onPointerDown={startBox}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
         onClickCapture={(event) => {
           // Um arraste em caixa não pode disparar o clique da célula.
           if (!suppressClick.current) return;
@@ -417,6 +392,22 @@ export function PlaybackGrid({
           ),
         )}
       </div>
+      {/* Depois da grade (issue 22): aparecer/sumir não desloca as células. */}
+      {selectedFunctions.length > 0 && (
+        <BatchBar
+          selected={selectedFunctions}
+          functions={functions}
+          pages={pages}
+          faders={faders}
+          currentPage={pageId}
+          programmerValues={programmerValues}
+          client={client}
+          onClear={() => {
+            setSelected(new Set());
+            setAnchor(null);
+          }}
+        />
+      )}
       {box && (
         <div
           aria-hidden
@@ -437,13 +428,7 @@ export function PlaybackGrid({
           onMove={() => setMoving(menu.payload.slot)}
           onUnbind={
             explicit.get(menu.payload.fn.id) === menu.payload.slot
-              ? () =>
-                  client.send({
-                    cmd: "console.set_cell",
-                    page: pageId,
-                    slot: menu.payload.slot,
-                    function: null,
-                  })
+              ? () => unbindFunctions([menu.payload.fn], pages, client, { faders })
               : undefined
           }
           onClose={closeMenu}
@@ -545,6 +530,7 @@ function SceneCell({
       data-running={running}
       data-selected={selected}
       data-function-id={fn.id}
+      aria-pressed={selected}
       aria-label={`${fn.kind === "Scene" ? "Cena" : "Função"} ${number} ${fn.name}`}
       title={
         assigning
@@ -553,6 +539,13 @@ function SceneCell({
       }
       onContextMenu={onContext}
       onKeyDown={(event) => {
+        // Seleção por teclado (issue 23): Ctrl/Cmd+Espaço alterna a célula
+        // focada sem disparar a cena.
+        if ((event.metaKey || event.ctrlKey) && event.key === " ") {
+          event.preventDefault();
+          onSelect({ metaKey: true, ctrlKey: false, shiftKey: false } as React.MouseEvent);
+          return;
+        }
         // Teclado: Shift+F10 ou a tecla de menu abre as ações (item 7, issue 38).
         if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
           event.preventDefault();
@@ -843,7 +836,10 @@ function EmptyCell({
           } as React.MouseEvent);
         }
       }}
-      onClick={() => {
+      onClick={(event) => {
+        // Ctrl/Cmd/Shift são da seleção múltipla (issue 18): não abrem a
+        // nomeação da célula vazia.
+        if (event.metaKey || event.ctrlKey || event.shiftKey) return;
         if (assigning) return;
         if (moveArmed) {
           onMoveTo(index);

@@ -4,6 +4,7 @@
 import { useState } from "react";
 import type { EngineClient, FunctionInfo } from "../../protocol";
 import { Modal } from "../../setup/modals/Modal";
+import { ModalFooter } from "./fields";
 
 export function BatchRenameModal({
   functions,
@@ -33,23 +34,12 @@ export function BatchRenameModal({
       width="w-[460px]"
       onClose={onClose}
       footer={
-        <>
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-8 cursor-pointer rounded border border-line px-3 text-[9px] font-medium tracking-[0.08em] text-ink-label uppercase hover:border-hover"
-          >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            disabled={changed.length === 0}
-            onClick={apply}
-            className="h-8 cursor-pointer rounded bg-edit px-4 text-[9px] font-medium tracking-[0.08em] text-app uppercase disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            Renomear
-          </button>
-        </>
+        <ModalFooter
+          onCancel={onClose}
+          label="Renomear"
+          onApply={apply}
+          disabled={changed.length === 0}
+        />
       }
     >
       <div className="flex flex-wrap gap-4">

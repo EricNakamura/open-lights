@@ -5,6 +5,7 @@
 
 import { useState } from "react";
 import type {
+  ConsoleFaderInfo,
   ConsolePageInfo,
   EngineClient,
   FunctionInfo,
@@ -16,19 +17,26 @@ import { BatchMoveModal } from "../modals/BatchMoveModal";
 import { BatchRenameModal } from "../modals/BatchRenameModal";
 import { BatchTimesModal } from "../modals/BatchTimesModal";
 import { BatchValuesModal } from "../modals/BatchValuesModal";
+import { unbindFunctions } from "./unbind";
 
 type BatchModal = "times" | "values" | "rename" | "move" | "delete" | null;
 
 export function BatchBar({
   selected,
+  functions,
   pages,
+  faders,
   currentPage,
   programmerValues,
   client,
   onClear,
 }: {
   selected: FunctionInfo[];
+  /// Todas as funções do projeto (o "Mover para página" calcula os slots
+  /// visíveis do destino com o mesmo fill da grade — issue 17).
+  functions: FunctionInfo[];
   pages: ConsolePageInfo[];
+  faders: ConsoleFaderInfo[];
   currentPage: number;
   programmerValues: ProgrammerValue[];
   client: EngineClient;
@@ -40,21 +48,9 @@ export function BatchBar({
   const bound = new Set(pages.flatMap((page) => page.cells.map((cell) => cell.function)));
   const anyBound = selected.some((fn) => bound.has(fn.id));
 
-  // Desvincular: remove a função de todas as páginas (pode estar em mais de uma).
-  const unbind = () => {
-    for (const page of pages) {
-      for (const cell of page.cells) {
-        if (selected.some((fn) => fn.id === cell.function)) {
-          client.send({
-            cmd: "console.set_cell",
-            page: page.id,
-            slot: cell.slot,
-            function: null,
-          });
-        }
-      }
-    }
-  };
+  // Desvincular: remove a função de todas as páginas (pode estar em mais de
+  // uma) e dos faders (issue 21).
+  const unbind = () => unbindFunctions(selected, pages, client, { faders });
 
   const items: MenuItem[] = [
     { label: "Tempos…", onSelect: () => setModal("times") },
@@ -129,7 +125,8 @@ export function BatchBar({
       )}
       {modal === "move" && (
         <BatchMoveModal
-          functions={selected}
+          selected={selected}
+          functions={functions}
           pages={pages}
           currentPage={currentPage}
           client={client}

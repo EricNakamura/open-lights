@@ -94,6 +94,32 @@ function type(input: HTMLInputElement, value: string) {
   });
 }
 
+/// Layout fake 3 colunas × 2 linhas (100×100) para o arraste em caixa.
+function fakeRects(container: HTMLElement): HTMLElement[] {
+  const cells = [...container.querySelectorAll<HTMLElement>("[data-function-id]")];
+  cells.forEach((element, index) => {
+    const left = (index % 3) * 100;
+    const top = Math.floor(index / 3) * 100;
+    element.getBoundingClientRect = () =>
+      ({
+        left,
+        top,
+        right: left + 100,
+        bottom: top + 100,
+        width: 100,
+        height: 100,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect;
+  });
+  return cells;
+}
+
+function gridOf(container: HTMLElement): HTMLElement {
+  return container.querySelector("[data-function-id]")!.parentElement as HTMLElement;
+}
+
 describe("edição em lote (issue 15)", () => {
   it("Ctrl+clique seleciona sem disparar e mostra a barra de lote", () => {
     const { container, sent } = setup();
@@ -146,24 +172,8 @@ describe("edição em lote (issue 15)", () => {
 
   it("arrastar em caixa seleciona as células tocadas", () => {
     const { container } = setup();
-    const cells = [...container.querySelectorAll<HTMLElement>("[data-function-id]")];
-    // Layout fake: 3 colunas × 2 linhas, 100×100 cada.
-    cells.forEach((element, index) => {
-      const left = (index % 3) * 100;
-      const top = Math.floor(index / 3) * 100;
-      element.getBoundingClientRect = () =>
-        ({
-          left,
-          top,
-          right: left + 100,
-          bottom: top + 100,
-          width: 100,
-          height: 100,
-          x: left,
-          y: top,
-          toJSON: () => ({}),
-        }) as DOMRect;
-    });
+    const cells = fakeRects(container);
+    const grid = gridOf(container);
     // Caixa de (110,10) a (290,190): cobre as células 1, 2, 4 e 5.
     act(() => {
       cells[1].dispatchEvent(
@@ -176,10 +186,12 @@ describe("edição em lote (issue 15)", () => {
       );
     });
     act(() => {
-      window.dispatchEvent(new PointerEvent("pointermove", { clientX: 290, clientY: 190 }));
+      grid.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, clientX: 290, clientY: 190 }),
+      );
     });
     act(() => {
-      window.dispatchEvent(new PointerEvent("pointerup", {}));
+      grid.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
     });
     expect(container.textContent).toContain("4 selecionadas");
   });
@@ -187,23 +199,8 @@ describe("edição em lote (issue 15)", () => {
   it("arrastar em caixa com Ctrl soma à seleção", () => {
     const { container } = setup();
     ctrlClick(cell(container, "Cena 01 Cena A"));
-    const cells = [...container.querySelectorAll<HTMLElement>("[data-function-id]")];
-    cells.forEach((element, index) => {
-      const left = (index % 3) * 100;
-      const top = Math.floor(index / 3) * 100;
-      element.getBoundingClientRect = () =>
-        ({
-          left,
-          top,
-          right: left + 100,
-          bottom: top + 100,
-          width: 100,
-          height: 100,
-          x: left,
-          y: top,
-          toJSON: () => ({}),
-        }) as DOMRect;
-    });
+    const cells = fakeRects(container);
+    const grid = gridOf(container);
     // Caixa de (110,110) a (290,190): cobre as células 4 e 5, somando à A.
     act(() => {
       cells[4].dispatchEvent(
@@ -217,12 +214,63 @@ describe("edição em lote (issue 15)", () => {
       );
     });
     act(() => {
-      window.dispatchEvent(new PointerEvent("pointermove", { clientX: 290, clientY: 190 }));
+      grid.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, clientX: 290, clientY: 190 }),
+      );
     });
     act(() => {
-      window.dispatchEvent(new PointerEvent("pointerup", {}));
+      grid.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
     });
     expect(container.textContent).toContain("3 selecionadas");
+  });
+
+  it("arraste suprime o clique seguinte e pointercancel limpa a caixa", () => {
+    const { container, sent } = setup();
+    const cells = fakeRects(container);
+    const grid = gridOf(container);
+    act(() => {
+      cells[1].dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          button: 0,
+          clientX: 110,
+          clientY: 10,
+        }),
+      );
+    });
+    act(() => {
+      grid.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, clientX: 290, clientY: 190 }),
+      );
+    });
+    act(() => {
+      grid.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+    });
+    // O clique seguinte não dispara a cena.
+    act(() => cell(container, "Cena 01 Cena A").click());
+    expect(sent).not.toContainEqual({ cmd: "function.set_status", id: 1, status: "running" });
+
+    // pointercancel: limpa a caixa e não suprime o clique seguinte.
+    act(() => {
+      cells[1].dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          button: 0,
+          clientX: 110,
+          clientY: 10,
+        }),
+      );
+    });
+    act(() => {
+      grid.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, clientX: 290, clientY: 190 }),
+      );
+    });
+    act(() => {
+      grid.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true }));
+    });
+    act(() => cell(container, "Cena 01 Cena A").click());
+    expect(sent).toContainEqual({ cmd: "function.set_status", id: 1, status: "running" });
   });
 
   it("Tempos em lote envia function.set_speed para cada selecionada", () => {
@@ -262,7 +310,7 @@ describe("edição em lote (issue 15)", () => {
     expect(sent).toContainEqual({ cmd: "function.delete", id: 2 });
   });
 
-  it("Valores do programmer grava scene.set_value em cada cena", () => {
+  it("Valores do programmer grava um scene.set_values para as cenas", () => {
     const { container, sent } = setup();
     ctrlClick(cell(container, "Cena 01 Cena A"));
     ctrlClick(cell(container, "Cena 02 Cena B"));
@@ -270,31 +318,13 @@ describe("edição em lote (issue 15)", () => {
     act(() => menuItem(container, "Valores do programmer…").click());
     act(() => button(container, "Aplicar").click());
     expect(sent).toContainEqual({
-      cmd: "scene.set_value",
-      id: 1,
-      fixture: 0,
-      channel: 1,
-      value: 255,
+      cmd: "scene.set_values",
+      ids: [1, 2],
+      values: [{ fixture: 0, channel: 1, value: 255 }],
     });
-    expect(sent).toContainEqual({
-      cmd: "scene.set_value",
-      id: 2,
-      fixture: 0,
-      channel: 1,
-      value: 255,
-    });
+    expect(sent).not.toContainEqual(expect.objectContaining({ cmd: "scene.set_value" }));
   });
 
-  it("Mover para página vincula as selecionadas aos slots livres", () => {
-    const { container, sent } = setup();
-    ctrlClick(cell(container, "Cena 01 Cena A"));
-    ctrlClick(cell(container, "Cena 02 Cena B"));
-    openBatch(container);
-    act(() => menuItem(container, "Mover para página…").click());
-    act(() => button(container, "Mover").click());
-    expect(sent).toContainEqual({ cmd: "console.set_cell", page: 0, slot: 0, function: 1 });
-    expect(sent).toContainEqual({ cmd: "console.set_cell", page: 0, slot: 1, function: 2 });
-  });
 
   it("Desvincular remove as células das selecionadas", () => {
     const { container, sent, store } = setup();
@@ -319,5 +349,224 @@ describe("edição em lote (issue 15)", () => {
     act(() => menuItem(container, "Desvincular").click());
     expect(sent).toContainEqual({ cmd: "console.set_cell", page: 0, slot: 0, function: null });
     expect(sent).toContainEqual({ cmd: "console.set_cell", page: 0, slot: 1, function: null });
+  });
+
+  it("fill da página 0 ignora funções vinculadas em outras páginas (issue 16)", () => {
+    const { container, store } = setup();
+    act(() =>
+      store.apply({
+        event: "console.list",
+        pages: [
+          { id: 0, name: "", cells: [{ slot: 0, function: 1 }] },
+          { id: 1, name: "", cells: [] },
+        ],
+      }),
+    );
+    // A@0 explícito; B..F preenchem as lacunas.
+    expect(container.querySelector('[aria-label="Cena 01 Cena A"]')).toBeTruthy();
+
+    // Move A para a página 1 (o host reemite o console.list).
+    act(() =>
+      store.apply({
+        event: "console.list",
+        pages: [
+          { id: 0, name: "", cells: [] },
+          { id: 1, name: "", cells: [{ slot: 0, function: 1 }] },
+        ],
+      }),
+    );
+    // A não volta para a página 0 pelo fill; B assume a primeira lacuna.
+    expect(container.querySelector('[aria-label="Cena 01 Cena A"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Cena 01 Cena B"]')).toBeTruthy();
+
+    act(() => (container.querySelector('[aria-label="Próxima página"]') as HTMLElement).click());
+    expect(container.querySelector('[aria-label="Cena 01 Cena A"]')).toBeTruthy();
+  });
+
+  it("Mover para página usa os slots visíveis do destino (issue 17)", () => {
+    const { container, sent, store } = setup();
+    act(() =>
+      store.apply({
+        event: "functions.list",
+        functions: [
+          { id: 1, name: "Cena A", kind: "Scene", running: false },
+          { id: 2, name: "Cena B", kind: "Scene", running: false },
+          { id: 3, name: "Cena C", kind: "Scene", running: false },
+          { id: 4, name: "Cena D", kind: "Scene", running: false },
+        ],
+      }),
+    );
+    act(() =>
+      store.apply({
+        event: "console.list",
+        pages: [
+          { id: 0, name: "", cells: [] },
+          { id: 1, name: "", cells: [{ slot: 0, function: 4 }] },
+        ],
+      }),
+    );
+    // Página 0 mostra A@0, B@1, C@2 (D está na página 1).
+    expect(container.querySelector('[aria-label="Cena 03 Cena C"]')).toBeTruthy();
+
+    act(() => (container.querySelector('[aria-label="Próxima página"]') as HTMLElement).click());
+    ctrlClick(cell(container, "Cena 01 Cena D"));
+    openBatch(container);
+    act(() => menuItem(container, "Mover para página…").click());
+    const select = container.querySelector(
+      'select[aria-label="Página de destino"]',
+    ) as HTMLSelectElement;
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
+      setter.call(select, "0");
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    act(() => button(container, "Mover").click());
+    // Primeiro slot livre visível: 3 (A@0, B@1, C@2).
+    expect(sent).toContainEqual({ cmd: "console.set_cell", page: 0, slot: 3, function: 4 });
+    expect(sent).toContainEqual({ cmd: "console.set_cell", page: 1, slot: 0, function: null });
+
+    act(() =>
+      store.apply({
+        event: "console.list",
+        pages: [
+          { id: 0, name: "", cells: [{ slot: 3, function: 4 }] },
+          { id: 1, name: "", cells: [] },
+        ],
+      }),
+    );
+    act(() => (container.querySelector('[aria-label="Página anterior"]') as HTMLElement).click());
+    expect(container.querySelector('[aria-label="Cena 01 Cena A"]')).toBeTruthy();
+    expect(container.querySelector('[aria-label="Cena 02 Cena B"]')).toBeTruthy();
+    expect(container.querySelector('[aria-label="Cena 03 Cena C"]')).toBeTruthy();
+    expect(container.querySelector('[aria-label="Cena 04 Cena D"]')).toBeTruthy();
+  });
+
+  it("Mover para a própria página desabilita quando já estão visíveis (issue 17)", () => {
+    const { container } = setup();
+    ctrlClick(cell(container, "Cena 02 Cena B"));
+    openBatch(container);
+    act(() => menuItem(container, "Mover para página…").click());
+    expect(container.textContent).toContain("As selecionadas já estão nesta página.");
+    expect((button(container, "Mover") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("Mover desabilita quando o destino não tem slots livres (issue 17)", () => {
+    const { container, store } = setup();
+    const functions = Array.from({ length: 49 }, (_, index) => ({
+      id: index + 1,
+      name: `Cena ${index + 1}`,
+      kind: "Scene" as const,
+      running: false,
+    }));
+    act(() => store.apply({ event: "functions.list", functions }));
+    act(() =>
+      store.apply({
+        event: "console.list",
+        pages: [
+          {
+            id: 0,
+            name: "",
+            cells: Array.from({ length: 48 }, (_, slot) => ({ slot, function: slot + 1 })),
+          },
+          { id: 1, name: "", cells: [{ slot: 0, function: 49 }] },
+        ],
+      }),
+    );
+    act(() => (container.querySelector('[aria-label="Próxima página"]') as HTMLElement).click());
+    ctrlClick(cell(container, "Cena 01 Cena 49"));
+    openBatch(container);
+    act(() => menuItem(container, "Mover para página…").click());
+    const select = container.querySelector(
+      'select[aria-label="Página de destino"]',
+    ) as HTMLSelectElement;
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
+      setter.call(select, "0");
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(container.textContent).toContain("Sem slots livres suficientes nesta página.");
+    expect((button(container, "Mover") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("Ctrl/Shift na célula vazia não abre a nomeação (issue 18)", () => {
+    const { container, sent } = setup();
+    ctrlClick(cell(container, "Cena 01 Cena A"));
+    act(() =>
+      cell(container, "Célula 07 vazia").dispatchEvent(
+        new MouseEvent("click", { bubbles: true, shiftKey: true }),
+      ),
+    );
+    expect(container.querySelector('[aria-label="Nome da célula 07"]')).toBeNull();
+    expect(sent).not.toContainEqual(expect.objectContaining({ cmd: "scene.create" }));
+    expect(container.textContent).toContain("1 selecionada");
+  });
+
+  it("Desvincular limpa também os faders (issue 21)", () => {
+    const { container, sent, store } = setup();
+    act(() =>
+      store.apply({
+        event: "console.list",
+        pages: [{ id: 0, name: "", cells: [{ slot: 0, function: 1 }] }],
+        faders: [{ slot: 2, function: 1, mode: "intensity", value: 0 }],
+      }),
+    );
+    ctrlClick(cell(container, "Cena 01 Cena A"));
+    openBatch(container);
+    act(() => menuItem(container, "Desvincular").click());
+    expect(sent).toContainEqual({ cmd: "console.set_cell", page: 0, slot: 0, function: null });
+    expect(sent).toContainEqual({
+      cmd: "console.set_fader",
+      slot: 2,
+      function: null,
+      mode: "intensity",
+    });
+  });
+
+  it("Desvincular pelo menu da célula limpa célula e fader (issue 21)", () => {
+    const { container, sent, store } = setup();
+    act(() =>
+      store.apply({
+        event: "console.list",
+        pages: [{ id: 0, name: "", cells: [{ slot: 0, function: 1 }] }],
+        faders: [{ slot: 2, function: 1, mode: "intensity", value: 0 }],
+      }),
+    );
+    act(() =>
+      cell(container, "Cena 01 Cena A").dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      ),
+    );
+    act(() => menuItem(container, "Desvincular").click());
+    expect(sent).toContainEqual({ cmd: "console.set_cell", page: 0, slot: 0, function: null });
+    expect(sent).toContainEqual({
+      cmd: "console.set_fader",
+      slot: 2,
+      function: null,
+      mode: "intensity",
+    });
+  });
+
+  it("a barra de lote fica depois da grade (issue 22)", () => {
+    const { container } = setup();
+    ctrlClick(cell(container, "Cena 01 Cena A"));
+    const gridCell = container.querySelector("[data-function-id]")!;
+    const batchButton = container.querySelector('button[aria-label="Menu de lote"]')!;
+    expect(
+      gridCell.compareDocumentPosition(batchButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("seleção acessível: aria-pressed e Ctrl+Espaço (issue 23)", () => {
+    const { container, sent } = setup();
+    expect(cell(container, "Cena 01 Cena A").getAttribute("aria-pressed")).toBe("false");
+    ctrlClick(cell(container, "Cena 01 Cena A"));
+    expect(cell(container, "Cena 01 Cena A").getAttribute("aria-pressed")).toBe("true");
+    act(() =>
+      cell(container, "Cena 01 Cena A").dispatchEvent(
+        new KeyboardEvent("keydown", { key: " ", ctrlKey: true, bubbles: true }),
+      ),
+    );
+    expect(cell(container, "Cena 01 Cena A").getAttribute("aria-pressed")).toBe("false");
+    expect(sent).not.toContainEqual({ cmd: "function.set_status", id: 1, status: "running" });
   });
 });

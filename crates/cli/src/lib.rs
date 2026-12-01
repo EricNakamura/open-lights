@@ -19,10 +19,12 @@ use openlights_engine::mastertimer::{MasterTimer, Mode};
 use openlights_engine::rgbmatrix::ScriptCache;
 use openlights_engine::workspace::{FunctionKind, Workspace};
 use openlights_protocol::dispatch::{EditRequest, programmer_state};
-use openlights_protocol::schema::{FixtureCapabilityEdit, FixtureChannelEdit, FixtureDefEdit, FixtureModeEdit};
+use openlights_protocol::schema::{
+    FixtureCapabilityEdit, FixtureChannelEdit, FixtureDefEdit, FixtureModeEdit,
+};
 use openlights_protocol::{
-    dispatch::patch_universes_info, CommandLog, DispatchContext, Event, ProjectRequest,
-    ProtocolServer, apply_command_ctx,
+    CommandLog, DispatchContext, Event, ProjectRequest, ProtocolServer, apply_command_ctx,
+    dispatch::patch_universes_info,
 };
 
 #[derive(Debug, Clone)]
@@ -268,9 +270,7 @@ fn fixture_def_edit(def: &openlights_engine::fixture_def::FixtureDef) -> Fixture
                     match element.name.as_str() {
                         "Group" => {
                             group = Some(element.text().trim().to_string());
-                            byte = element
-                                .attr("Byte")
-                                .and_then(|value| value.parse().ok());
+                            byte = element.attr("Byte").and_then(|value| value.parse().ok());
                         }
                         "Colour" => colour = Some(element.text().trim().to_string()),
                         "Capability" => capabilities.push(FixtureCapabilityEdit {
@@ -286,9 +286,8 @@ fn fixture_def_edit(def: &openlights_engine::fixture_def::FixtureDef) -> Fixture
                                 .unwrap_or(0),
                         }),
                         "ChannelModifier" => {
-                            if let Some(modifier) = element
-                                .attr("Modifier")
-                                .or_else(|| element.attr("Type"))
+                            if let Some(modifier) =
+                                element.attr("Modifier").or_else(|| element.attr("Type"))
                             {
                                 modifiers.push(modifier.to_string());
                             }
@@ -299,7 +298,10 @@ fn fixture_def_edit(def: &openlights_engine::fixture_def::FixtureDef) -> Fixture
                 FixtureChannelEdit {
                     name: channel.name.clone(),
                     preset: channel.preset.clone(),
-                    default: channel.default.as_deref().and_then(|value| value.parse().ok()),
+                    default: channel
+                        .default
+                        .as_deref()
+                        .and_then(|value| value.parse().ok()),
                     group,
                     colour,
                     byte,
@@ -313,7 +315,10 @@ fn fixture_def_edit(def: &openlights_engine::fixture_def::FixtureDef) -> Fixture
             .modes
             .iter()
             .map(|mode| {
-                let focus = mode.physical.as_ref().and_then(|physical| physical.child("Focus"));
+                let focus = mode
+                    .physical
+                    .as_ref()
+                    .and_then(|physical| physical.child("Focus"));
                 FixtureModeEdit {
                     name: mode.name.clone(),
                     channels: mode.channels.iter().map(|(_, name)| name.clone()).collect(),
@@ -379,12 +384,9 @@ fn fixture_def_build(
         }
         let mut children: Vec<Node> = Vec::new();
         if preset.is_none() {
-            let group = channel
-                .group
-                .as_deref()
-                .unwrap_or("Nothing");
-            let group = group_from_name(group)
-                .ok_or_else(|| format!("grupo desconhecido: {group}"))?;
+            let group = channel.group.as_deref().unwrap_or("Nothing");
+            let group =
+                group_from_name(group).ok_or_else(|| format!("grupo desconhecido: {group}"))?;
             let mut element = Element::new("Group");
             element
                 .attrs
@@ -412,7 +414,11 @@ fn fixture_def_build(
                 element
                     .attrs
                     .push(("Max".into(), capability.max.to_string()));
-                if let Some(preset) = capability.preset.as_deref().filter(|preset| !preset.is_empty()) {
+                if let Some(preset) = capability
+                    .preset
+                    .as_deref()
+                    .filter(|preset| !preset.is_empty())
+                {
                     element.attrs.push(("Preset".into(), preset.to_string()));
                 }
                 element.children.push(Node::Text(capability.name.clone()));
@@ -425,7 +431,9 @@ fn fixture_def_build(
                 continue;
             }
             let mut element = Element::new("ChannelModifier");
-            element.attrs.push(("Modifier".into(), modifier.to_string()));
+            element
+                .attrs
+                .push(("Modifier".into(), modifier.to_string()));
             children.push(Node::Element(element));
         }
         channels.push(Channel {
@@ -466,9 +474,8 @@ fn fixture_def_build(
                 }
             }
         }
-        let original_mode = original.and_then(|def| {
-            def.modes.iter().find(|original| original.name == name)
-        });
+        let original_mode =
+            original.and_then(|def| def.modes.iter().find(|original| original.name == name));
         let mut physical = original_mode.and_then(|mode| mode.physical.clone());
         if original_mode.is_none() || mode.pan_max.is_some() || mode.tilt_max.is_some() {
             let mut element = physical.take().unwrap_or_else(|| Element::new("Physical"));
@@ -545,17 +552,17 @@ fn fixture_def_save(
     let original = edit
         .source
         .as_deref()
-        .and_then(|source| defs.values().find(|def| def.source.as_deref() == Some(source)))
+        .and_then(|source| {
+            defs.values()
+                .find(|def| def.source.as_deref() == Some(source))
+        })
         .or_else(|| defs.get(&(edit.manufacturer.clone(), edit.model.clone())));
-    if let Some(((manufacturer, model), existing)) = defs
-        .iter()
-        .find(|((manufacturer, model), _)| {
+    if let Some(((manufacturer, model), existing)) =
+        defs.iter().find(|((manufacturer, model), _)| {
             *manufacturer == edit.manufacturer && *model == edit.model
         })
     {
-        if original.map(|def| def.source.as_deref())
-            != Some(existing.source.as_deref())
-        {
+        if original.map(|def| def.source.as_deref()) != Some(existing.source.as_deref()) {
             return error(format!(
                 "já existe uma definição {manufacturer}/{model} (edite a existente)"
             ));
@@ -674,7 +681,10 @@ fn fixture_def_meta(fixtures_dir: Option<&str>) -> Event {
             .map(|preset| openlights_protocol::schema::FixturePresetInfo {
                 name: preset.name.to_string(),
                 group: preset.group.as_str().to_string(),
-                colour: preset.colour.and_then(|colour| colour.as_str()).map(String::from),
+                colour: preset
+                    .colour
+                    .and_then(|colour| colour.as_str())
+                    .map(String::from),
             })
             .collect(),
         groups: [
@@ -694,8 +704,8 @@ fn fixture_def_meta(fixtures_dir: Option<&str>) -> Event {
         .map(String::from)
         .to_vec(),
         colours: [
-            "Red", "Green", "Blue", "Cyan", "Magenta", "Yellow", "Amber", "White", "UV",
-            "Lime", "Indigo",
+            "Red", "Green", "Blue", "Cyan", "Magenta", "Yellow", "Amber", "White", "UV", "Lime",
+            "Indigo",
         ]
         .map(String::from)
         .to_vec(),
@@ -706,7 +716,6 @@ fn fixture_def_meta(fixtures_dir: Option<&str>) -> Event {
         fixtures_dir: fixtures_dir.map(str::to_string),
     }
 }
-
 
 #[allow(clippy::too_many_arguments)]
 fn run_loop(
@@ -786,7 +795,11 @@ fn run_loop(
                     }
                     let text = serde_json::to_string(event).unwrap_or_default();
                     let short: String = text.chars().take(400).collect();
-                    let ellipsis = if text.chars().count() > 400 { "…" } else { "" };
+                    let ellipsis = if text.chars().count() > 400 {
+                        "…"
+                    } else {
+                        ""
+                    };
                     eprintln!("[event] {short}{ellipsis}");
                 }
             }
@@ -995,16 +1008,24 @@ fn generate_cue_list(
         ("fade_out", "0"),
         ("duration", "0"),
     ] {
-        if let Err(cause) = apply(edit::chaser_set_property(workspace, chaser, property, value)) {
+        if let Err(cause) = apply(edit::chaser_set_property(
+            workspace, chaser, property, value,
+        )) {
             return error(cause);
         }
     }
 
     let existing_bound = workspace.engine.console_pages.iter().find_map(|page| {
         page.children_named("Cell").find_map(|cell| {
-            (cell.attr("Function").and_then(|value| value.parse::<u32>().ok()) == Some(chaser))
-                .then(|| cell.attr("Slot").and_then(|value| value.parse::<u32>().ok()))
-                .flatten()
+            (cell
+                .attr("Function")
+                .and_then(|value| value.parse::<u32>().ok())
+                == Some(chaser))
+            .then(|| {
+                cell.attr("Slot")
+                    .and_then(|value| value.parse::<u32>().ok())
+            })
+            .flatten()
         })
     });
     let mut bound = existing_bound;
@@ -1013,11 +1034,12 @@ fn generate_cue_list(
             .engine
             .console_pages
             .iter()
-            .filter(|page| {
-                page.attr("ID").and_then(|value| value.parse::<u32>().ok()) == Some(0)
-            })
+            .filter(|page| page.attr("ID").and_then(|value| value.parse::<u32>().ok()) == Some(0))
             .flat_map(|page| page.children_named("Cell"))
-            .filter_map(|cell| cell.attr("Slot").and_then(|value| value.parse::<u32>().ok()))
+            .filter_map(|cell| {
+                cell.attr("Slot")
+                    .and_then(|value| value.parse::<u32>().ok())
+            })
             .collect();
         if let Some(slot) = (0..edit::CONSOLE_SLOTS).find(|slot| !used.contains(slot)) {
             if edit::console_set_cell(workspace, 0, slot, Some(chaser)).is_ok() {
@@ -1316,6 +1338,23 @@ fn apply_edit_with_dirs(
             }
             Err(edit_error) => error(edit_error.to_string()),
         },
+        EditRequest::SceneSetValues { scenes, values } => {
+            // Um reload por cena (não por par) e um `scene_state` por cena.
+            let mut events = Vec::new();
+            for scene in scenes {
+                for &(fixture, channel, value) in &values {
+                    if let Err(edit_error) =
+                        edit::scene_set_value(workspace, scene, fixture, channel, value)
+                    {
+                        events.extend(error(edit_error.to_string()));
+                    }
+                }
+                timer.reload_scene(&function_element(workspace, scene));
+                timer.set_project_dirty(true);
+                events.push(scene_state(timer, scene));
+            }
+            events
+        }
         EditRequest::SceneRemoveValue {
             scene,
             fixture,
@@ -1401,29 +1440,35 @@ fn apply_edit_with_dirs(
                 Err(edit_error) => error(edit_error.to_string()),
             }
         }
-        EditRequest::EfxSetProperty { id, property, value } => {
-            match edit::efx_set_property(workspace, id, &property, &value) {
-                Ok(()) => {
-                    timer.reload_efx(&function_element(workspace, id));
-                    timer.set_project_dirty(true);
-                    vec![openlights_protocol::dispatch::efx_state(
-                        timer.efx_template(id).expect("EFX recém-carregado"),
-                    )]
-                }
-                Err(edit_error) => error(edit_error.to_string()),
+        EditRequest::EfxSetProperty {
+            id,
+            property,
+            value,
+        } => match edit::efx_set_property(workspace, id, &property, &value) {
+            Ok(()) => {
+                timer.reload_efx(&function_element(workspace, id));
+                timer.set_project_dirty(true);
+                vec![openlights_protocol::dispatch::efx_state(
+                    timer.efx_template(id).expect("EFX recém-carregado"),
+                )]
             }
-        }
-        EditRequest::ChaserSetProperty { id, property, value } => {
-            match edit::chaser_set_property(workspace, id, &property, &value) {
-                Ok(()) => {
-                    timer.reload_chaser(&function_element(workspace, id));
-                    timer.set_project_dirty(true);
-                    vec![openlights_protocol::dispatch::chaser_state_info(&timer, id)
-                        .expect("cue list recém-carregado")]
-                }
-                Err(edit_error) => error(edit_error.to_string()),
+            Err(edit_error) => error(edit_error.to_string()),
+        },
+        EditRequest::ChaserSetProperty {
+            id,
+            property,
+            value,
+        } => match edit::chaser_set_property(workspace, id, &property, &value) {
+            Ok(()) => {
+                timer.reload_chaser(&function_element(workspace, id));
+                timer.set_project_dirty(true);
+                vec![
+                    openlights_protocol::dispatch::chaser_state_info(&timer, id)
+                        .expect("cue list recém-carregado"),
+                ]
             }
-        }
+            Err(edit_error) => error(edit_error.to_string()),
+        },
         EditRequest::ChaserCreate { name } => {
             let id = edit::chaser_create(workspace, &name);
             timer.reload_chaser(&function_element(workspace, id));
@@ -1446,8 +1491,10 @@ fn apply_edit_with_dirs(
                 Ok(_) => {
                     timer.reload_chaser(&function_element(workspace, id));
                     timer.set_project_dirty(true);
-                    vec![openlights_protocol::dispatch::chaser_state_info(&timer, id)
-                        .expect("cue list recém-carregado")]
+                    vec![
+                        openlights_protocol::dispatch::chaser_state_info(&timer, id)
+                            .expect("cue list recém-carregado"),
+                    ]
                 }
                 Err(edit_error) => error(edit_error.to_string()),
             }
@@ -1457,8 +1504,10 @@ fn apply_edit_with_dirs(
                 Ok(()) => {
                     timer.reload_chaser(&function_element(workspace, id));
                     timer.set_project_dirty(true);
-                    vec![openlights_protocol::dispatch::chaser_state_info(&timer, id)
-                        .expect("cue list recém-carregado")]
+                    vec![
+                        openlights_protocol::dispatch::chaser_state_info(&timer, id)
+                            .expect("cue list recém-carregado"),
+                    ]
                 }
                 Err(edit_error) => error(edit_error.to_string()),
             }
@@ -1468,8 +1517,10 @@ fn apply_edit_with_dirs(
                 Ok(()) => {
                     timer.reload_chaser(&function_element(workspace, id));
                     timer.set_project_dirty(true);
-                    vec![openlights_protocol::dispatch::chaser_state_info(&timer, id)
-                        .expect("cue list recém-carregado")]
+                    vec![
+                        openlights_protocol::dispatch::chaser_state_info(&timer, id)
+                            .expect("cue list recém-carregado"),
+                    ]
                 }
                 Err(edit_error) => error(edit_error.to_string()),
             }
@@ -1485,8 +1536,10 @@ fn apply_edit_with_dirs(
             Ok(()) => {
                 timer.reload_chaser(&function_element(workspace, id));
                 timer.set_project_dirty(true);
-                vec![openlights_protocol::dispatch::chaser_state_info(&timer, id)
-                    .expect("cue list recém-carregado")]
+                vec![
+                    openlights_protocol::dispatch::chaser_state_info(&timer, id)
+                        .expect("cue list recém-carregado"),
+                ]
             }
             Err(edit_error) => error(edit_error.to_string()),
         },
@@ -1664,11 +1717,16 @@ fn apply_edit_with_dirs(
                             .fixture_groups
                             .iter()
                             .find(|element| {
-                                element.attr("ID").and_then(|v| v.parse::<u32>().ok()) == Some(group_id)
+                                element.attr("ID").and_then(|v| v.parse::<u32>().ok())
+                                    == Some(group_id)
                             })
                             .map(openlights_engine::doc::fixture_group_from_element)
                             .map(|typed| {
-                                typed.heads.iter().map(|head| head.fixture).collect::<Vec<u32>>()
+                                typed
+                                    .heads
+                                    .iter()
+                                    .map(|head| head.fixture)
+                                    .collect::<Vec<u32>>()
                             });
                         match current {
                             Some(mut ids) => {
@@ -1802,7 +1860,8 @@ fn apply_edit_with_dirs(
         EditRequest::PaletteCapture { group, name } => {
             palette_capture(workspace, timer, &group, &name)
         }
-        EditRequest::PaletteRename { id, name } => match edit::palette_rename(workspace, id, &name) {
+        EditRequest::PaletteRename { id, name } => match edit::palette_rename(workspace, id, &name)
+        {
             Ok(()) => {
                 timer.set_project_dirty(true);
                 vec![palettes_list(workspace)]
@@ -2131,8 +2190,7 @@ fn palette_capture(
             let only_dimmer = page.attributes.iter().all(|entry| {
                 matches!(entry.attribute, Attribute::Dimmer | Attribute::MasterDimmer)
             });
-            let level =
-                value_of(Attribute::Dimmer).or_else(|| value_of(Attribute::MasterDimmer));
+            let level = value_of(Attribute::Dimmer).or_else(|| value_of(Attribute::MasterDimmer));
             if only_dimmer {
                 if let Some(level) = level {
                     native = Some(("Dimmer", percent_to_dmx(level).to_string()));
@@ -2335,19 +2393,14 @@ fn dmx_dump(
 /// Relatório do wizard de cenas: o que cada grupo permite gerar (atributos
 /// reais) e os scripts de matriz disponíveis. Pedido ao host (`query.scene_wizard`).
 fn scene_wizard_report(timer: &MasterTimer, scripts: &ScriptCache) -> Event {
-    let groups: Vec<openlights_engine::doc::FixtureGroup> =
-        timer.doc.fixture_groups().to_vec();
+    let groups: Vec<openlights_engine::doc::FixtureGroup> = timer.doc.fixture_groups().to_vec();
     let existing = wizard_group_infos(&openlights_engine::scene_wizard::inspect(
-        &timer.doc,
-        &groups,
-        false,
+        &timer.doc, &groups, false,
     ));
     let suggested = if groups.is_empty() {
         let suggested = openlights_engine::scene_wizard::suggested_groups(&timer.doc);
         wizard_group_infos(&openlights_engine::scene_wizard::inspect(
-            &timer.doc,
-            &suggested,
-            false,
+            &timer.doc, &suggested, false,
         ))
     } else {
         Vec::new()
@@ -2564,9 +2617,7 @@ fn find_function(workspace: &Workspace, name: &str, kind: FunctionKind) -> Optio
         .engine
         .functions
         .iter()
-        .find(|function| {
-            function.kind == kind && function.element.attr("Name") == Some(name)
-        })
+        .find(|function| function.kind == kind && function.element.attr("Name") == Some(name))
         .map(|function| function.id())
 }
 
@@ -2581,9 +2632,9 @@ fn bind_function(workspace: &mut Workspace, base: &str, function: u32) {
             Some(page) => page,
             None => edit::console_add_page_named(workspace, &name),
         };
-        if let Some(slot) = (0..edit::CONSOLE_SLOTS).find(|slot| {
-            edit::console_cell_function(workspace, page, *slot).is_none()
-        }) {
+        if let Some(slot) = (0..edit::CONSOLE_SLOTS)
+            .find(|slot| edit::console_cell_function(workspace, page, *slot).is_none())
+        {
             let _ = edit::console_set_cell(workspace, page, slot, Some(function));
             return;
         }
@@ -3523,9 +3574,7 @@ mod tests {
 
     #[test]
     fn generate_cue_list_creates_scenes_chaser_and_binds() {
-        use openlights_protocol::schema::{
-            CueLook, MatricksDirection, MatricksInfo,
-        };
+        use openlights_protocol::schema::{CueLook, MatricksDirection, MatricksInfo};
         let mut workspace = legacy_workspace();
         let mut defs = FixtureDefCache::new();
         let scripts = ScriptCache::default();
@@ -3584,12 +3633,14 @@ mod tests {
         let chaser = timer.chaser_template(generated.0).unwrap();
         assert_eq!(chaser.steps.len(), 4);
         assert!(workspace.save().contains("<Function ID=\""));
-        assert!(workspace
-            .engine
-            .functions
-            .iter()
-            .any(|function| function.kind == FunctionKind::Chaser
-                && function.element.attr("Name") == Some("Matricks Test")));
+        assert!(
+            workspace
+                .engine
+                .functions
+                .iter()
+                .any(|function| function.kind == FunctionKind::Chaser
+                    && function.element.attr("Name") == Some("Matricks Test"))
+        );
 
         // Re-run: reusa o Chaser e as Scenes (mesmo id, mesmos passos).
         let events = run_project_request(
@@ -3705,10 +3756,7 @@ mod tests {
             "as duas definições da biblioteca deveriam carregar"
         );
         assert_eq!(
-            defs.get(&("Std".into(), "Lamp".into()))
-                .unwrap()
-                .channels[0]
-                .name,
+            defs.get(&("Std".into(), "Lamp".into())).unwrap().channels[0].name,
             "User",
             "o diretório do usuário deveria vencer a biblioteca padrão"
         );
@@ -3809,7 +3857,12 @@ mod tests {
                 },
                 FixtureModeEdit {
                     name: "4ch".into(),
-                    channels: vec!["Pan".into(), "Tilt".into(), "Dimmer".into(), "Shutter".into()],
+                    channels: vec![
+                        "Pan".into(),
+                        "Tilt".into(),
+                        "Dimmer".into(),
+                        "Shutter".into(),
+                    ],
                     heads: vec![vec![0, 1, 2, 3]],
                     pan_max: Some(540.0),
                     tilt_max: Some(270.0),
@@ -3826,7 +3879,9 @@ mod tests {
             &edit,
         );
         assert!(
-            !events.iter().any(|event| matches!(event, Event::Error { .. })),
+            !events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. })),
             "{events:?}"
         );
         let path = dir.join("Open - Test Head.qxf");
@@ -3838,7 +3893,9 @@ mod tests {
         assert!(content.contains("<Channel Name=\"Pan\" Preset=\"PositionPan\"/>"));
         assert!(content.contains("<Channel Name=\"Shutter\">"));
         assert!(content.contains("<Group Byte=\"0\">Shutter</Group>"));
-        assert!(content.contains("<Capability Min=\"11\" Max=\"255\" Preset=\"StrobeSlowToFast\">Strobe</Capability>"));
+        assert!(content.contains(
+            "<Capability Min=\"11\" Max=\"255\" Preset=\"StrobeSlowToFast\">Strobe</Capability>"
+        ));
         assert!(content.contains("<Mode Name=\"4ch\">"));
         let compact: String = content.split_whitespace().collect();
         assert!(compact.contains("<Head><Channel>0</Channel><Channel>1</Channel><Channel>2</Channel><Channel>3</Channel></Head>"));
@@ -3870,7 +3927,11 @@ mod tests {
             None,
             &edited,
         );
-        assert!(!events.iter().any(|event| matches!(event, Event::Error { .. })));
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
         // Sobrescreve o mesmo arquivo (source preservado), não cria duplicata.
         let content = std::fs::read_to_string(&path).unwrap();
         assert!(content.contains("<Model>Test Head 2</Model>"));
@@ -3897,7 +3958,11 @@ mod tests {
             "Open",
             "Test Head 2",
         );
-        assert!(events.iter().any(|event| matches!(event, Event::Error { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
 
         // Sem fixture patchada, apaga o arquivo e recarrega o catálogo.
         let events = fixture_def_delete(
@@ -3910,7 +3975,12 @@ mod tests {
             "Open",
             "Test Head 2",
         );
-        assert!(!events.iter().any(|event| matches!(event, Event::Error { .. })), "{events:?}");
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. })),
+            "{events:?}"
+        );
         assert!(!path.exists(), "o .qxf deveria ter sido apagado");
         assert!(defs.is_empty(), "o catálogo deveria estar vazio");
 
@@ -3926,7 +3996,11 @@ mod tests {
             None,
             &invalid,
         );
-        assert!(events.iter().any(|event| matches!(event, Event::Error { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -3963,7 +4037,11 @@ mod tests {
         }
 
         let events = palette_capture(&mut workspace, &mut timer, "Position", "Posição 1");
-        assert!(events.iter().any(|event| matches!(event, Event::PalettesList { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::PalettesList { .. }))
+        );
         let position = workspace
             .engine
             .palettes
@@ -3987,17 +4065,60 @@ mod tests {
         assert_eq!(attribute.attr("Value"), Some("50.2"));
 
         // Aplicar a paleta capturada resolve o atributo (Focus 128).
-        let values =
-            openlights_engine::palette::Palette::from_element(focus)
-                .unwrap()
-                .values_from_fixtures(&timer.doc, &[0]);
-        assert!(values.iter().any(|value| value.channel == 3 && value.value == 128));
+        let values = openlights_engine::palette::Palette::from_element(focus)
+            .unwrap()
+            .values_from_fixtures(&timer.doc, &[0]);
+        assert!(
+            values
+                .iter()
+                .any(|value| value.channel == 3 && value.value == 128)
+        );
 
         // Round-trip do bloco.
         let saved = workspace.save();
         assert!(saved.contains("<AttributeValues>"));
         assert_eq!(Workspace::load(&saved).unwrap().save(), saved);
         let _ = edit::palette_delete(&mut workspace, 9999); // no-op silencioso
+    }
+
+    /// Issue 19: `scene.set_values` grava todos os pares e emite um
+    /// `scene_state` por cena (não por par).
+    #[test]
+    fn scene_set_values_writes_all_pairs_and_emits_one_state_per_scene() {
+        let mut workspace = legacy_workspace();
+        let mut defs = FixtureDefCache::new();
+        let scripts = ScriptCache::default();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+
+        let first = edit::scene_create(&mut workspace, "Primeira");
+        let second = edit::scene_create(&mut workspace, "Segunda");
+
+        let events = apply_edit(
+            EditRequest::SceneSetValues {
+                scenes: vec![first, second],
+                values: vec![(0, 1, 10), (0, 2, 20)],
+            },
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
+
+        for scene in [first, second] {
+            let element = function_element(&workspace, scene);
+            let fixture_val = element
+                .children_named("FixtureVal")
+                .find(|node| node.attr("ID") == Some("0"))
+                .expect("FixtureVal");
+            assert_eq!(fixture_val.text(), "1,10,2,20");
+        }
+        let states = events
+            .iter()
+            .filter(|event| matches!(event, Event::SceneState { .. }))
+            .count();
+        assert_eq!(states, 2);
+        assert!(timer.project_dirty());
     }
 
     /// Issue 13: STORE em célula vazia cria a cena e vincula.
@@ -4199,7 +4320,10 @@ mod tests {
             })
             .expect("matriz animada");
         assert_eq!(
-            matrix.element.child("FixtureGroup").map(|group| group.text()),
+            matrix
+                .element
+                .child("FixtureGroup")
+                .map(|group| group.text()),
             Some("3".into())
         );
         assert!(timer.matrix_template(matrix.id()).is_some());
@@ -4215,20 +4339,33 @@ mod tests {
                 .sum()
         };
         let bound = cells(&workspace);
-        apply_edit(request, &mut workspace, &mut timer, &mut defs, &scripts, None);
+        apply_edit(
+            request,
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
         assert_eq!(workspace.engine.functions.len(), functions);
         assert_eq!(cells(&workspace), bound);
 
         // Eventos para a UI.
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, Event::GroupsList { .. })));
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, Event::FunctionsList { .. })));
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, Event::ConsoleList { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::GroupsList { .. }))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::FunctionsList { .. }))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::ConsoleList { .. }))
+        );
     }
 
     /// Relatório do wizard: atributos por grupo, matriz e scripts disponíveis.
@@ -4511,7 +4648,11 @@ mod tests {
             &scripts,
             None,
         );
-        assert!(!events.iter().any(|event| matches!(event, Event::Error { .. })));
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
         let fixture = workspace
             .engine
             .fixtures

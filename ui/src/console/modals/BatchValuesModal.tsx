@@ -1,9 +1,10 @@
 //! Valores em lote (issue 15): grava os valores staged do programmer nas cenas
-//! selecionadas. Cada par fixture/canal vira um `scene.set_value` por cena — o
-//! que não está no programmer fica como está na cena (merge).
+//! selecionadas. Um único `scene.set_values` (issue 19) — o host emite um
+//! `scene_state` por cena; o que não está no programmer fica como está (merge).
 
 import type { EngineClient, ProgrammerValue } from "../../protocol";
 import { Modal } from "../../setup/modals/Modal";
+import { ModalFooter } from "./fields";
 
 export function BatchValuesModal({
   sceneIds,
@@ -18,17 +19,7 @@ export function BatchValuesModal({
 }) {
   const canApply = sceneIds.length > 0 && values.length > 0;
   const apply = () => {
-    for (const id of sceneIds) {
-      for (const value of values) {
-        client.send({
-          cmd: "scene.set_value",
-          id,
-          fixture: value.fixture,
-          channel: value.channel,
-          value: value.value,
-        });
-      }
-    }
+    client.send({ cmd: "scene.set_values", ids: sceneIds, values });
     onClose();
   };
   return (
@@ -37,23 +28,7 @@ export function BatchValuesModal({
       width="w-[460px]"
       onClose={onClose}
       footer={
-        <>
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-8 cursor-pointer rounded border border-line px-3 text-[9px] font-medium tracking-[0.08em] text-ink-label uppercase hover:border-hover"
-          >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            disabled={!canApply}
-            onClick={apply}
-            className="h-8 cursor-pointer rounded bg-edit px-4 text-[9px] font-medium tracking-[0.08em] text-app uppercase disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            Aplicar
-          </button>
-        </>
+        <ModalFooter onCancel={onClose} label="Aplicar" onApply={apply} disabled={!canApply} />
       }
     >
       {sceneIds.length === 0 ? (

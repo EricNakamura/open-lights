@@ -4,6 +4,7 @@
 import { useState } from "react";
 import type { EngineClient, FunctionInfo } from "../../protocol";
 import { Modal } from "../../setup/modals/Modal";
+import { ModalFooter } from "./fields";
 
 export function BatchDeleteModal({
   functions,
@@ -32,22 +33,12 @@ export function BatchDeleteModal({
       border="border-danger"
       onClose={onClose}
       footer={
-        <>
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-8 cursor-pointer rounded border border-line px-3 text-[9px] font-medium tracking-[0.08em] text-ink-label uppercase hover:border-hover"
-          >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            onClick={apply}
-            className="h-8 cursor-pointer rounded bg-danger px-4 text-[9px] font-medium tracking-[0.08em] text-app uppercase"
-          >
-            {armed ? "Confirmar apagar" : "Apagar"}
-          </button>
-        </>
+        <ModalFooter
+          onCancel={onClose}
+          label={armed ? "Confirmar apagar" : "Apagar"}
+          onApply={apply}
+          danger
+        />
       }
     >
       <p className="text-[11px] text-danger">

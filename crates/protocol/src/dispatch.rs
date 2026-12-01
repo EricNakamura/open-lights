@@ -87,6 +87,11 @@ pub enum EditRequest {
         channel: u32,
         value: u8,
     },
+    /// Vários pares (fixture, canal, valor) em várias cenas (issue 19).
+    SceneSetValues {
+        scenes: Vec<u32>,
+        values: Vec<(u32, u32, u8)>,
+    },
     SceneRemoveValue {
         scene: u32,
         fixture: u32,
@@ -670,6 +675,21 @@ pub fn apply_command_ctx(
                 }));
             }
         }
+        Command::SceneSetValues { ids, values } => {
+            // Valida todas as cenas antes de montar o pedido: uma inválida não
+            // pode gravar metade.
+            if let Some(id) = ids.iter().find(|id| timer.scene_template(**id).is_none()) {
+                error(&mut events, format!("cena {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::SceneSetValues {
+                    scenes: ids.clone(),
+                    values: values
+                        .iter()
+                        .map(|value| (value.fixture, value.channel, value.value))
+                        .collect(),
+                }));
+            }
+        }
         Command::SceneRemoveValue {
             id,
             fixture,
@@ -1132,7 +1152,10 @@ pub fn apply_command_ctx(
                 defs: context.fixture_defs.clone(),
             });
         }
-        Command::QueryFixtureDef { manufacturer, model } => {
+        Command::QueryFixtureDef {
+            manufacturer,
+            model,
+        } => {
             context.request = Some(ProjectRequest::FixtureDefState {
                 manufacturer: manufacturer.clone(),
                 model: model.clone(),
@@ -1398,7 +1421,12 @@ pub fn apply_command_ctx(
                 bind: *bind,
             });
         }
-        Command::ChaserSetProperty { id, property, value } => {            if timer.chaser_template(*id).is_none() {
+        Command::ChaserSetProperty {
+            id,
+            property,
+            value,
+        } => {
+            if timer.chaser_template(*id).is_none() {
                 error(&mut events, format!("cue list {id} não existe"));
             } else {
                 context.request = Some(ProjectRequest::Edit(EditRequest::ChaserSetProperty {
@@ -1488,7 +1516,11 @@ pub fn apply_command_ctx(
                 name: name.clone(),
             }));
         }
-        Command::EfxSetProperty { id, property, value } => {
+        Command::EfxSetProperty {
+            id,
+            property,
+            value,
+        } => {
             if timer.efx_template(*id).is_none() {
                 error(&mut events, format!("EFX {id} não existe"));
             } else {
@@ -1724,8 +1756,12 @@ pub fn programmer_state(timer: &MasterTimer) -> Event {
                         attribute: attribute.attribute.as_str().to_string(),
                         label: attribute.attribute.label().to_string(),
                         unit: match attribute.attribute.unit() {
-                            openlights_engine::fixture_features::AttributeUnit::Degrees => "degrees",
-                            openlights_engine::fixture_features::AttributeUnit::Percent => "percent",
+                            openlights_engine::fixture_features::AttributeUnit::Degrees => {
+                                "degrees"
+                            }
+                            openlights_engine::fixture_features::AttributeUnit::Percent => {
+                                "percent"
+                            }
                         }
                         .to_string(),
                         max: attribute.max,
@@ -1834,25 +1870,24 @@ pub fn engine_matricks(info: &MatricksInfo) -> openlights_engine::matricks::Matr
         interleave: info.interleave,
         phase: info.phase,
         direction: match info.direction {
-            MatricksDirection::Forward => {
-                openlights_engine::matricks::MatricksDirection::Forward
-            }
-            MatricksDirection::Backward => {
-                openlights_engine::matricks::MatricksDirection::Backward
-            }
+            MatricksDirection::Forward => openlights_engine::matricks::MatricksDirection::Forward,
+            MatricksDirection::Backward => openlights_engine::matricks::MatricksDirection::Backward,
         },
         steps: info.steps,
     }
 }
 
-pub fn chaser_state_info(timer: &MasterTimer, id: u32) -> Option<Event> {    use openlights_engine::chaser::{Direction, RunOrder, SpeedMode, Tempo};
+pub fn chaser_state_info(timer: &MasterTimer, id: u32) -> Option<Event> {
+    use openlights_engine::chaser::{Direction, RunOrder, SpeedMode, Tempo};
     let chaser = timer.chaser_template(id)?;
-    let mode = |mode: SpeedMode| match mode {
-        SpeedMode::Default => "Default",
-        SpeedMode::Common => "Common",
-        SpeedMode::PerStep => "PerStep",
-    }
-    .to_string();
+    let mode = |mode: SpeedMode| {
+        match mode {
+            SpeedMode::Default => "Default",
+            SpeedMode::Common => "Common",
+            SpeedMode::PerStep => "PerStep",
+        }
+        .to_string()
+    };
     let names: std::collections::HashMap<u32, String> = timer
         .function_info()
         .iter()
@@ -1898,7 +1933,8 @@ pub fn chaser_state_info(timer: &MasterTimer, id: u32) -> Option<Event> {    use
     })
 }
 
-fn matrix_state(matrix: &openlights_engine::rgbmatrix::RgbMatrix) -> Event {    use openlights_engine::rgbmatrix::{ControlMode, RunOrder};
+fn matrix_state(matrix: &openlights_engine::rgbmatrix::RgbMatrix) -> Event {
+    use openlights_engine::rgbmatrix::{ControlMode, RunOrder};
     use openlights_engine::universe::BlendMode;
     let blend_mode = match matrix.blend_mode {
         BlendMode::Normal => "normal",
@@ -2150,7 +2186,11 @@ mod tests {
             &mut context,
             2,
         );
-        assert!(events.iter().any(|event| matches!(event, Event::Error { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
         // Atributo desconhecido → erro.
         let events = apply_command_ctx(
             &Command::ProgrammerSetAttribute {
@@ -2161,7 +2201,11 @@ mod tests {
             &mut context,
             3,
         );
-        assert!(events.iter().any(|event| matches!(event, Event::Error { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
     }
 
     #[test]
@@ -2220,8 +2264,18 @@ mod tests {
             })
             .expect("programmer.state");
         // 180° de 360° = metade → 32767 (MSB 127, LSB 255).
-        assert!(values.0.iter().any(|value| value.channel == 0 && value.value == 127));
-        assert!(values.0.iter().any(|value| value.channel == 1 && value.value == 255));
+        assert!(
+            values
+                .0
+                .iter()
+                .any(|value| value.channel == 0 && value.value == 127)
+        );
+        assert!(
+            values
+                .0
+                .iter()
+                .any(|value| value.channel == 1 && value.value == 255)
+        );
         let position = values
             .1
             .iter()
@@ -2259,7 +2313,9 @@ mod tests {
             .iter()
             .find_map(|event| match event {
                 Event::EfxState {
-                    algorithm, fixtures, ..
+                    algorithm,
+                    fixtures,
+                    ..
                 } => Some((algorithm.clone(), fixtures.len())),
                 _ => None,
             })
@@ -2289,7 +2345,11 @@ mod tests {
         // EFX inexistente → erro, sem pedido.
         context.request = None;
         let events = apply_command_ctx(&Command::QueryEfx { id: 99 }, &mut timer, &mut context, 2);
-        assert!(events.iter().any(|event| matches!(event, Event::Error { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
     }
 
     #[test]
@@ -2412,11 +2472,21 @@ mod tests {
             6,
         );
         assert!(context.request.is_none());
-        assert!(events.iter().any(|event| matches!(event, Event::Error { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
 
         // Observadores só leem: as mutações não são `read_only`.
         assert!(Command::QueryGroups.is_read_only());
-        assert!(!Command::GroupCreate { name: "X".into(), fixtures: vec![] }.is_read_only());
+        assert!(
+            !Command::GroupCreate {
+                name: "X".into(),
+                fixtures: vec![]
+            }
+            .is_read_only()
+        );
 
         // Master da bancada: fica no engine e emite o evento.
         context.request = None;
@@ -2462,9 +2532,9 @@ mod tests {
         let (pages, shortcuts) = events
             .iter()
             .find_map(|event| match event {
-                Event::ConsoleList { pages, shortcuts, .. } => {
-                    Some((pages.clone(), shortcuts.clone()))
-                }
+                Event::ConsoleList {
+                    pages, shortcuts, ..
+                } => Some((pages.clone(), shortcuts.clone())),
                 _ => None,
             })
             .expect("console.list");
@@ -2596,7 +2666,11 @@ mod tests {
             &mut context,
             4,
         );
-        assert!(events.iter().any(|event| matches!(event, Event::Ack { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Ack { .. }))
+        );
         assert_eq!(
             context.request,
             Some(ProjectRequest::Edit(EditRequest::SceneWizardGenerate {
@@ -2610,14 +2684,16 @@ mod tests {
                 create_groups: false,
             }))
         );
-        assert!(!Command::ConsoleGenerateScenes {
-            groups: vec![],
-            categories: vec![],
-            matrix_scripts: vec![],
-            brighten: false,
-            create_groups: false,
-        }
-        .is_read_only());
+        assert!(
+            !Command::ConsoleGenerateScenes {
+                groups: vec![],
+                categories: vec![],
+                matrix_scripts: vec![],
+                brighten: false,
+                create_groups: false,
+            }
+            .is_read_only()
+        );
 
         // Sem categoria nem efeito → erro, sem pedido.
         context.request = None;
@@ -2652,7 +2728,11 @@ mod tests {
             &mut context,
             6,
         );
-        assert!(events.iter().any(|event| matches!(event, Event::Ack { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Ack { .. }))
+        );
         assert!(context.request.is_some());
 
         // A consulta do wizard é read-only e vira pedido ao host.
@@ -3323,26 +3403,38 @@ mod tests {
         assert_eq!(faders[0].value, 0);
 
         let events = apply_command_ctx(
-            &Command::ConsoleFaderValue { slot: 0, value: 128 },
+            &Command::ConsoleFaderValue {
+                slot: 0,
+                value: 128,
+            },
             &mut timer,
             &mut context,
             1,
         );
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, Event::ConsoleFader { slot: 0, value: 128 })));
+        assert!(events.iter().any(|event| matches!(
+            event,
+            Event::ConsoleFader {
+                slot: 0,
+                value: 128
+            }
+        )));
         assert_eq!(timer.console_faders()[0].value, 128);
 
         // Slot vazio é erro; atribuir vira pedido de edição.
         let events = apply_command_ctx(
-            &Command::ConsoleFaderValue { slot: 3, value: 128 },
+            &Command::ConsoleFaderValue {
+                slot: 3,
+                value: 128,
+            },
             &mut timer,
             &mut context,
             2,
         );
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, Event::Error { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
 
         context.request = None;
         apply_command_ctx(
@@ -3430,14 +3522,16 @@ mod tests {
                 index: None,
             }))
         );
-        assert!(apply_command_ctx(
-            &Command::QueryChaser { id: 99 },
-            &mut timer,
-            &mut context,
-            3,
-        )
-        .iter()
-        .any(|event| matches!(event, Event::Error { .. })));
+        assert!(
+            apply_command_ctx(
+                &Command::QueryChaser { id: 99 },
+                &mut timer,
+                &mut context,
+                3,
+            )
+            .iter()
+            .any(|event| matches!(event, Event::Error { .. }))
+        );
     }
 
     #[test]
@@ -3455,10 +3549,7 @@ mod tests {
             steps: 2,
         };
         let events = apply_command_ctx(
-            &Command::ConsolePreviewMatricks {
-                count: 4,
-                matricks,
-            },
+            &Command::ConsolePreviewMatricks { count: 4, matricks },
             &mut timer,
             &mut context,
             0,
@@ -3494,11 +3585,7 @@ mod tests {
             context.request,
             Some(ProjectRequest::GenerateCueList { .. })
         ));
-        assert!(Command::ConsolePreviewMatricks {
-            count: 4,
-            matricks
-        }
-        .is_read_only());
+        assert!(Command::ConsolePreviewMatricks { count: 4, matricks }.is_read_only());
 
         context.request = None;
         apply_command_ctx(
@@ -3534,21 +3621,20 @@ mod tests {
             Some(ProjectRequest::Load("/tmp/show.qxw".into()))
         );
         // O caminho só muda quando o host adota (sucesso); o pedido não antecipa.
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, Event::ProjectState { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::ProjectState { .. }))
+        );
 
         context.request = None;
-        let events = apply_command_ctx(
-            &Command::EngineNewProject,
-            &mut timer,
-            &mut context,
-            1,
-        );
+        let events = apply_command_ctx(&Command::EngineNewProject, &mut timer, &mut context, 1);
         assert_eq!(context.request, Some(ProjectRequest::New));
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, Event::ProjectState { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::ProjectState { .. }))
+        );
 
         context.request = None;
         apply_command_ctx(
@@ -3572,6 +3658,29 @@ mod tests {
             context.request,
             Some(ProjectRequest::Save(Some("/tmp/outro.qxw".into())))
         );
+    }
+
+    /// Issue 19: uma cena inválida rejeita o lote inteiro antes de qualquer
+    /// escrita (sem gravar metade).
+    #[test]
+    fn scene_set_values_rejects_any_non_scene_before_writing() {
+        let mut timer = toggle_scene_timer();
+        let mut context = DispatchContext::default();
+        let events = apply_command_ctx(
+            &Command::SceneSetValues {
+                ids: vec![0, 99],
+                values: vec![ProgrammerValue {
+                    fixture: 0,
+                    channel: 1,
+                    value: 10,
+                }],
+            },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        assert!(matches!(events[1], Event::Error { .. }));
+        assert!(context.request.is_none());
     }
 
     #[test]
@@ -3856,7 +3965,9 @@ mod tests {
         );
         assert_eq!(
             context.request,
-            Some(ProjectRequest::Edit(EditRequest::PatchRemoveUniverse { universe: 3 }))
+            Some(ProjectRequest::Edit(EditRequest::PatchRemoveUniverse {
+                universe: 3
+            }))
         );
 
         // As definições do contexto voltam na query.
