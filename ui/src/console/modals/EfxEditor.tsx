@@ -6,6 +6,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { EngineClient } from "../../protocol";
 import type { AppStore } from "../../store";
 import { Modal } from "../../setup/modals/Modal";
+import { NumberField, Select } from "./fields";
 
 const ALGORITHMS = [
   "Circle",
@@ -44,6 +45,27 @@ export function EfxEditor({
       property,
       value: typeof value === "boolean" ? (value ? "1" : "0") : String(value),
     });
+  const [targetToAdd, setTargetToAdd] = useState(
+    state.fixtures[0] ? `fixture:${state.fixtures[0].id}` : "",
+  );
+  const [headToAdd, setHeadToAdd] = useState(0);
+  const addTarget = () => {
+    if (!efx || !targetToAdd) return;
+    const [kind, raw] = targetToAdd.split(":");
+    const target = Number(raw);
+    if (kind === "group") {
+      const group = state.groups.find((candidate) => candidate.id === target);
+      // Grupo expande nas fixtures; o head escolhido vale para todas.
+      for (const fixture of group?.fixtures ?? []) {
+        const exists = efx.fixtures.some(
+          (member) => member.fixture === fixture && member.head === headToAdd,
+        );
+        if (!exists) client.send({ cmd: "efx.add_fixture", id, fixture, head: headToAdd });
+      }
+      return;
+    }
+    client.send({ cmd: "efx.add_fixture", id, fixture: target, head: headToAdd });
+  };
 
   return (
     <Modal title={`EFX · ${efx?.name ?? `#${id}`}`} width="w-[600px]" onClose={onClose}>
@@ -125,104 +147,84 @@ export function EfxEditor({
           <div>
             <p className="text-[9px] tracking-[0.08em] text-muted uppercase">Fixtures do efeito</p>
             {efx.fixtures.length === 0 ? (
-              <p className="mt-1 text-[10px] text-dim">
-                nenhuma fixture — edite o <code>.qxw</code> (o editor de membros não entrou no v1)
-              </p>
+              <p className="mt-1 text-[10px] text-dim">nenhuma fixture no efeito</p>
             ) : (
               <div className="mt-1 flex flex-col gap-1">
                 {efx.fixtures.map((fixture) => (
-                  <span key={`${fixture.fixture}-${fixture.head}`} className="font-mono text-[10px] text-ink-label">
-                    fixt {fixture.fixture} · head {fixture.head} · {fixture.mode} · {fixture.direction} · offset {fixture.start_offset}
+                  <span
+                    key={`${fixture.fixture}-${fixture.head}`}
+                    className="flex items-center gap-2 font-mono text-[10px] text-ink-label"
+                  >
+                    <span className="min-w-0 flex-1">
+                      fixt {fixture.fixture} · head {fixture.head} · {fixture.mode} ·{" "}
+                      {fixture.direction} · offset {fixture.start_offset}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Remover fixture ${fixture.fixture} head ${fixture.head}`}
+                      onClick={() =>
+                        client.send({
+                          cmd: "efx.remove_fixture",
+                          id,
+                          fixture: fixture.fixture,
+                          head: fixture.head,
+                        })
+                      }
+                      className="cursor-pointer rounded border border-line px-1 text-[9px] text-dim hover:border-danger hover:text-danger"
+                    >
+                      remover
+                    </button>
                   </span>
                 ))}
               </div>
             )}
+            <div className="mt-2 flex items-end gap-2">
+              <label className="flex min-w-0 flex-1 flex-col gap-1 text-[9px] tracking-[0.08em] text-dim uppercase">
+                Adicionar fixture ou grupo
+                <select
+                  aria-label="Fixture ou grupo do efeito"
+                  value={targetToAdd}
+                  onChange={(event) => setTargetToAdd(event.target.value)}
+                  className="h-7 rounded border border-line bg-field px-1.5 text-[10px] text-ink"
+                >
+                  <option value="">—</option>
+                  {state.groups.length > 0 && (
+                    <optgroup label="Grupos">
+                      {state.groups.map((group) => (
+                        <option key={`group-${group.id}`} value={`group:${group.id}`}>
+                          {group.name} · {group.fixtures.length} fixtures
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  <optgroup label="Fixtures">
+                    {state.fixtures.map((fixture) => (
+                      <option key={`fixture-${fixture.id}`} value={`fixture:${fixture.id}`}>
+                        {fixture.name} · {fixture.manufacturer} {fixture.model}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              </label>
+              <NumberField
+                label="Head"
+                value={headToAdd}
+                min={0}
+                max={255}
+                onCommit={setHeadToAdd}
+              />
+              <button
+                type="button"
+                disabled={!targetToAdd}
+                onClick={addTarget}
+                className="h-7 cursor-pointer rounded bg-edit px-3 text-[9px] font-medium tracking-[0.08em] text-app uppercase disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Adicionar
+              </button>
+            </div>
           </div>
         </div>
       )}
     </Modal>
-  );
-}
-
-function Select({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: [string, string][];
-  onChange: (value: string) => void;
-}) {
-  return (
-    <label className="flex flex-col gap-1 text-[9px] tracking-[0.08em] text-dim uppercase">
-      {label}
-      <select
-        aria-label={label}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="h-7 rounded border border-line bg-field px-1.5 text-[10px] text-ink"
-      >
-        {options.map(([option, text]) => (
-          <option key={option} value={option}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-/// Campo numérico com commit no blur/Enter e Esc para reverter (padrão do console).
-function NumberField({
-  label,
-  suffix,
-  value,
-  min,
-  max,
-  step = 1,
-  onCommit,
-}: {
-  label: string;
-  suffix?: string;
-  value: number;
-  min?: number;
-  max?: number;
-  step?: number;
-  onCommit: (value: number) => void;
-}) {
-  const [local, setLocal] = useState(String(value));
-  useEffect(() => setLocal(String(value)), [value]);
-  const commit = () => {
-    const parsed = Number(local);
-    if (!Number.isFinite(parsed)) {
-      setLocal(String(value));
-      return;
-    }
-    const bounded = Math.min(max ?? parsed, Math.max(min ?? parsed, parsed));
-    if (bounded !== value) onCommit(bounded);
-    else setLocal(String(value));
-  };
-  return (
-    <label className="flex items-center gap-1 text-[9px] tracking-[0.08em] text-dim uppercase">
-      {label}
-      <input
-        aria-label={label}
-        type="number"
-        min={min}
-        max={max}
-        step={step}
-        value={local}
-        onChange={(event) => setLocal(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") commit();
-          if (event.key === "Escape") setLocal(String(value));
-        }}
-        className="h-6 w-[64px] rounded border border-line bg-field px-1 text-right font-mono text-[10px] text-ink"
-      />
-      {suffix && <span className="font-mono text-[9px]">{suffix}</span>}
-    </label>
   );
 }

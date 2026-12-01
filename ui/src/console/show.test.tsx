@@ -207,7 +207,7 @@ describe("SHOW · LIVE (S1)", () => {
     act(() =>
       store.apply({
         event: "console.list",
-        pages: [{ id: 0, cells: [{ slot: 4, function: 4 }] }],
+        pages: [{ id: 0, name: "", cells: [{ slot: 4, function: 4 }] }],
       }),
     );
     expect(container.querySelector('[aria-label="Função 05 PISCO A"]')).toBeTruthy();
@@ -221,7 +221,7 @@ describe("SHOW · LIVE (S1)", () => {
     act(() =>
       store.apply({
         event: "console.list",
-        pages: [{ id: 0, cells: [{ slot: 0, function: 0 }] }, { id: 1, cells: [] }],
+        pages: [{ id: 0, name: "", cells: [{ slot: 0, function: 0 }] }, { id: 1, name: "", cells: [] }],
       }),
     );
     expect(container.textContent).toContain("PLAYBACK · PÁGINA 1");
@@ -278,13 +278,24 @@ describe("SHOW · LIVE (S1)", () => {
       store.apply({
         event: "console.list",
         pages: [
-          { id: 0, cells: [{ slot: 0, function: 0 }] },
-          { id: 1, cells: [] },
-          { id: 2, cells: [] },
+          { id: 0, name: "", cells: [{ slot: 0, function: 0 }] },
+          { id: 1, name: "", cells: [] },
+          { id: 2, name: "", cells: [] },
         ],
       }),
     );
     expect(container.textContent).toContain("PLAYBACK · PÁGINA 3");
+  });
+
+  it("página nomeada pelo wizard aparece no cabeçalho da grade", () => {
+    const { container, store } = setup();
+    act(() =>
+      store.apply({
+        event: "console.list",
+        pages: [{ id: 0, name: "Cores", cells: [] }],
+      }),
+    );
+    expect(container.textContent).toContain("PLAYBACK · CORES");
   });
 
   it("pools de paletas: swatch de cor e aplicar paleta nos selecionados", () => {
@@ -686,7 +697,7 @@ describe("SHOW · LIVE (S1)", () => {
   });
 
   it("atalhos: configurar numa cena e usar no modo Atalhos (bloqueia digitação)", () => {
-    const { container, sent } = setup();
+    const { container, sent, store } = setup();
     const dockButton = (label: string) =>
       [...container.querySelectorAll("button")].find(
         (button) => button.textContent === label,
@@ -725,6 +736,7 @@ describe("SHOW · LIVE (S1)", () => {
       cancelable: true,
     });
     // Cmd+S é capturado pelo atalho de salvar do app (não pelos bloqueios).
+    act(() => store.apply({ event: "project.state", path: "/tmp/Show.qxw", dirty: true }));
     act(() => window.dispatchEvent(save));
     expect(sent).toContainEqual({ cmd: "engine.save_project" });
 
@@ -1064,6 +1076,63 @@ describe("SHOW · LIVE (S1)", () => {
       }),
     );
     expect(grupo.className).toContain("border-edit");
+  });
+
+  it("bancada PLAYBACK: configura fader e move a cena (console-ajustes #04)", () => {
+    const { container, sent, store } = setup();
+    const view = (label: string) =>
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === label,
+      ) as HTMLElement;
+    act(() => view("Playback").click());
+    expect(container.textContent).toContain("Fader 1");
+    expect(container.textContent).toContain("0 FADERS");
+
+    act(() =>
+      (container.querySelector('[aria-label="Adicionar fader 1"]') as HTMLElement).click(),
+    );
+    const mode = container.querySelector(
+      'select[aria-label="Modo do fader"]',
+    ) as HTMLSelectElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(mode, "temp");
+      mode.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
+    const save = [...dialog.querySelectorAll("button")].find(
+      (button) => button.textContent === "Salvar",
+    ) as HTMLElement;
+    act(() => save.click());
+    expect(sent).toContainEqual({
+      cmd: "console.set_fader",
+      slot: 0,
+      function: 0,
+      mode: "temp",
+    });
+
+    // O host reemite com o fader configurado; o drag vira fader_value.
+    act(() =>
+      store.apply({
+        event: "console.list",
+        pages: [],
+        shortcuts: [],
+        faders: [{ slot: 0, function: 0, mode: "temp", value: 0 }],
+      }),
+    );
+    expect(container.textContent).toContain("TEMP");
+    const input = container.querySelector(
+      'input[aria-label="Fader 1 ABERTURA nível"]',
+    ) as HTMLInputElement;
+    const inputSetter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!;
+    act(() => {
+      inputSetter.call(input, "128");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(sent).toContainEqual({ cmd: "console.fader_value", slot: 0, value: 128 });
   });
 
   it("editor do EFX abre pelo menu e altera algoritmo (F3)", () => {

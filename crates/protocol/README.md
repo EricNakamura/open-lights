@@ -47,7 +47,8 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `engine.fade_and_stop_all` | `ms` | Para todas com fade-out |
 | `engine.set` | `mode: design\|operate` | Modo do Doc (Design gateia os widgets; Operate roda o autostart) |
 | `engine.load_project` | `path` | Carrega um `.qxw` (o host lê o arquivo) |
-| `engine.save_project` | — | Grava o `.qxw` atual |
+| `engine.new_project` | — | Cria um show vazio em memória (4 universos, sem saídas); o arquivo só nasce no primeiro save |
+| `engine.save_project` | `path?` | Grava o `.qxw` atual; `path` presente = salvar em outro arquivo |
 | `simpledesk.set_channel` | `universe, channel, value: 0–255` | Override por canal absoluto (prioridade SimpleDesk) |
 | `simpledesk.reset` | `universe, channel?` | Solta um canal (ou o universo) |
 | `widget.press` / `widget.release` | `id` | Botão da VC (Flash/Toggle) |
@@ -94,6 +95,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `fixture.delete` | `id` | Apaga a fixture (limpa cenas e heads) |
 | `fixture.set_patch` | `id, universe?, address?, name?` | Patch/nome (endereço 0-based; sobreposição é permitida) |
 | `fixture.set_mode` | `id, mode` | Troca o modo da definição |
+| `fixture.replace` | `id, manufacturer, model, mode` | Substitui a definição/modo mantendo ID, nome e patch; remapeia as cenas por grupo/cor e emite `fixtures.list` |
 | `fixture_def.import` | `filename, content` | Importa um `.qxf` (conteúdo cru; grava no diretório de definições e recarrega o catálogo — issue 17) |
 | `fixture_def.delete` | `manufacturer, model` | Apaga o `.qxf` do `--fixtures` (recusa se houver fixtures patchadas com ele) |
 | `fixture_def.save` | `def{source?, manufacturer, model, type_name, channels[], modes[]}` | Grava a definição editada no diretório `--fixtures` (sobrescreve o `source`), recarrega o catálogo e re-instancia o runtime |
@@ -112,6 +114,15 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `dmxdump.to_scene` | `name, nonzero_only, universe?, page?, slot?` | Cena nova a partir do DMX atual (pre-GM); `page`+`slot` vinculam à célula do console |
 | `rgbmatrix.set_property` | `id, name, value` | Propriedade da matriz (ex.: `M1`, `Angle`) |
 | `efx.set_property` | `id, property, value` | Altera algoritmo/geometria/velocidades do EFX (F3) |
+| `efx.add_fixture` / `efx.remove_fixture` | `id, fixture, head` | Membro (fixture/head) do EFX; reemite `efx.state` |
+| `efx.create` | `name` | Cria um EFX vazio (Circle, sem fixtures); reemite `functions.list`, `efx.state` e `efx.created` |
+| `chaser.set_property` | `id, property, value` | Tempos/direção/run order/tempo/modos de velocidade do cue list |
+| `chaser.add_step` | `id, scene, index?` | Adiciona uma cena como passo (fim ou posição); reemite `chaser.state` |
+| `chaser.remove_step` / `chaser.move_step` | `id, index` / `id, from, to` | Remove/move passo; reemite `chaser.state` |
+| `chaser.set_step` | `id, index, scene?, fade_in?, hold?, fade_out?` | Edita um passo; reemite `chaser.state` |
+| `chaser.create` | `name` | Cria um cue list vazio (sem passos); reemite `functions.list`, `chaser.state` e `cue.generated` |
+| `console.preview_matricks` | `count, matricks{blocks, wings, groups, interleave, phase, direction, steps}` | Preview da janela Matricks (mesma função do gerador) → `matricks.preview` |
+| `console.generate_cue_list` | `name, groups[], look{dimmer?, color?, position?, strobe?}, matricks{...}, fade_in, hold, fade_out, create_groups?, bind?` | Gera/atualiza as Scenes dos passos e o Chaser; opcionalmente cria grupos sugeridos e vincula à primeira célula livre; reemite `functions.list`, `console.list`, `chaser.state` e `cue.generated` |
 | `rgbmatrix.set_color` | `id, index, argb?` | Cor do passo (null = remove) |
 | `rgbmatrix.set_speed_multiplier` | `id, multiplier` | Velocidade |
 | `rgbmatrix.set_option` | `id, tag, value` | `<ControlMode>`, `<RunOrder>`, `<Direction>`, `BlendMode` (atributo) |
@@ -127,7 +138,9 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `console.set_cell` | `page, slot, function?` | Vincula/limpa o slot da página à função (bloco `<ConsolePage>` do `.qxw`; issue 12) |
 | `console.add_page` | — | Cria uma página de console vazia com o próximo id (issue 34); reemite `console.list` |
 | `console.set_shortcuts` | `shortcuts[{key, function}]` | Substitui o mapa de atalhos do console no `<ConsoleShortcuts>` do `.qxw` (vazio remove); reemite `console.list` |
-| `console.generate` | — | Gera o console automático (issue 14): grupos por nome (Palco/Frente/Aéreo/Piso), 4 cenas (3 cores + Strobo Rápido) e o vínculo nos primeiros slots vazios da página 0 |
+| `console.set_fader` | `slot, function?, mode: intensity\|temp\|speed` | Atribui/limpa um fader de playback no `<ConsoleFaders>` do `.qxw`; `temp` só aceita cena e `speed` cena/matriz; reemite `console.list` |
+| `console.fader_value` | `slot, value: 0–255` | Move um fader de playback (runtime; não grava o projeto) → `console.fader` |
+| `console.generate_scenes` | `groups[], categories[] (dimmer\|color\|move\|strobe\|matrix), matrix_scripts[]?, brighten?, create_groups?` | Wizard de cenas: cria/atualiza as cenas por grupo, as páginas nomeadas por categoria e as RGBMatrix animadas; `brighten` acende o dimmer nas cenas de cor/strobo/matriz e `create_groups` cria Palco/Frente/Aéreo/Piso quando não há grupos. Reemite `groups.list`, `functions.list` e `console.list` |
 
 ### Consultas (`is_read_only: true` — observadores podem)
 
@@ -137,6 +150,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `query.widgets` | — | `widgets.list` |
 | `query.functions` | — | `functions.list` |
 | `query.scene` / `query.rgbmatrix` / `query.efx` | `id` | `scene.state` / `rgbmatrix.state` / `efx.state` |
+| `query.chaser` | `id` | `chaser.state` (cue list: tempos e passos) |
 | `query.channels` | `universe, from, count` | `channels.values` (pós-GM, uma vez) |
 | `query.fixtures` / `query.patch` / `query.fixture_defs` | — | `fixtures.list` / `patch.list` / `fixture_defs.list` |
 | `query.fixture_def` | `manufacturer, model` | `fixture_def.state` (definição completa para o editor do SETUP) |
@@ -144,6 +158,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `query.groups` | — | `groups.list` |
 | `query.palettes` | — | `palettes.list` |
 | `query.console` | — | `console.list` |
+| `query.scene_wizard` | — | `scene_wizard.state` (atributos reais por grupo + scripts de matriz disponíveis) |
 | `query.locate` | — | `locate.state` |
 
 ## Eventos (engine → UI)
@@ -173,6 +188,10 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `scene.state` | `id, name, fade_in, fade_out, duration, values[{fixture, channel, value}]` |
 | `rgbmatrix.state` | `id, name, fade_in, fade_out, duration, speed_multiplier, blend_mode, control_mode, fixture_group, run_order, backward, colors[], properties[]` |
 | `efx.state` | `id, name, algorithm, width, height, rotation, start_offset, is_relative, fade_in, fade_out, duration, direction, run_order, propagation, x_offset, y_offset, x_frequency, y_frequency, x_phase, y_phase, fixtures[{fixture, head, mode, direction, start_offset}]` |
+| `chaser.state` | `id, name, fade_in, fade_out, duration, fade_in_mode, fade_out_mode, duration_mode, direction, run_order, tempo, steps[{scene, name, fade_in, hold, fade_out}]` |
+| `matricks.preview` | `steps[levels[fixture]]` (0–255 por fixture original, um vetor por passo) |
+| `cue.generated` | `chaser, name, bound?, generated` (slot da célula vinculada; `null` = não vinculado; `generated` = veio do Matricks) |
+| `efx.created` | `id, name` (EFX vazio criado; a UI abre o editor) |
 | `rgbmatrix.map` | `id, phase, width, height, pixels[]` (ARGB em ordem de leitura) |
 | `widgets.list` | `width, height, widgets[]` (layout da VC clássica) |
 | `widget.button` / `widget.slider` | `id, state\|value` (0/127/255) |
@@ -188,7 +207,9 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `palettes.list` | `palettes[{id, type, name, value}]` (valor cru; `#rrggbb`/`#rrggbbwwaauv`) |
 | `programmer.state` | `selection[], values[{fixture, channel, value}], origin` (id da cena carregada ou `null`), `blind` (issue 20), `fixture_values[{fixture, dimmer, red, green, blue, white, pan, tilt}]` (valores semânticos do drawer — pan/tilt em graus; `null` = a fixture não tem o canal ou não há valor; issue 30), `attribute_pages[{group, attributes[{attribute, label, unit, values[{fixture, head, value}]}]}]` (páginas por feature group só com os atributos da seleção; `unit` = `degrees`/`percent`) |
 | `locate.state` | `fixtures[]` |
-| `console.list` | `pages[{id, cells[{slot, function}]}]` (slots 0-based; ausente = célula vazia), `shortcuts[{key, function}]` (atalhos de teclado do console) |
+| `console.list` | `pages[{id, name, cells[{slot, function}]}]` (slots 0-based; ausente = célula vazia; `name` é a extensão do wizard, vazio = página numerada), `shortcuts[{key, function}]` (atalhos de teclado do console), `faders[{slot, function, mode, value}]` (faders de playback; `value` é runtime) |
+| `console.fader` | `slot, value` (movimento de um fader de playback) |
+| `scene_wizard.state` | `fixtures`, `without_def[]` (sem `.qxf`), `ungrouped[]`, `groups[{id, name, fixtures, looks[{category, name}], matrix, without_def[]}]`, `suggested_groups[]` (quando não há grupos), `scripts[]` (RGBMatrix disponíveis em `--scripts`) |
 | `output.state` | `outputs[{universe, transmitting, hz}]` (status real das saídas, ~1 Hz — issue 18) |
 
 ### Patch e monitor

@@ -115,6 +115,21 @@ impl Universe {
         &self.post_gm[..self.used_channels]
     }
 
+    /// Quantos canais o universo já tocou (comprimento da saída).
+    pub fn channel_count(&self) -> usize {
+        self.used_channels
+    }
+
+    /// Post-GM de um valor pre-GM (para camadas que montam a saída fora dos
+    /// faders, como o Temp do console).
+    pub fn post_gm_from_pre(&self, channel: usize, pre_gm: u8) -> u8 {
+        if pre_gm == 0 {
+            0
+        } else {
+            self.apply_gm(channel, pre_gm)
+        }
+    }
+
     pub fn blackout_output(&self) -> &[u8] {
         &self.blackout_values[..self.used_channels]
     }

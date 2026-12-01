@@ -61,8 +61,15 @@ pub enum Command {
     /// Caminho absoluto escolhido pelo shell (o protocolo não abre diálogo).
     #[serde(rename = "engine.load_project")]
     EngineLoadProject { path: String },
+    /// Cria um show vazio em memória; o arquivo só nasce no primeiro save.
+    #[serde(rename = "engine.new_project")]
+    EngineNewProject,
+    /// Grava o `.qxw`; `path` presente = salvar em outro arquivo (Salvar como).
     #[serde(rename = "engine.save_project")]
-    EngineSaveProject,
+    EngineSaveProject {
+        #[serde(default)]
+        path: Option<String>,
+    },
     /// Simple Desk (v1): override por canal absoluto.
     #[serde(rename = "simpledesk.set_channel")]
     SimpleDeskSetChannel {
@@ -203,6 +210,15 @@ pub enum Command {
     FixtureDelete { id: u32 },
     #[serde(rename = "fixture.set_mode")]
     FixtureSetMode { id: u32, mode: String },
+    /// Troca fabricante/modelo/modo mantendo ID/patch; a UI usa para substituir
+    /// o aparelho por outro modelo.
+    #[serde(rename = "fixture.replace")]
+    FixtureReplace {
+        id: u32,
+        manufacturer: String,
+        model: String,
+        mode: String,
+    },
     /// Grupos de fixture (pool GRUPOS do console).
     #[serde(rename = "query.groups")]
     QueryGroups,
@@ -247,10 +263,30 @@ pub enum Command {
     /// Substitui o mapa de atalhos do console (tecla → função).
     #[serde(rename = "console.set_shortcuts")]
     ConsoleSetShortcuts { shortcuts: Vec<ConsoleShortcutInfo> },
-    /// Gera o console automático (assistente de primeira abertura, issue 14):
-    /// grupos por nome, 4 cenas prontas e o vínculo na página 0.
-    #[serde(rename = "console.generate")]
-    ConsoleGenerate,
+    /// Atribui (ou limpa, `function: null`) um fader de playback.
+    #[serde(rename = "console.set_fader")]
+    ConsoleSetFader {
+        slot: u32,
+        function: Option<u32>,
+        mode: ConsoleFaderMode,
+    },
+    /// Move um fader de playback (runtime; 0–255).
+    #[serde(rename = "console.fader_value")]
+    ConsoleFaderValue { slot: u32, value: u8 },
+    /// Gera as cenas do wizard por grupo (categorias escolhidas); o host
+    /// atualiza/cria cenas, páginas e matrizes animadas.
+    #[serde(rename = "console.generate_scenes")]
+    ConsoleGenerateScenes {
+        #[serde(default)]
+        groups: Vec<u32>,
+        categories: Vec<SceneWizardCategory>,
+        #[serde(default)]
+        matrix_scripts: Vec<String>,
+        #[serde(default)]
+        brighten: bool,
+        #[serde(default)]
+        create_groups: bool,
+    },
     /// Escreve um atributo na seleção (graus para Pan/Tilt, % para o resto).
     #[serde(rename = "programmer.set_attribute")]
     ProgrammerSetAttribute { attribute: String, value: f64 },
@@ -356,6 +392,74 @@ pub enum Command {
     /// Estado do EFX (editor).
     #[serde(rename = "query.efx")]
     QueryEfx { id: u32 },
+    /// Estado de um cue list (Chaser) para o editor.
+    #[serde(rename = "query.chaser")]
+    QueryChaser { id: u32 },
+    /// Propriedade de um cue list (tempos/direção/run order/speed modes).
+    #[serde(rename = "chaser.set_property")]
+    ChaserSetProperty {
+        id: u32,
+        property: String,
+        value: String,
+    },
+    /// Adiciona uma cena como passo (fim ou `index`).
+    #[serde(rename = "chaser.add_step")]
+    ChaserAddStep {
+        id: u32,
+        scene: u32,
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    #[serde(rename = "chaser.remove_step")]
+    ChaserRemoveStep { id: u32, index: usize },
+    #[serde(rename = "chaser.move_step")]
+    ChaserMoveStep { id: u32, from: usize, to: usize },
+    #[serde(rename = "chaser.set_step")]
+    ChaserSetStep {
+        id: u32,
+        index: usize,
+        #[serde(default)]
+        scene: Option<u32>,
+        #[serde(default)]
+        fade_in: Option<u32>,
+        #[serde(default)]
+        hold: Option<u32>,
+        #[serde(default)]
+        fade_out: Option<u32>,
+    },
+    /// Adiciona/remove uma fixture (head) de um EFX.
+    #[serde(rename = "efx.add_fixture")]
+    EfxAddFixture { id: u32, fixture: u32, head: u32 },
+    #[serde(rename = "efx.remove_fixture")]
+    EfxRemoveFixture { id: u32, fixture: u32, head: u32 },
+    /// Cria um EFX vazio (o editor adiciona os membros depois).
+    #[serde(rename = "efx.create")]
+    EfxCreate { name: String },
+    /// Cria um cue list vazio (sem passos).
+    #[serde(rename = "chaser.create")]
+    ChaserCreate { name: String },
+    /// Preview da janela Matricks (mesma função do gerador).
+    #[serde(rename = "console.preview_matricks")]
+    ConsolePreviewMatricks {
+        count: u32,
+        matricks: MatricksInfo,
+    },
+    /// Gera cenas + cue list a partir de grupos, look base e Matricks.
+    #[serde(rename = "console.generate_cue_list")]
+    ConsoleGenerateCueList {
+        name: String,
+        #[serde(default)]
+        groups: Vec<u32>,
+        look: CueLook,
+        matricks: MatricksInfo,
+        fade_in: u32,
+        hold: u32,
+        fade_out: u32,
+        #[serde(default)]
+        create_groups: bool,
+        #[serde(default)]
+        bind: bool,
+    },
     /// Propriedade do EFX (algoritmo/geometria/velocidades).
     #[serde(rename = "efx.set_property")]
     EfxSetProperty {
@@ -367,6 +471,9 @@ pub enum Command {
     QueryFixtures,
     #[serde(rename = "query.patch")]
     QueryPatch,
+    /// Relatório do wizard de cenas (atributos reais + scripts disponíveis).
+    #[serde(rename = "query.scene_wizard")]
+    QuerySceneWizard,
 }
 
 impl Command {
@@ -382,6 +489,8 @@ impl Command {
                 | Command::QueryScene { .. }
                 | Command::QueryRgbMatrix { .. }
                 | Command::QueryEfx { .. }
+                | Command::QueryChaser { .. }
+                | Command::ConsolePreviewMatricks { .. }
                 | Command::QueryFixtures
                 | Command::QueryPatch
                 | Command::QueryFixtureDefs
@@ -391,6 +500,7 @@ impl Command {
                 | Command::QueryPalettes
                 | Command::QueryConsole
                 | Command::QueryLocate
+                | Command::QuerySceneWizard
         )
     }
 
@@ -413,7 +523,8 @@ impl Command {
             Command::EngineFadeAndStopAll { .. } => "engine.fade_and_stop_all",
             Command::EngineSet { .. } => "engine.set",
             Command::EngineLoadProject { .. } => "engine.load_project",
-            Command::EngineSaveProject => "engine.save_project",
+            Command::EngineNewProject => "engine.new_project",
+            Command::EngineSaveProject { .. } => "engine.save_project",
             Command::SimpleDeskSetChannel { .. } => "simpledesk.set_channel",
             Command::SimpleDeskReset { .. } => "simpledesk.reset",
             Command::QueryState => "query.state",
@@ -442,6 +553,7 @@ impl Command {
             Command::FixtureAdd { .. } => "fixture.add",
             Command::FixtureDelete { .. } => "fixture.delete",
             Command::FixtureSetMode { .. } => "fixture.set_mode",
+            Command::FixtureReplace { .. } => "fixture.replace",
             Command::QueryFixtureDefs => "query.fixture_defs",
             Command::QueryFixtureDef { .. } => "query.fixture_def",
             Command::QueryFixtureDefMeta => "query.fixture_def_meta",
@@ -451,9 +563,22 @@ impl Command {
             Command::QueryScene { .. } => "query.scene",
             Command::QueryRgbMatrix { .. } => "query.rgbmatrix",
             Command::QueryEfx { .. } => "query.efx",
+            Command::QueryChaser { .. } => "query.chaser",
+            Command::ChaserSetProperty { .. } => "chaser.set_property",
+            Command::ChaserAddStep { .. } => "chaser.add_step",
+            Command::ChaserRemoveStep { .. } => "chaser.remove_step",
+            Command::ChaserMoveStep { .. } => "chaser.move_step",
+            Command::ChaserSetStep { .. } => "chaser.set_step",
+            Command::EfxAddFixture { .. } => "efx.add_fixture",
+            Command::EfxRemoveFixture { .. } => "efx.remove_fixture",
+            Command::EfxCreate { .. } => "efx.create",
+            Command::ChaserCreate { .. } => "chaser.create",
+            Command::ConsolePreviewMatricks { .. } => "console.preview_matricks",
+            Command::ConsoleGenerateCueList { .. } => "console.generate_cue_list",
             Command::EfxSetProperty { .. } => "efx.set_property",
             Command::QueryFixtures => "query.fixtures",
             Command::QueryPatch => "query.patch",
+            Command::QuerySceneWizard => "query.scene_wizard",
             Command::QueryGroups => "query.groups",
             Command::GroupCreate { .. } => "group.create",
             Command::GroupSetFixtures { .. } => "group.set_fixtures",
@@ -467,7 +592,9 @@ impl Command {
             Command::ConsoleSetCell { .. } => "console.set_cell",
             Command::ConsoleAddPage => "console.add_page",
             Command::ConsoleSetShortcuts { .. } => "console.set_shortcuts",
-            Command::ConsoleGenerate => "console.generate",
+            Command::ConsoleSetFader { .. } => "console.set_fader",
+            Command::ConsoleFaderValue { .. } => "console.fader_value",
+            Command::ConsoleGenerateScenes { .. } => "console.generate_scenes",
             Command::ProgrammerSetAttribute { .. } => "programmer.set_attribute",
             Command::ProgrammerSelect { .. } => "programmer.select",
             Command::ProgrammerClearSelection => "programmer.clear_selection",
@@ -631,6 +758,22 @@ pub enum Event {
         y_phase: f64,
         fixtures: Vec<EfxFixtureInfo>,
     },
+    /// Estado do cue list (Chaser) para o editor.
+    #[serde(rename = "chaser.state")]
+    ChaserState {
+        id: u32,
+        name: String,
+        fade_in: u32,
+        fade_out: u32,
+        duration: u32,
+        fade_in_mode: String,
+        fade_out_mode: String,
+        duration_mode: String,
+        direction: String,
+        run_order: String,
+        tempo: String,
+        steps: Vec<ChaserStepInfo>,
+    },
     /// Inventário de fixtures (editores/patch).
     #[serde(rename = "fixtures.list")]
     FixturesList { fixtures: Vec<FixtureInfo> },
@@ -653,6 +796,42 @@ pub enum Event {
         /// Atalhos tecla → função do `<ConsoleShortcuts>` do `.qxw`.
         #[serde(default)]
         shortcuts: Vec<ConsoleShortcutInfo>,
+        /// Faders de playback do `<ConsoleFaders>` (config + valor de runtime).
+        #[serde(default)]
+        faders: Vec<ConsoleFaderInfo>,
+    },
+    /// Movimento de um fader de playback (eco do runtime).
+    #[serde(rename = "console.fader")]
+    ConsoleFader { slot: u32, value: u8 },
+    /// Preview do Matricks: níveis 0–255 por fixture em cada passo.
+    #[serde(rename = "matricks.preview")]
+    MatricksPreview { steps: Vec<Vec<u8>> },
+    /// Cue list criado/gerado (a UI abre o editor e sabe se foi vinculado).
+    #[serde(rename = "cue.generated")]
+    CueGenerated {
+        chaser: u32,
+        name: String,
+        bound: Option<u32>,
+        /// `true` = veio do gerador Matricks; `false` = cue list vazio.
+        #[serde(default)]
+        generated: bool,
+    },
+    /// EFX criado (a UI abre o editor).
+    #[serde(rename = "efx.created")]
+    EfxCreated { id: u32, name: String },
+    /// Relatório do wizard de cenas: o que o palco permite gerar (por grupo)
+    /// e os scripts de matriz disponíveis.
+    #[serde(rename = "scene_wizard.state")]
+    SceneWizardState {
+        fixtures: u32,
+        /// Fixtures patchadas sem `.qxf` (ficam fora das cenas).
+        without_def: Vec<String>,
+        /// Fixtures fora de qualquer grupo (ficam fora das cenas por grupo).
+        ungrouped: Vec<String>,
+        groups: Vec<SceneWizardGroupInfo>,
+        /// Sugestão Palco/Frente/Aéreo/Piso quando ainda não há grupos.
+        suggested_groups: Vec<SceneWizardGroupInfo>,
+        scripts: Vec<String>,
     },
     /// Status real das saídas por universo (issue 18): frames ArtDmx medidos
     /// no host (Hz) e se está transmitindo agora.
@@ -819,6 +998,49 @@ pub struct EfxFixtureInfo {
     pub start_offset: i32,
 }
 
+/// Passo do cue list: a cena alvo e os tempos (0 = usa o comum/default).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ChaserStepInfo {
+    pub scene: u32,
+    pub name: String,
+    pub fade_in: u32,
+    pub hold: u32,
+    pub fade_out: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MatricksDirection {
+    Forward,
+    Backward,
+}
+
+/// Parâmetros do gerador Matricks (a UI envia; engine devolve o preview).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+pub struct MatricksInfo {
+    pub blocks: u32,
+    pub wings: u32,
+    pub groups: u32,
+    #[serde(default)]
+    pub interleave: bool,
+    pub phase: u32,
+    pub direction: MatricksDirection,
+    pub steps: u32,
+}
+
+/// Look base do gerador: um nome de look por categoria (`None` = fora).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+pub struct CueLook {
+    #[serde(default)]
+    pub dimmer: Option<String>,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub position: Option<String>,
+    #[serde(default)]
+    pub strobe: Option<String>,
+}
+
 /// Atalho de teclado do console (`<Shortcut Key Function/>`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConsoleShortcutInfo {
@@ -827,10 +1049,12 @@ pub struct ConsoleShortcutInfo {
 }
 
 /// Página de playback do console: slots numerados (0-based) vinculados a
-/// funções. Slots ausentes ficam vazios na grade (issue 12).
+/// funções. Slots ausentes ficam vazios na grade (issue 12). O nome é extensão
+/// nossa do wizard de cenas (o fork ignora o bloco `<ConsolePage>` inteiro).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ConsolePageInfo {
     pub id: u32,
+    pub name: String,
     pub cells: Vec<ConsoleCellInfo>,
 }
 
@@ -838,6 +1062,57 @@ pub struct ConsolePageInfo {
 pub struct ConsoleCellInfo {
     pub slot: u32,
     pub function: u32,
+}
+
+/// Modo de um fader de playback do console.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConsoleFaderMode {
+    /// Master: só a intensidade (dimmer).
+    Intensity,
+    /// Temp: crossfade de todos os canais (mistura de cenas).
+    Temp,
+    /// Velocidade: escala fade/tempo da cena/matriz.
+    Speed,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ConsoleFaderInfo {
+    pub slot: u32,
+    pub function: u32,
+    pub mode: ConsoleFaderMode,
+    pub value: u8,
+}
+
+/// Categoria de cena do wizard (`console.generate_scenes`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SceneWizardCategory {
+    Dimmer,
+    Color,
+    Move,
+    Strobe,
+    Matrix,
+}
+
+/// Grupo no relatório do wizard: looks aplicáveis e avisos.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SceneWizardGroupInfo {
+    pub id: u32,
+    pub name: String,
+    /// Quantas fixtures o grupo tem (inclui as sem def).
+    pub fixtures: u32,
+    pub looks: Vec<SceneWizardLookInfo>,
+    /// Tem geometria (>1 posição) e RGB: aceita RGBMatrix animada.
+    pub matrix: bool,
+    /// Fixtures do grupo sem definição (não entram nos looks).
+    pub without_def: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SceneWizardLookInfo {
+    pub category: SceneWizardCategory,
+    pub name: String,
 }
 
 /// Página de atributos (feature group) da seleção do programmer.
@@ -974,6 +1249,27 @@ pub struct FixtureModeInfo {
 
 #[cfg(test)]
 mod tests {
+    use super::Command;
+
+    #[test]
+    fn save_project_path_is_optional_and_new_has_no_fields() {
+        assert_eq!(
+            serde_json::from_str::<Command>(r#"{"cmd":"engine.save_project"}"#).unwrap(),
+            Command::EngineSaveProject { path: None }
+        );
+        assert_eq!(
+            serde_json::from_str::<Command>(r#"{"cmd":"engine.save_project","path":"/tmp/a.qxw"}"#)
+                .unwrap(),
+            Command::EngineSaveProject {
+                path: Some("/tmp/a.qxw".into())
+            }
+        );
+        assert_eq!(
+            serde_json::from_str::<Command>(r#"{"cmd":"engine.new_project"}"#).unwrap(),
+            Command::EngineNewProject
+        );
+    }
+
     /// O `README.md` é a referência única do protocolo: um comando/evento novo
     /// sem documentação lá quebra este teste.
     #[test]

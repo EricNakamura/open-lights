@@ -2,6 +2,7 @@
 //! engine. Sem framework — a App usa `useSyncExternalStore`.
 
 import type {
+  ConsoleFaderInfo,
   ConsolePageInfo,
   ConsoleShortcutInfo,
   EngineMode,
@@ -19,7 +20,11 @@ import type {
   RgbMatrixMapEvent,
   RgbMatrixStateEvent,
   EfxStateEvent,
+  ChaserStateEvent,
+  CueGeneratedEvent,
+  EfxCreatedEvent,
   SceneStateEvent,
+  SceneWizardStateEvent,
   UniversePatchInfo,
   WidgetInfo,
 } from "./protocol";
@@ -50,6 +55,13 @@ export interface AppState {
   sceneStates: Record<number, SceneStateEvent>;
   /// Estado do EFX por id (editor).
   efxStates: Record<number, EfxStateEvent>;
+  /// Estado do cue list por id (editor).
+  chaserStates: Record<number, ChaserStateEvent>;
+  /// Preview do gerador Matricks (níveis por fixture/passo).
+  matricksPreview: number[][] | null;
+  /// Último cue list criado/gerado (a tela de Funções abre o editor).
+  cueGenerated: CueGeneratedEvent | null;
+  efxCreated: EfxCreatedEvent | null;
   matrixStates: Record<number, RgbMatrixStateEvent>;
   matrixMaps: Record<number, RgbMatrixMapEvent>;
   fixtures: FixtureInfo[];
@@ -70,10 +82,14 @@ export interface AppState {
   palettes: PaletteInfo[];
   /// Páginas de playback do console (issue 12). Vazio = grade sequencial.
   consolePages: ConsolePageInfo[];
+  /// Faders de playback do console (`<ConsoleFaders>`; valor de runtime).
+  consoleFaders: ConsoleFaderInfo[];
   /// Atalhos tecla → função do `.qxw` (`<ConsoleShortcuts>`).
   consoleShortcuts: ConsoleShortcutInfo[];
   /// `console.list` já chegou para o projeto atual (distingue de "sem dados").
   consoleLoaded: boolean;
+  /// Relatório do wizard de cenas (`query.scene_wizard`).
+  sceneWizard: SceneWizardStateEvent | null;
   /// Seleção e valores staged do programmer (E2b); `origin` = cena carregada
   /// para edição (issue 13); `blind` = blind de edição (issue 20);
   /// `fixtureValues` = valores semânticos por selecionada (issue 30).
@@ -114,6 +130,10 @@ export const initialState: AppState = {
   channels: null,
   sceneStates: {},
   efxStates: {},
+  chaserStates: {},
+  matricksPreview: null,
+  cueGenerated: null,
+  efxCreated: null,
   matrixStates: {},
   matrixMaps: {},
   fixtures: [],
@@ -124,8 +144,10 @@ export const initialState: AppState = {
   groups: [],
   palettes: [],
   consolePages: [],
+  consoleFaders: [],
   consoleShortcuts: [],
   consoleLoaded: false,
+  sceneWizard: null,
   programmer: { selection: [], values: [], origin: null, blind: false, fixtureValues: [], attributePages: [] },
   locate: [],
   outputStates: {},
@@ -196,7 +218,17 @@ export function reduce(state: AppState, event: Event): AppState {
         // Troca de projeto: as listas do console são recarregadas (e os
         // atalhos do arquivo novo não podem herdar os do anterior).
         ...(event.project.path !== state.projectPath
-          ? { consolePages: [], consoleShortcuts: [], consoleLoaded: false }
+          ? {
+              consolePages: [],
+              consoleFaders: [],
+              consoleShortcuts: [],
+              consoleLoaded: false,
+              sceneWizard: null,
+              chaserStates: {},
+              efxStates: {},
+              cueGenerated: null,
+              efxCreated: null,
+            }
           : {}),
       };
     }
@@ -253,13 +285,26 @@ export function reduce(state: AppState, event: Event): AppState {
         channels: { universe: event.universe, from: event.from, values: event.values },
       };
     case "project.state":
-      return { ...state, projectPath: event.path, projectDirty: event.dirty };
+      return {
+        ...state,
+        projectPath: event.path,
+        projectDirty: event.dirty,
+        ...(event.path !== state.projectPath ? { sceneWizard: null } : {}),
+      };
     case "scene.state":
       return { ...state, sceneStates: { ...state.sceneStates, [event.id]: event } };
     case "rgbmatrix.state":
       return { ...state, matrixStates: { ...state.matrixStates, [event.id]: event } };
     case "efx.state":
       return { ...state, efxStates: { ...state.efxStates, [event.id]: event } };
+    case "chaser.state":
+      return { ...state, chaserStates: { ...state.chaserStates, [event.id]: event } };
+    case "matricks.preview":
+      return { ...state, matricksPreview: event.steps };
+    case "cue.generated":
+      return { ...state, cueGenerated: event };
+    case "efx.created":
+      return { ...state, efxCreated: event };
     case "rgbmatrix.map":
       return { ...state, matrixMaps: { ...state.matrixMaps, [event.id]: event } };
     case "fixtures.list":
@@ -279,9 +324,19 @@ export function reduce(state: AppState, event: Event): AppState {
       return {
         ...state,
         consolePages: event.pages,
+        consoleFaders: event.faders ?? [],
         consoleShortcuts: event.shortcuts ?? [],
         consoleLoaded: true,
       };
+    case "console.fader":
+      return {
+        ...state,
+        consoleFaders: state.consoleFaders.map((fader) =>
+          fader.slot === event.slot ? { ...fader, value: event.value } : fader,
+        ),
+      };
+    case "scene_wizard.state":
+      return { ...state, sceneWizard: event };
     case "programmer.state":
       return {
         ...state,

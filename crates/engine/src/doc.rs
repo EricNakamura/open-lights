@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use crate::channel_preset::{self, Colour, Group};
 use crate::fadechannel::{CAN_FADE, HTP, INTENSITY, LTP};
 use crate::fixture_def::{Channel as DefChannel, FixtureDef};
-use crate::fixture_features::{Attribute, AttributeUnit, FeatureGroup};
+use crate::fixture_features::{Attribute, AttributeUnit};
 use crate::scene::SceneValue;
 use crate::universe::{Forced, UNIVERSE_SIZE, Universe};
 use crate::workspace::Workspace;
@@ -51,19 +51,17 @@ fn channel_capabilities(channel: &DefChannel) -> Vec<ChannelCapability> {
         .children
         .iter()
         .filter_map(|node| match node {
-            Node::Element(element) if element.name == "Capability" => {
-                Some(ChannelCapability {
-                    preset: element.attr("Preset").unwrap_or_default().to_string(),
-                    min: element
-                        .attr("Min")
-                        .and_then(|value| value.parse().ok())
-                        .unwrap_or(0),
-                    max: element
-                        .attr("Max")
-                        .and_then(|value| value.parse().ok())
-                        .unwrap_or(0),
-                })
-            }
+            Node::Element(element) if element.name == "Capability" => Some(ChannelCapability {
+                preset: element.attr("Preset").unwrap_or_default().to_string(),
+                min: element
+                    .attr("Min")
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(0),
+                max: element
+                    .attr("Max")
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(0),
+            }),
             _ => None,
         })
         .collect()
@@ -81,6 +79,9 @@ pub struct RuntimeFixture {
     /// Fabricante/modelo do `<Fixture>` (para o diálogo de modo/definição).
     pub manufacturer: String,
     pub model: String,
+    /// A definição e o modo (`.qxf`) foram encontrados? Sem isso o doc cai no
+    /// dimmer genérico — o wizard de cenas não gera cor/move para essas.
+    pub has_def: bool,
     pub channel_info: Vec<ChannelInfo>,
     /// Canais (relativos) por head, do modo da def (ex.: MiniLED `[0,2,3,4,5,1]`).
     pub heads: Vec<Vec<u32>>,
@@ -123,11 +124,13 @@ impl RuntimeFixture {
             };
             let head = self.heads.iter().position(|head| head.contains(&channel));
             let lsb = (0..self.channels as u32).find(|&candidate| {
-                self.channel_info.get(candidate as usize).is_some_and(|info| {
-                    info.lsb
-                        && info.attribute == Some(attribute)
-                        && self.heads.iter().position(|head| head.contains(&candidate)) == head
-                })
+                self.channel_info
+                    .get(candidate as usize)
+                    .is_some_and(|info| {
+                        info.lsb
+                            && info.attribute == Some(attribute)
+                            && self.heads.iter().position(|head| head.contains(&candidate)) == head
+                    })
             });
             let range = match attribute {
                 Attribute::Pan => self.pan_max,
@@ -549,6 +552,9 @@ impl Doc {
             mode: spec.mode.to_string(),
             manufacturer: spec.manufacturer.to_string(),
             model: spec.model.to_string(),
+            has_def: spec.def.is_some_and(|def| {
+                def.modes.iter().any(|mode| mode.name == spec.mode)
+            }),
             channel_info,
             heads,
             pan_max: focus_limits(spec.def, spec.mode).0,
@@ -646,7 +652,7 @@ fn focus_limits(def: Option<&FixtureDef>, mode_name: &str) -> (f32, f32) {
     )
 }
 
-fn channel_info_for(def: &FixtureDef, mode_name: &str, channels: usize) -> Vec<ChannelInfo> {
+pub fn channel_info_for(def: &FixtureDef, mode_name: &str, channels: usize) -> Vec<ChannelInfo> {
     let Some(mode) = def.modes.iter().find(|mode| mode.name == mode_name) else {
         return generic_dimmer_info(channels);
     };
@@ -1013,7 +1019,12 @@ mod tests {
         let ids: Vec<Attribute> = attributes.iter().map(|entry| entry.attribute).collect();
         assert!(ids.contains(&Attribute::MasterDimmer));
         assert!(ids.contains(&Attribute::Strobe));
-        for colour in [Attribute::Red, Attribute::Green, Attribute::Blue, Attribute::White] {
+        for colour in [
+            Attribute::Red,
+            Attribute::Green,
+            Attribute::Blue,
+            Attribute::White,
+        ] {
             assert!(ids.contains(&colour), "faltou {colour:?}");
         }
         // Sem LSB no MiniLED: cada atributo é 8-bit (sem `lsb`).
@@ -1025,8 +1036,14 @@ mod tests {
         assert_eq!(values[0].channel, 0);
         assert_eq!(values[0].value, 128);
         // 0 % e 100 %.
-        assert_eq!(fixture.attribute_scene_values(Attribute::MasterDimmer, 0.0)[0].value, 0);
-        assert_eq!(fixture.attribute_scene_values(Attribute::MasterDimmer, 100.0)[0].value, 255);
+        assert_eq!(
+            fixture.attribute_scene_values(Attribute::MasterDimmer, 0.0)[0].value,
+            0
+        );
+        assert_eq!(
+            fixture.attribute_scene_values(Attribute::MasterDimmer, 100.0)[0].value,
+            255
+        );
 
         // Leitura de volta (programmer com 128 → 50,2 %).
         let read = fixture.attribute_value(Attribute::MasterDimmer, &|_, channel| {
@@ -1072,13 +1089,25 @@ mod tests {
         let fixture = &doc.fixtures()[0];
         assert_eq!(fixture.heads, vec![vec![0, 1, 2]]);
         let attributes = fixture.attributes();
-        assert!(attributes.iter().any(|entry| entry.attribute == Attribute::Pan));
+        assert!(
+            attributes
+                .iter()
+                .any(|entry| entry.attribute == Attribute::Pan)
+        );
         let values = fixture.attribute_scene_values(Attribute::Pan, 270.0);
         assert_eq!(
             values,
             vec![
-                SceneValue { fixture: 0, channel: 0, value: 127 },
-                SceneValue { fixture: 0, channel: 1, value: 255 },
+                SceneValue {
+                    fixture: 0,
+                    channel: 0,
+                    value: 127
+                },
+                SceneValue {
+                    fixture: 0,
+                    channel: 1,
+                    value: 255
+                },
             ]
         );
     }
@@ -1136,8 +1165,16 @@ mod tests {
         assert_eq!(
             values,
             vec![
-                SceneValue { fixture: 0, channel: 0, value: 85 },
-                SceneValue { fixture: 0, channel: 1, value: 85 },
+                SceneValue {
+                    fixture: 0,
+                    channel: 0,
+                    value: 85
+                },
+                SceneValue {
+                    fixture: 0,
+                    channel: 1,
+                    value: 85
+                },
             ]
         );
         // Leitura: 85/85 → ~1/3 de 540 = 180.0°.

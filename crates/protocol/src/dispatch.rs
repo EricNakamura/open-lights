@@ -5,15 +5,16 @@ use std::io::Write;
 use openlights_engine::mastertimer::{MasterTimer, Mode};
 use openlights_engine::palette::Palette;
 use openlights_engine::vc::{ButtonState, SliderMode, VcSlider};
+use openlights_engine::workspace::ConsoleFaderMode as EngineFaderMode;
 use openlights_engine::xml::Element;
 
 use crate::layout;
 use crate::schema::{
-    AttributeInfo, AttributePageInfo, AttributeValueInfo, ColorInfo, Command, ConsoleCellInfo,
-    ConsolePageInfo, DialValue, EngineMode, Event,
-    FixtureInfo, FrameValue, FunctionInfo, FunctionStatus, GroupInfo, GroupSize, PaletteInfo,
-    ProgrammerFixtureValues, ProgrammerValue, ProjectInfo, PropertyInfo, SceneValueInfo,
-    SpeeddialAction, UniversePatchInfo, WidgetValue,
+    AttributeInfo, AttributePageInfo, AttributeValueInfo, ChaserStepInfo, ColorInfo, Command,
+    ConsoleCellInfo, ConsoleFaderInfo, ConsoleFaderMode, ConsolePageInfo, CueLook, DialValue,
+    EngineMode, Event, FixtureInfo, FrameValue, FunctionInfo, FunctionStatus, GroupInfo, GroupSize,
+    MatricksDirection, MatricksInfo, PaletteInfo, ProgrammerFixtureValues, ProgrammerValue,
+    ProjectInfo, PropertyInfo, SceneValueInfo, SpeeddialAction, UniversePatchInfo, WidgetValue,
 };
 
 /// Contexto de projeto do despachante: os elementos crus (só a UI lê) e o caminho.
@@ -42,7 +43,10 @@ pub struct DispatchContext {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ProjectRequest {
     Load(String),
-    Save,
+    /// Cria um show vazio em memória (sem arquivo); o save escolhe o destino.
+    New,
+    /// Grava; `Some(path)` = Salvar como.
+    Save(Option<String>),
     /// F2 — editores: o host aplica no `Workspace` e recarrega o runtime.
     Edit(EditRequest),
     /// SETUP › FIXTURES: definição completa para o editor (cache do host).
@@ -52,6 +56,20 @@ pub enum ProjectRequest {
     },
     /// Catálogo estático do editor de fixtures.
     FixtureDefMeta,
+    /// Relatório do wizard de cenas (atributos/scripts do host).
+    SceneWizard,
+    /// Gera cenas + cue list (Matricks) e devolve o relatório de geração.
+    GenerateCueList {
+        name: String,
+        groups: Vec<u32>,
+        look: CueLook,
+        matricks: MatricksInfo,
+        fade_in: u32,
+        hold: u32,
+        fade_out: u32,
+        create_groups: bool,
+        bind: bool,
+    },
 }
 
 /// Mutações tipadas dos editores (o I/O e o runtime ficam com o host).
@@ -106,6 +124,49 @@ pub enum EditRequest {
         property: String,
         value: String,
     },
+    ChaserSetProperty {
+        id: u32,
+        property: String,
+        value: String,
+    },
+    ChaserCreate {
+        name: String,
+    },
+    ChaserAddStep {
+        id: u32,
+        scene: u32,
+        index: Option<usize>,
+    },
+    ChaserRemoveStep {
+        id: u32,
+        index: usize,
+    },
+    ChaserMoveStep {
+        id: u32,
+        from: usize,
+        to: usize,
+    },
+    ChaserSetStep {
+        id: u32,
+        index: usize,
+        scene: Option<u32>,
+        fade_in: Option<u32>,
+        hold: Option<u32>,
+        fade_out: Option<u32>,
+    },
+    EfxAddFixture {
+        id: u32,
+        fixture: u32,
+        head: u32,
+    },
+    EfxRemoveFixture {
+        id: u32,
+        fixture: u32,
+        head: u32,
+    },
+    EfxCreate {
+        name: String,
+    },
     RgbMatrixSetColor {
         id: u32,
         index: u32,
@@ -142,6 +203,12 @@ pub enum EditRequest {
         id: u32,
         mode: String,
     },
+    FixtureReplace {
+        id: u32,
+        manufacturer: String,
+        model: String,
+        mode: String,
+    },
     GroupCreate {
         name: String,
         fixtures: Vec<u32>,
@@ -169,9 +236,21 @@ pub enum EditRequest {
     ConsoleSetShortcuts {
         shortcuts: Vec<crate::schema::ConsoleShortcutInfo>,
     },
-    /// Console automático (issue 14): cria grupos/cenas/página a partir das
-    /// fixtures patchadas (o host infere e aplica).
-    ConsoleGenerate,
+    /// Atribui/limpa um fader de playback do console.
+    ConsoleSetFader {
+        slot: u32,
+        function: Option<u32>,
+        mode: ConsoleFaderMode,
+    },
+    /// Wizard de cenas: o host monta/atualiza as cenas por grupo, as páginas
+    /// por categoria e as RGBMatrix animadas.
+    SceneWizardGenerate {
+        groups: Vec<u32>,
+        categories: Vec<crate::schema::SceneWizardCategory>,
+        matrix_scripts: Vec<String>,
+        brighten: bool,
+        create_groups: bool,
+    },
     /// Importa um `.qxf` (issue 17): o host valida, grava no diretório de
     /// definições (`--fixtures`) e recarrega o catálogo.
     FixtureDefImport {
@@ -452,11 +531,15 @@ pub fn apply_command_ctx(
         }
         Command::EngineLoadProject { path } => {
             context.request = Some(ProjectRequest::Load(path.clone()));
-            events.push(project_state(timer, context));
+            events.push(project_state(timer));
         }
-        Command::EngineSaveProject => {
-            context.request = Some(ProjectRequest::Save);
-            events.push(project_state(timer, context));
+        Command::EngineNewProject => {
+            context.request = Some(ProjectRequest::New);
+            events.push(project_state(timer));
+        }
+        Command::EngineSaveProject { path } => {
+            context.request = Some(ProjectRequest::Save(path.clone()));
+            events.push(project_state(timer));
         }
         // O valor só aparece no DMX depois do tick (a UI se atualiza pelo stream
         // do Monitor ou localmente); o `ack` já confirma a borda.
@@ -855,6 +938,23 @@ pub fn apply_command_ctx(
                 }));
             }
         }
+        Command::FixtureReplace {
+            id,
+            manufacturer,
+            model,
+            mode,
+        } => {
+            if timer.doc.fixture(*id).is_none() {
+                error(&mut events, format!("fixture {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::FixtureReplace {
+                    id: *id,
+                    manufacturer: manufacturer.clone(),
+                    model: model.clone(),
+                    mode: mode.clone(),
+                }));
+            }
+        }
         Command::QueryGroups => {
             let groups = context
                 .fixture_groups
@@ -942,6 +1042,7 @@ pub fn apply_command_ctx(
             events.push(Event::ConsoleList {
                 pages: console_pages_info(&context.console_pages),
                 shortcuts: console_shortcuts_info(context.console_shortcuts.as_ref()),
+                faders: console_faders_info(timer),
             });
         }
         Command::ConsoleSetCell {
@@ -963,8 +1064,62 @@ pub fn apply_command_ctx(
                 shortcuts: shortcuts.clone(),
             }));
         }
-        Command::ConsoleGenerate => {
-            context.request = Some(ProjectRequest::Edit(EditRequest::ConsoleGenerate));
+        Command::ConsoleSetFader {
+            slot,
+            function,
+            mode,
+        } => {
+            if let Some(function) = function {
+                if !timer
+                    .function_info()
+                    .iter()
+                    .any(|(candidate, _, _)| candidate == function)
+                {
+                    error(&mut events, format!("função {function} não existe"));
+                }
+            }
+            if events
+                .iter()
+                .all(|event| !matches!(event, Event::Error { .. }))
+            {
+                context.request = Some(ProjectRequest::Edit(EditRequest::ConsoleSetFader {
+                    slot: *slot,
+                    function: *function,
+                    mode: *mode,
+                }));
+            }
+        }
+        Command::ConsoleFaderValue { slot, value } => {
+            if timer.console_fader_value(*slot, *value) {
+                events.push(Event::ConsoleFader {
+                    slot: *slot,
+                    value: *value,
+                });
+            } else {
+                error(&mut events, format!("fader {slot} não está configurado"));
+            }
+        }
+        Command::ConsoleGenerateScenes {
+            groups,
+            categories,
+            matrix_scripts,
+            brighten,
+            create_groups,
+        } => {
+            if categories.is_empty() && matrix_scripts.is_empty() {
+                events.push(Event::Error {
+                    command: "console.generate_scenes".into(),
+                    reason: "escolha pelo menos uma categoria ou efeito de matriz".into(),
+                });
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::SceneWizardGenerate {
+                    groups: groups.clone(),
+                    categories: categories.clone(),
+                    matrix_scripts: matrix_scripts.clone(),
+                    brighten: *brighten,
+                    create_groups: *create_groups,
+                }));
+            }
         }
         Command::FixtureDefImport { filename, content } => {
             context.request = Some(ProjectRequest::Edit(EditRequest::FixtureDefImport {
@@ -1203,6 +1358,136 @@ pub fn apply_command_ctx(
             Some(efx) => events.push(efx_state(efx)),
             None => error(&mut events, format!("EFX {id} não existe")),
         },
+        Command::QueryChaser { id } => match chaser_state_info(timer, *id) {
+            Some(state) => events.push(state),
+            None => error(&mut events, format!("cue list {id} não existe")),
+        },
+        Command::ChaserCreate { name } => {
+            context.request = Some(ProjectRequest::Edit(EditRequest::ChaserCreate {
+                name: name.clone(),
+            }));
+        }
+        Command::ConsolePreviewMatricks { count, matricks } => {
+            events.push(Event::MatricksPreview {
+                steps: openlights_engine::matricks::pattern(
+                    *count as usize,
+                    &engine_matricks(matricks),
+                ),
+            });
+        }
+        Command::ConsoleGenerateCueList {
+            name,
+            groups,
+            look,
+            matricks,
+            fade_in,
+            hold,
+            fade_out,
+            create_groups,
+            bind,
+        } => {
+            context.request = Some(ProjectRequest::GenerateCueList {
+                name: name.clone(),
+                groups: groups.clone(),
+                look: look.clone(),
+                matricks: *matricks,
+                fade_in: *fade_in,
+                hold: *hold,
+                fade_out: *fade_out,
+                create_groups: *create_groups,
+                bind: *bind,
+            });
+        }
+        Command::ChaserSetProperty { id, property, value } => {            if timer.chaser_template(*id).is_none() {
+                error(&mut events, format!("cue list {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::ChaserSetProperty {
+                    id: *id,
+                    property: property.clone(),
+                    value: value.clone(),
+                }));
+            }
+        }
+        Command::ChaserAddStep { id, scene, index } => {
+            if timer.chaser_template(*id).is_none() {
+                error(&mut events, format!("cue list {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::ChaserAddStep {
+                    id: *id,
+                    scene: *scene,
+                    index: *index,
+                }));
+            }
+        }
+        Command::ChaserRemoveStep { id, index } => {
+            if timer.chaser_template(*id).is_none() {
+                error(&mut events, format!("cue list {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::ChaserRemoveStep {
+                    id: *id,
+                    index: *index,
+                }));
+            }
+        }
+        Command::ChaserMoveStep { id, from, to } => {
+            if timer.chaser_template(*id).is_none() {
+                error(&mut events, format!("cue list {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::ChaserMoveStep {
+                    id: *id,
+                    from: *from,
+                    to: *to,
+                }));
+            }
+        }
+        Command::ChaserSetStep {
+            id,
+            index,
+            scene,
+            fade_in,
+            hold,
+            fade_out,
+        } => {
+            if timer.chaser_template(*id).is_none() {
+                error(&mut events, format!("cue list {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::ChaserSetStep {
+                    id: *id,
+                    index: *index,
+                    scene: *scene,
+                    fade_in: *fade_in,
+                    hold: *hold,
+                    fade_out: *fade_out,
+                }));
+            }
+        }
+        Command::EfxAddFixture { id, fixture, head } => {
+            if timer.efx_template(*id).is_none() {
+                error(&mut events, format!("EFX {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::EfxAddFixture {
+                    id: *id,
+                    fixture: *fixture,
+                    head: *head,
+                }));
+            }
+        }
+        Command::EfxRemoveFixture { id, fixture, head } => {
+            if timer.efx_template(*id).is_none() {
+                error(&mut events, format!("EFX {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::EfxRemoveFixture {
+                    id: *id,
+                    fixture: *fixture,
+                    head: *head,
+                }));
+            }
+        }
+        Command::EfxCreate { name } => {
+            context.request = Some(ProjectRequest::Edit(EditRequest::EfxCreate {
+                name: name.clone(),
+            }));
+        }
         Command::EfxSetProperty { id, property, value } => {
             if timer.efx_template(*id).is_none() {
                 error(&mut events, format!("EFX {id} não existe"));
@@ -1221,6 +1506,9 @@ pub fn apply_command_ctx(
                 .map(patch_universes_info)
                 .unwrap_or_default();
             events.push(Event::PatchList { universes });
+        }
+        Command::QuerySceneWizard => {
+            context.request = Some(ProjectRequest::SceneWizard);
         }
         Command::QueryFixtures => {
             let fixtures = timer
@@ -1316,7 +1604,14 @@ pub fn console_pages_info(elements: &[Element]) -> Vec<ConsolePageInfo> {
                     })
                 })
                 .collect();
-            Some(ConsolePageInfo { id, cells })
+            Some(ConsolePageInfo {
+                id,
+                name: element
+                    .child("Name")
+                    .map(|name| name.text().trim().to_string())
+                    .unwrap_or_default(),
+                cells,
+            })
         })
         .collect()
 }
@@ -1338,6 +1633,24 @@ pub fn console_shortcuts_info(
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Faders de playback do console (config do `.qxw` + valor de runtime).
+pub fn console_faders_info(timer: &MasterTimer) -> Vec<ConsoleFaderInfo> {
+    timer
+        .console_faders()
+        .iter()
+        .map(|fader| ConsoleFaderInfo {
+            slot: fader.slot,
+            function: fader.function,
+            mode: match fader.mode {
+                EngineFaderMode::Intensity => ConsoleFaderMode::Intensity,
+                EngineFaderMode::Temp => ConsoleFaderMode::Temp,
+                EngineFaderMode::Speed => ConsoleFaderMode::Speed,
+            },
+            value: fader.value,
+        })
+        .collect()
 }
 
 /// `(grupo do XML)` → evento/informação do protocolo: fixtures únicas na ordem
@@ -1513,8 +1826,79 @@ pub fn efx_state(efx: &openlights_engine::efx::Efx) -> Event {
     }
 }
 
-fn matrix_state(matrix: &openlights_engine::rgbmatrix::RgbMatrix) -> Event {
-    use openlights_engine::rgbmatrix::{ControlMode, RunOrder};
+pub fn engine_matricks(info: &MatricksInfo) -> openlights_engine::matricks::Matricks {
+    openlights_engine::matricks::Matricks {
+        blocks: info.blocks,
+        wings: info.wings,
+        groups: info.groups,
+        interleave: info.interleave,
+        phase: info.phase,
+        direction: match info.direction {
+            MatricksDirection::Forward => {
+                openlights_engine::matricks::MatricksDirection::Forward
+            }
+            MatricksDirection::Backward => {
+                openlights_engine::matricks::MatricksDirection::Backward
+            }
+        },
+        steps: info.steps,
+    }
+}
+
+pub fn chaser_state_info(timer: &MasterTimer, id: u32) -> Option<Event> {    use openlights_engine::chaser::{Direction, RunOrder, SpeedMode, Tempo};
+    let chaser = timer.chaser_template(id)?;
+    let mode = |mode: SpeedMode| match mode {
+        SpeedMode::Default => "Default",
+        SpeedMode::Common => "Common",
+        SpeedMode::PerStep => "PerStep",
+    }
+    .to_string();
+    let names: std::collections::HashMap<u32, String> = timer
+        .function_info()
+        .iter()
+        .map(|(id, name, _)| (*id, name.clone()))
+        .collect();
+    Some(Event::ChaserState {
+        id: chaser.id,
+        name: chaser.name.clone(),
+        fade_in: chaser.fade_in,
+        fade_out: chaser.fade_out,
+        duration: chaser.duration,
+        fade_in_mode: mode(chaser.fade_in_mode),
+        fade_out_mode: mode(chaser.fade_out_mode),
+        duration_mode: mode(chaser.duration_mode),
+        direction: match chaser.direction {
+            Direction::Forward => "Forward",
+            Direction::Backward => "Backward",
+        }
+        .into(),
+        run_order: match chaser.run_order {
+            RunOrder::Loop => "Loop",
+            RunOrder::PingPong => "PingPong",
+            RunOrder::SingleShot => "SingleShot",
+            RunOrder::Random => "Random",
+        }
+        .into(),
+        tempo: match chaser.tempo {
+            Tempo::Time => "Time",
+            Tempo::Beats => "Beats",
+        }
+        .into(),
+        steps: chaser
+            .steps
+            .iter()
+            .map(|step| ChaserStepInfo {
+                scene: step.fid,
+                name: names.get(&step.fid).cloned().unwrap_or_default(),
+                fade_in: step.fade_in,
+                hold: step.hold,
+                fade_out: step.fade_out,
+            })
+            .collect(),
+    })
+}
+
+fn matrix_state(matrix: &openlights_engine::rgbmatrix::RgbMatrix) -> Event {    use openlights_engine::rgbmatrix::{ControlMode, RunOrder};
     use openlights_engine::universe::BlendMode;
     let blend_mode = match matrix.blend_mode {
         BlendMode::Normal => "normal",
@@ -1579,17 +1963,13 @@ fn channels_values(timer: &MasterTimer, universe: u32, from: u32, count: u32) ->
     }
 }
 
-fn project_state(timer: &MasterTimer, context: &DispatchContext) -> Event {
-    let mut event = Event::ProjectState {
+fn project_state(timer: &MasterTimer) -> Event {
+    // O caminho só muda quando o host adota o projeto (sucesso); um pedido que
+    // falha não pode deixar a UI apontando para o arquivo que não carregou.
+    Event::ProjectState {
         path: timer.project_path().to_string(),
         dirty: timer.project_dirty(),
-    };
-    if let Event::ProjectState { path, .. } = &mut event {
-        if let Some(ProjectRequest::Load(requested)) = &context.request {
-            *path = requested.clone();
-        }
     }
-    event
 }
 
 fn state_code(state: ButtonState) -> u8 {
@@ -2082,7 +2462,7 @@ mod tests {
         let (pages, shortcuts) = events
             .iter()
             .find_map(|event| match event {
-                Event::ConsoleList { pages, shortcuts } => {
+                Event::ConsoleList { pages, shortcuts, .. } => {
                     Some((pages.clone(), shortcuts.clone()))
                 }
                 _ => None,
@@ -2099,6 +2479,7 @@ mod tests {
             pages,
             vec![ConsolePageInfo {
                 id: 0,
+                name: String::new(),
                 cells: vec![ConsoleCellInfo {
                     slot: 4,
                     function: 0
@@ -2198,15 +2579,86 @@ mod tests {
             }))
         );
 
-        // `console.generate` → pedido tipado (o host infere e aplica).
+        // `console.generate_scenes` → pedido tipado (o host aplica o plano).
         context.request = None;
-        let events = apply_command_ctx(&Command::ConsoleGenerate, &mut timer, &mut context, 4);
+        let events = apply_command_ctx(
+            &Command::ConsoleGenerateScenes {
+                groups: vec![0],
+                categories: vec![
+                    crate::schema::SceneWizardCategory::Dimmer,
+                    crate::schema::SceneWizardCategory::Color,
+                ],
+                matrix_scripts: vec!["Rainbow".into()],
+                brighten: true,
+                create_groups: false,
+            },
+            &mut timer,
+            &mut context,
+            4,
+        );
         assert!(events.iter().any(|event| matches!(event, Event::Ack { .. })));
         assert_eq!(
             context.request,
-            Some(ProjectRequest::Edit(EditRequest::ConsoleGenerate))
+            Some(ProjectRequest::Edit(EditRequest::SceneWizardGenerate {
+                groups: vec![0],
+                categories: vec![
+                    crate::schema::SceneWizardCategory::Dimmer,
+                    crate::schema::SceneWizardCategory::Color,
+                ],
+                matrix_scripts: vec!["Rainbow".into()],
+                brighten: true,
+                create_groups: false,
+            }))
         );
-        assert!(!Command::ConsoleGenerate.is_read_only());
+        assert!(!Command::ConsoleGenerateScenes {
+            groups: vec![],
+            categories: vec![],
+            matrix_scripts: vec![],
+            brighten: false,
+            create_groups: false,
+        }
+        .is_read_only());
+
+        // Sem categoria nem efeito → erro, sem pedido.
+        context.request = None;
+        let events = apply_command_ctx(
+            &Command::ConsoleGenerateScenes {
+                groups: vec![0],
+                categories: vec![],
+                matrix_scripts: vec![],
+                brighten: false,
+                create_groups: false,
+            },
+            &mut timer,
+            &mut context,
+            5,
+        );
+        assert!(events.iter().any(|event| matches!(
+            event,
+            Event::Error { command, .. } if command == "console.generate_scenes"
+        )));
+        assert_eq!(context.request, None);
+
+        // Só efeitos animados (sem categoria estática) é válido.
+        let events = apply_command_ctx(
+            &Command::ConsoleGenerateScenes {
+                groups: vec![0],
+                categories: vec![],
+                matrix_scripts: vec!["Rainbow".into()],
+                brighten: false,
+                create_groups: false,
+            },
+            &mut timer,
+            &mut context,
+            6,
+        );
+        assert!(events.iter().any(|event| matches!(event, Event::Ack { .. })));
+        assert!(context.request.is_some());
+
+        // A consulta do wizard é read-only e vira pedido ao host.
+        assert!(Command::QuerySceneWizard.is_read_only());
+        let _ = apply_command_ctx(&Command::QuerySceneWizard, &mut timer, &mut context, 6);
+        assert_eq!(context.request, Some(ProjectRequest::SceneWizard));
     }
 
     #[test]
@@ -2851,6 +3303,221 @@ mod tests {
     }
 
     #[test]
+    fn console_fader_commands_emit_and_request() {
+        let mut timer = make_timer(
+            "<Function ID=\"0\" Type=\"Scene\" Name=\"S\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">5,200</FixtureVal></Function>\
+             <ConsoleFaders><Fader Slot=\"0\" Function=\"0\" Mode=\"temp\"/></ConsoleFaders>",
+            "",
+        );
+        let mut context = DispatchContext::default();
+
+        let events = apply_command_ctx(&Command::QueryConsole, &mut timer, &mut context, 0);
+        let faders = events
+            .iter()
+            .find_map(|event| match event {
+                Event::ConsoleList { faders, .. } => Some(faders.clone()),
+                _ => None,
+            })
+            .expect("console.list");
+        assert_eq!(faders.len(), 1);
+        assert_eq!(faders[0].value, 0);
+
+        let events = apply_command_ctx(
+            &Command::ConsoleFaderValue { slot: 0, value: 128 },
+            &mut timer,
+            &mut context,
+            1,
+        );
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::ConsoleFader { slot: 0, value: 128 })));
+        assert_eq!(timer.console_faders()[0].value, 128);
+
+        // Slot vazio é erro; atribuir vira pedido de edição.
+        let events = apply_command_ctx(
+            &Command::ConsoleFaderValue { slot: 3, value: 128 },
+            &mut timer,
+            &mut context,
+            2,
+        );
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::Error { .. })));
+
+        context.request = None;
+        apply_command_ctx(
+            &Command::ConsoleSetFader {
+                slot: 1,
+                function: Some(0),
+                mode: crate::schema::ConsoleFaderMode::Speed,
+            },
+            &mut timer,
+            &mut context,
+            3,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::ConsoleSetFader {
+                slot: 1,
+                function: Some(0),
+                mode: crate::schema::ConsoleFaderMode::Speed,
+            }))
+        );
+    }
+
+    #[test]
+    fn chaser_query_and_edits_are_typed() {
+        let mut timer = make_timer(
+            "<Function ID=\"0\" Type=\"Scene\" Name=\"A\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,255</FixtureVal></Function>\
+             <Function ID=\"10\" Type=\"Chaser\" Name=\"Cue\"><Speed FadeIn=\"1000\" FadeOut=\"0\" Duration=\"2000\"/><Direction>Forward</Direction><RunOrder>Loop</RunOrder><SpeedModes FadeIn=\"Common\" FadeOut=\"Common\" Duration=\"Common\"/><Step Number=\"0\" FadeIn=\"0\" Hold=\"500\" FadeOut=\"0\">0</Step></Function>",
+            "",
+        );
+        let mut context = DispatchContext::default();
+        let events = apply_command_ctx(
+            &Command::QueryChaser { id: 10 },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        let state = events
+            .iter()
+            .find_map(|event| match event {
+                Event::ChaserState { steps, .. } => Some(steps.clone()),
+                _ => None,
+            })
+            .expect("chaser.state");
+        assert_eq!(state.len(), 1);
+        assert_eq!(state[0].scene, 0);
+        assert_eq!(state[0].name, "A");
+        assert_eq!(state[0].hold, 500);
+
+        context.request = None;
+        apply_command_ctx(
+            &Command::ChaserSetProperty {
+                id: 10,
+                property: "direction".into(),
+                value: "Backward".into(),
+            },
+            &mut timer,
+            &mut context,
+            1,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::ChaserSetProperty {
+                id: 10,
+                property: "direction".into(),
+                value: "Backward".into(),
+            }))
+        );
+
+        context.request = None;
+        apply_command_ctx(
+            &Command::ChaserAddStep {
+                id: 10,
+                scene: 0,
+                index: None,
+            },
+            &mut timer,
+            &mut context,
+            2,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::ChaserAddStep {
+                id: 10,
+                scene: 0,
+                index: None,
+            }))
+        );
+        assert!(apply_command_ctx(
+            &Command::QueryChaser { id: 99 },
+            &mut timer,
+            &mut context,
+            3,
+        )
+        .iter()
+        .any(|event| matches!(event, Event::Error { .. })));
+    }
+
+    #[test]
+    fn matricks_preview_and_generate_are_typed() {
+        use crate::schema::{CueLook, MatricksDirection, MatricksInfo};
+        let mut timer = toggle_scene_timer();
+        let mut context = DispatchContext::default();
+        let matricks = MatricksInfo {
+            blocks: 1,
+            wings: 0,
+            groups: 0,
+            interleave: false,
+            phase: 0,
+            direction: MatricksDirection::Forward,
+            steps: 2,
+        };
+        let events = apply_command_ctx(
+            &Command::ConsolePreviewMatricks {
+                count: 4,
+                matricks,
+            },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        let steps = events
+            .iter()
+            .find_map(|event| match event {
+                Event::MatricksPreview { steps } => Some(steps.clone()),
+                _ => None,
+            })
+            .expect("matricks.preview");
+        assert_eq!(steps.len(), 2);
+        assert_eq!(steps[0], vec![255, 0, 0, 0]);
+
+        context.request = None;
+        apply_command_ctx(
+            &Command::ConsoleGenerateCueList {
+                name: "Cue".into(),
+                groups: vec![0],
+                look: CueLook::default(),
+                matricks,
+                fade_in: 300,
+                hold: 1000,
+                fade_out: 300,
+                create_groups: false,
+                bind: true,
+            },
+            &mut timer,
+            &mut context,
+            1,
+        );
+        assert!(matches!(
+            context.request,
+            Some(ProjectRequest::GenerateCueList { .. })
+        ));
+        assert!(Command::ConsolePreviewMatricks {
+            count: 4,
+            matricks
+        }
+        .is_read_only());
+
+        context.request = None;
+        apply_command_ctx(
+            &Command::EfxCreate {
+                name: "Novo EFX".into(),
+            },
+            &mut timer,
+            &mut context,
+            2,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::EfxCreate {
+                name: "Novo EFX".into()
+            }))
+        );
+    }
+
+    #[test]
     fn load_and_save_are_requests_to_the_caller() {
         let mut timer = toggle_scene_timer();
         let mut context = DispatchContext::default();
@@ -2866,14 +3533,45 @@ mod tests {
             context.request,
             Some(ProjectRequest::Load("/tmp/show.qxw".into()))
         );
-        assert!(events.contains(&Event::ProjectState {
-            path: "/tmp/show.qxw".into(),
-            dirty: false
-        }));
+        // O caminho só muda quando o host adota (sucesso); o pedido não antecipa.
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::ProjectState { .. })));
 
         context.request = None;
-        apply_command_ctx(&Command::EngineSaveProject, &mut timer, &mut context, 1);
-        assert_eq!(context.request, Some(ProjectRequest::Save));
+        let events = apply_command_ctx(
+            &Command::EngineNewProject,
+            &mut timer,
+            &mut context,
+            1,
+        );
+        assert_eq!(context.request, Some(ProjectRequest::New));
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::ProjectState { .. })));
+
+        context.request = None;
+        apply_command_ctx(
+            &Command::EngineSaveProject { path: None },
+            &mut timer,
+            &mut context,
+            2,
+        );
+        assert_eq!(context.request, Some(ProjectRequest::Save(None)));
+
+        context.request = None;
+        apply_command_ctx(
+            &Command::EngineSaveProject {
+                path: Some("/tmp/outro.qxw".into()),
+            },
+            &mut timer,
+            &mut context,
+            3,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Save(Some("/tmp/outro.qxw".into())))
+        );
     }
 
     #[test]
@@ -3102,6 +3800,42 @@ mod tests {
             context.request,
             Some(ProjectRequest::Edit(EditRequest::FixtureSetMode {
                 id: 0,
+                mode: "6ch".into(),
+            }))
+        );
+
+        // Substituir: valida a fixture e passa a definição para o host.
+        context.request = None;
+        let events = apply_command_ctx(
+            &Command::FixtureReplace {
+                id: 99,
+                manufacturer: "China".into(),
+                model: "MiniLed RGBW".into(),
+                mode: "6ch".into(),
+            },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        assert!(matches!(events[1], Event::Error { .. }));
+        assert!(context.request.is_none());
+        apply_command_ctx(
+            &Command::FixtureReplace {
+                id: 0,
+                manufacturer: "China".into(),
+                model: "MiniLed RGBW".into(),
+                mode: "6ch".into(),
+            },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::FixtureReplace {
+                id: 0,
+                manufacturer: "China".into(),
+                model: "MiniLed RGBW".into(),
                 mode: "6ch".into(),
             }))
         );

@@ -96,6 +96,8 @@ interface LibraryRow {
   manufacturer: string;
   mode: string;
   channels: number;
+  /// Show sem definição (0), show (1), restante da biblioteca (2).
+  status: "missing" | "show" | "other";
 }
 
 /// Biblioteca: **todas as definições** disponíveis (uma linha por modo), mais
@@ -116,6 +118,12 @@ function libraryRows(defs: FixtureDefInfo[], fixtures: FixtureInfo[]): LibraryRo
         manufacturer: def.manufacturer,
         mode: mode.name,
         channels: mode.channels,
+        status: fixtures.some(
+          (fixture) =>
+            fixture.manufacturer === def.manufacturer && fixture.model === def.model,
+        )
+          ? "show"
+          : "other",
       });
     }
   }
@@ -129,10 +137,13 @@ function libraryRows(defs: FixtureDefInfo[], fixtures: FixtureInfo[]): LibraryRo
       manufacturer: fixture.manufacturer,
       mode: fixture.mode,
       channels: fixture.channels,
+      status: "missing",
     });
   }
+  const rank = { missing: 0, show: 1, other: 2 };
   rows.sort(
     (a, b) =>
+      rank[a.status] - rank[b.status] ||
       a.manufacturer.localeCompare(b.manufacturer) ||
       a.model.localeCompare(b.model) ||
       a.mode.localeCompare(b.mode),
@@ -257,11 +268,25 @@ export function Library({
                   <p className="truncate text-[11px] text-ink">{row.model || "Sem modelo"}</p>
                   <p className="truncate text-[9px] text-dim">{row.manufacturer || "Genérico"}</p>
                 </div>
-                <span className="rounded bg-track px-1.5 py-0.5 font-mono text-[9px] text-ink-label">
+                {row.status === "missing" && (
+                  <span
+                    title="Sem definição carregada: crie em SETUP › FIXTURES"
+                    className="shrink-0 rounded border border-edit/50 px-1 font-mono text-[8px] text-edit"
+                  >
+                    SEM DEF
+                  </span>
+                )}
+                {row.status === "show" && (
+                  <span className="shrink-0 rounded bg-track px-1 font-mono text-[8px] text-ink-label">
+                    SHOW
+                  </span>
+                )}
+                <span className="shrink-0 rounded bg-track px-1.5 py-0.5 font-mono text-[9px] text-ink-label">
                   {row.channels} ch
                 </span>
                 <button
                   type="button"
+                  disabled={row.status === "missing"}
                   onClick={() =>
                     onAdd({
                       manufacturer: row.manufacturer,
@@ -271,8 +296,12 @@ export function Library({
                     })
                   }
                   aria-label={`Adicionar ${row.model} ${row.mode}`}
-                  title={`Adicionar ${row.model} · ${row.mode}`}
-                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-line text-[14px] text-dim hover:border-edit hover:text-edit"
+                  title={
+                    row.status === "missing"
+                      ? "Sem definição: crie em SETUP › FIXTURES"
+                      : `Adicionar ${row.model} · ${row.mode}`
+                  }
+                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-line text-[14px] text-dim hover:border-edit hover:text-edit disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line disabled:hover:text-dim"
                 >
                   +
                 </button>

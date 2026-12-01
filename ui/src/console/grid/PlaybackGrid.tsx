@@ -152,7 +152,9 @@ export function PlaybackGrid({
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <SectionHead
-            label={`PLAYBACK · PÁGINA ${(page?.id ?? 0) + 1}`}
+            label={`PLAYBACK · ${
+              page?.name ? page.name.toUpperCase() : `PÁGINA ${(page?.id ?? 0) + 1}`
+            }`}
             meta={
               assigning
                 ? "TECLAS: CLIQUE NA CENA E PRESSIONE A TECLA · ESC CANCELA"
@@ -396,7 +398,7 @@ function SceneCell({
         borderColor: color,
         backgroundColor: `color-mix(in srgb, ${color} ${running ? "20%" : "10%"}, transparent)`,
       }}
-      className={`flex h-20 w-full flex-col justify-between rounded-lg border p-2 text-left ${
+      className={`flex h-20 w-full flex-col justify-between rounded-lg border p-1.5 text-left ${
         assigning
           ? "cursor-crosshair hover:outline hover:outline-edit"
           : moveArmed
@@ -418,8 +420,10 @@ function SceneCell({
           </span>
         )}
       </span>
-      <span className="min-w-0">
-        <span className="block truncate text-[11px] text-ink uppercase">{fn.name}</span>
+      <span className="flex min-h-0 min-w-0 flex-1 flex-col justify-center gap-0.5">
+        <span className="line-clamp-3 break-words text-[11px] font-semibold leading-[1.12] text-ink uppercase">
+          {fn.name}
+        </span>
         {fadeIn !== undefined && (
           <span className="block font-mono text-[9px]" style={{ color }}>
             {(fadeIn / 1000).toFixed(1)}s

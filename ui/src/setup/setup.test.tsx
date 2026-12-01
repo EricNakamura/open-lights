@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import type { Command, EngineClient, FixtureDefInfo, FixtureInfo } from "../protocol";
+import type { Command, EngineClient, FixtureDefInfo, FixtureInfo, FunctionInfo } from "../protocol";
 import { AppStore } from "../store";
 import { SetupScreen } from "./SetupScreen";
 
@@ -73,10 +73,12 @@ function setup({
   fixtures = SHOW_FIXTURES,
   defs = DEFS,
   universes = 1,
+  functions = [],
 }: {
   fixtures?: FixtureInfo[];
   defs?: FixtureDefInfo[];
   universes?: number;
+  functions?: FunctionInfo[];
 } = {}) {
   const sent: Command[] = [];
   const client = { send: (command: Command) => sent.push(command) } as unknown as EngineClient;
@@ -99,6 +101,7 @@ function setup({
   store.apply({ event: "fixtures.list", fixtures });
   store.apply({ event: "fixture_defs.list", defs });
   store.apply({ event: "groups.list", groups: GROUPS });
+  store.apply({ event: "functions.list", functions });
   const onBack = vi.fn();
   const container = document.createElement("div");
   document.body.append(container);
@@ -121,6 +124,12 @@ function buttonContaining(container: HTMLElement, text: string): HTMLButtonEleme
   const found = buttons(container).find((item) => item.textContent?.includes(text));
   if (!found) throw new Error(`botão não encontrado: ${text}`);
   return found;
+}
+
+function openShowMenu(container: HTMLElement) {
+  const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+  if (!trigger) throw new Error("dropdown do show não encontrado");
+  act(() => trigger.click());
 }
 
 describe("SETUP · SIMPLES (S3)", () => {
@@ -169,6 +178,12 @@ describe("SETUP · SIMPLES (S3)", () => {
     )!;
     // Definições (uma linha por modo) + o tipo patchado sem def (Beam 7R).
     expect(librarySection.textContent).toContain("7");
+    // Prioridade: sem definição primeiro.
+    const adders = [
+      ...librarySection.querySelectorAll('[aria-label^="Adicionar"]'),
+    ];
+    expect(adders[0].getAttribute("aria-label")).toBe("Adicionar Beam 7R 16ch");
+    expect(librarySection.textContent).toContain("SEM DEF");
 
     // Uma definição carregada mas ainda não patchada aparece para adicionar.
     const withNew = setup({
@@ -185,9 +200,26 @@ describe("SETUP · SIMPLES (S3)", () => {
 
   });
 
+  it("dropdown do show reúne as ações do projeto", () => {
+    const { container } = setup();
+    openShowMenu(container);
+    const menu = container.querySelector('[role="menu"]');
+    expect(menu?.getAttribute("aria-label")).toBe("Show");
+    for (const label of ["Novo show…", "Abrir show…", "Salvar", "Cenas…"]) {
+      expect(button(container, label)).toBeTruthy();
+    }
+    act(() =>
+      (
+        container.querySelector("[data-context-menu-backdrop]") as HTMLElement
+      ).click(),
+    );
+    expect(container.querySelector('[role="menu"]')).toBeNull();
+  });
+
   it("Abrir projeto pelo caminho (o WebView não expõe o path do file input)", () => {
     const { container, sent } = setup();
-    act(() => button(container, "Abrir").click());
+    openShowMenu(container);
+    act(() => button(container, "Abrir show…").click());
     const input = container.querySelector('input[aria-label="Caminho do projeto"]') as HTMLInputElement;
     expect(input.value).toBe("/tmp/shows/Culto_Domingo_Noite.qxw");
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
@@ -203,6 +235,274 @@ describe("SETUP · SIMPLES (S3)", () => {
       ).click(),
     );
     expect(sent).toContainEqual({ cmd: "engine.load_project", path: "/tmp/Outro.qxw" });
+  });
+
+  it("Novo show confirma a perda e cria sem arquivo", () => {
+    const { container, sent } = setup();
+    openShowMenu(container);
+    act(() => button(container, "Novo show…").click());
+    expect(container.textContent).toContain(
+      "As alterações não salvas do show atual serão perdidas.",
+    );
+    act(() => button(container, "Criar show").click());
+    expect(sent).toContainEqual({ cmd: "engine.new_project" });
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("primeiro save de um show novo pede o caminho", () => {
+    const { container, sent, store } = setup();
+    act(() =>
+      store.update((current) => ({ ...current, projectPath: "", projectDirty: true })),
+    );
+    openShowMenu(container);
+    act(() => button(container, "Salvar").click());
+    const input = container.querySelector(
+      'input[aria-label="Caminho do arquivo"]',
+    ) as HTMLInputElement;
+    expect(input.value).toBe("Novo Show.qxw");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(input, "/tmp/shows/Show Novo.qxw");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => button(container, "Salvar").click());
+    expect(sent).toContainEqual({
+      cmd: "engine.save_project",
+      path: "/tmp/shows/Show Novo.qxw",
+    });
+  });
+
+  it("SETUP › Funções edita cue list e EFX", () => {
+    const functions = [
+      { id: 0, name: "Cue de cores", kind: "Chaser", running: false },
+      { id: 1, name: "Movimento", kind: "EFX", running: false },
+      { id: 2, name: "Cena A", kind: "Scene", running: false },
+    ];
+    const { container, sent, store } = setup({ functions });
+    act(() => button(container, "Funções").click());
+    expect(container.textContent).toContain("CUE LISTS · SEQUENCES");
+    expect(container.textContent).toContain("Cue de cores");
+    expect(container.textContent).toContain("Movimento");
+
+    // Cue list: abre o editor, pede o estado e adiciona uma cena.
+    act(() => button(container, "Editar cue list").click());
+    expect(sent).toContainEqual({ cmd: "query.chaser", id: 0 });
+    act(() =>
+      store.apply({
+        event: "chaser.state",
+        id: 0,
+        name: "Cue de cores",
+        fade_in: 0,
+        fade_out: 0,
+        duration: 1000,
+        fade_in_mode: "Common",
+        fade_out_mode: "Common",
+        duration_mode: "Common",
+        direction: "Forward",
+        run_order: "Loop",
+        tempo: "Time",
+        steps: [{ scene: 2, name: "Cena A", fade_in: 0, hold: 500, fade_out: 0 }],
+      }),
+    );
+    expect(container.textContent).toContain("Passos");
+    act(() =>
+      (
+        container.querySelector('[aria-label="Adicionar cena Cena A"]') as HTMLElement
+      ).click(),
+    );
+    expect(sent).toContainEqual({ cmd: "chaser.add_step", id: 0, scene: 2 });
+    // Arrastar uma cena para o fim também adiciona (indice = passos atuais).
+    const drop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", {
+      value: {
+        types: ["application/x-openlights-scene"],
+        getData: () => "2",
+        dropEffect: "copy",
+      },
+    });
+    act(() =>
+      (container.querySelector('[aria-label="Soltar cena no fim"]') as HTMLElement).dispatchEvent(
+        drop,
+      ),
+    );
+    expect(sent).toContainEqual({ cmd: "chaser.add_step", id: 0, scene: 2, index: 1 });
+    act(() =>
+      (container.querySelector('[aria-label="Fechar"]') as HTMLElement).click(),
+    );
+
+    // Cue list vazio: cria e abre o editor pelo cue.generated.
+    act(() => button(container, "+ Cue list").click());
+    expect(sent).toContainEqual({ cmd: "chaser.create", name: "Novo cue list" });
+    act(() =>
+      store.apply({
+        event: "cue.generated",
+        chaser: 5,
+        name: "Novo cue list",
+        bound: null,
+        generated: false,
+      }),
+    );
+    expect(sent).toContainEqual({ cmd: "query.chaser", id: 5 });
+    act(() =>
+      (container.querySelector('[aria-label="Fechar"]') as HTMLElement).click(),
+    );
+
+    // EFX vazio: cria e abre o editor pelo efx.created.
+    act(() => button(container, "+ EFX").click());
+    expect(sent).toContainEqual({ cmd: "efx.create", name: "Novo EFX" });
+    act(() => store.apply({ event: "efx.created", id: 9, name: "Novo EFX" }));
+    expect(sent).toContainEqual({ cmd: "query.efx", id: 9 });
+    act(() =>
+      (container.querySelector('[aria-label="Fechar"]') as HTMLElement).click(),
+    );
+
+    // EFX: abre o editor existente e adiciona um membro.
+    act(() => button(container, "Editar efeito").click());
+    expect(sent).toContainEqual({ cmd: "query.efx", id: 1 });
+    act(() =>
+      store.apply({
+        event: "efx.state",
+        id: 1,
+        name: "Movimento",
+        algorithm: "Circle",
+        width: 10,
+        height: 10,
+        rotation: 0,
+        start_offset: 0,
+        is_relative: false,
+        fade_in: 0,
+        fade_out: 0,
+        duration: 1000,
+        direction: "Forward",
+        run_order: "Loop",
+        propagation: "Parallel",
+        x_offset: 100,
+        y_offset: 50,
+        x_frequency: 1,
+        y_frequency: 1,
+        x_phase: 0,
+        y_phase: 0,
+        fixtures: [],
+      }),
+    );
+    act(() => button(container, "Adicionar").click());
+    expect(sent).toContainEqual({ cmd: "efx.add_fixture", id: 1, fixture: 0, head: 0 });
+
+    // Grupo: expande nas fixtures do grupo (mesmo head).
+    const target = container.querySelector(
+      '[aria-label="Fixture ou grupo do efeito"]',
+    ) as HTMLSelectElement;
+    act(() => {
+      target.value = "group:2";
+      target.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    act(() => button(container, "Adicionar").click());
+    expect(sent).toContainEqual({ cmd: "efx.add_fixture", id: 1, fixture: 10, head: 0 });
+    expect(sent).toContainEqual({ cmd: "efx.add_fixture", id: 1, fixture: 11, head: 0 });
+  });
+
+  it("SETUP › Funções apaga cue list e EFX em dois toques", () => {
+    const functions = [
+      { id: 0, name: "Cue de cores", kind: "Chaser", running: false },
+      { id: 1, name: "Movimento", kind: "EFX", running: false },
+    ];
+    const { container, sent } = setup({ functions });
+    act(() => button(container, "Funções").click());
+
+    const arm = (name: string) =>
+      act(() =>
+        (container.querySelector(`[aria-label="Apagar ${name}"]`) as HTMLElement).click(),
+      );
+    const confirm = (name: string) =>
+      act(() =>
+        (
+          container.querySelector(`[aria-label="Confirmar apagar ${name}"]`) as HTMLElement
+        ).click(),
+      );
+
+    arm("Cue de cores");
+    expect(sent).not.toContainEqual({ cmd: "function.delete", id: 0 });
+    confirm("Cue de cores");
+    expect(sent).toContainEqual({ cmd: "function.delete", id: 0 });
+
+    arm("Movimento");
+    confirm("Movimento");
+    expect(sent).toContainEqual({ cmd: "function.delete", id: 1 });
+  });
+
+  it("SETUP › Funções gera cue list com Matricks", () => {
+    const functions = [{ id: 2, name: "Cena A", kind: "Scene", running: false }];
+    const { container, sent, store } = setup({ functions });
+    const report = {
+      event: "scene_wizard.state" as const,
+      fixtures: 4,
+      without_def: [],
+      ungrouped: [],
+      groups: [
+        {
+          id: 0,
+          name: "Palco",
+          fixtures: 4,
+          looks: [
+            { category: "dimmer" as const, name: "DIM 100%" },
+            { category: "color" as const, name: "Vermelho" },
+          ],
+          matrix: false,
+          without_def: [],
+        },
+      ],
+      suggested_groups: [],
+      scripts: [],
+    };
+
+    act(() => button(container, "Funções").click());
+    act(() => button(container, "Gerar com Matricks…").click());
+    expect(sent).toContainEqual({ cmd: "query.scene_wizard" });
+    act(() => store.apply(report));
+    expect(sent).toContainEqual({
+      cmd: "console.preview_matricks",
+      count: 4,
+      matricks: {
+        blocks: 1,
+        wings: 0,
+        groups: 0,
+        interleave: false,
+        phase: 0,
+        direction: "forward",
+        steps: 8,
+      },
+    });
+    act(() =>
+      store.apply({
+        event: "matricks.preview",
+        steps: [
+          [255, 0, 0, 0],
+          [0, 255, 0, 0],
+        ],
+      }),
+    );
+    expect(container.textContent).toContain("Par LED RGBW 01");
+    act(() => button(container, "Gerar cue list").click());
+    expect(sent).toContainEqual({
+      cmd: "console.generate_cue_list",
+      name: "Cue Matricks",
+      groups: [0],
+      look: { dimmer: "DIM 100%" },
+      matricks: {
+        blocks: 1,
+        wings: 0,
+        groups: 0,
+        interleave: false,
+        phase: 0,
+        direction: "forward",
+        steps: 8,
+      },
+      fade_in: 300,
+      hold: 1000,
+      fade_out: 300,
+      create_groups: false,
+      bind: true,
+    });
   });
 
   it("cards agrupados, guia de endereçamento e painel DIP da unidade", () => {
@@ -331,6 +631,33 @@ describe("SETUP · SIMPLES (S3)", () => {
     expect(container.textContent).toContain("APARELHOS PATCHADOS");
   });
 
+  it("substitui todas as unidades de um card pelo modelo escolhido", () => {
+    const { container, sent } = setup();
+    act(() => button(container, "Substituir modelo…").click());
+    const dialog = container.querySelector('[aria-label="Substituir fixture"]')!;
+    expect(dialog.textContent).toContain("4 unidades");
+    const search = dialog.querySelector<HTMLInputElement>(
+      'input[aria-label="Buscar modelo para substituir"]',
+    )!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(search, "dimmer");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() =>
+      (
+        dialog.querySelector('[aria-label="Substituir por Genérico Dimmer 1ch"]') as HTMLElement
+      ).click(),
+    );
+    act(() => button(dialog as HTMLElement, "Substituir").click());
+    expect(sent.filter((command) => command.cmd === "fixture.replace")).toEqual([
+      { cmd: "fixture.replace", id: 0, manufacturer: "Genérico", model: "Dimmer", mode: "1ch" },
+      { cmd: "fixture.replace", id: 1, manufacturer: "Genérico", model: "Dimmer", mode: "1ch" },
+      { cmd: "fixture.replace", id: 2, manufacturer: "Genérico", model: "Dimmer", mode: "1ch" },
+      { cmd: "fixture.replace", id: 3, manufacturer: "Genérico", model: "Dimmer", mode: "1ch" },
+    ]);
+  });
+
   it("busca filtra a Library e genéricos sem def disponível ficam de fora", () => {
     const { container } = setup();
     const library = container.querySelector("aside")!;
@@ -394,6 +721,20 @@ describe("SETUP · SIMPLES (S3)", () => {
     act(() => button(container, "Fixtures").click());
     expect(sent).toContainEqual({ cmd: "query.fixture_def_meta" });
     expect(container.textContent).toContain("Par LED RGBW");
+    // Prioridade: show sem definição → show com definição → restantes.
+    const sections = [...container.querySelectorAll("aside span")]
+      .map((span) => span.textContent?.trim())
+      .filter(
+        (text) =>
+          text === "No show · sem .qxf" ||
+          text === "No show · carregadas" ||
+          text === "Restantes",
+      );
+    expect(sections).toEqual([
+      "No show · sem .qxf",
+      "No show · carregadas",
+      "Restantes",
+    ]);
 
     act(() =>
       (
@@ -505,6 +846,55 @@ describe("SETUP · SIMPLES (S3)", () => {
       "",
     );
     expect(container.textContent).toContain("novo arquivo");
+  });
+
+  it("SETUP › FIXTURES: tipos do show sem .qxf viram rascunho editável", () => {
+    const { container, sent } = setup();
+    act(() => button(container, "Fixtures").click());
+    expect(container.textContent).toContain("No show · sem .qxf");
+    const entry = container.querySelector(
+      '[aria-label="Usar do show Robe Beam 7R"]',
+    ) as HTMLElement;
+    expect(entry).toBeTruthy();
+    act(() => entry.click());
+    expect((container.querySelector('input[aria-label="Fabricante"]') as HTMLInputElement).value).toBe(
+      "Robe",
+    );
+    expect((container.querySelector('input[aria-label="Modelo"]') as HTMLInputElement).value).toBe(
+      "Beam 7R",
+    );
+    expect(container.textContent).toContain("CANAIS · 16");
+    expect(
+      (container.querySelector('input[aria-label="Nome do modo 0"]') as HTMLInputElement).value,
+    ).toBe("16ch");
+    expect(container.textContent).toContain("sem `.qxf` na pasta");
+
+    // Teste dos canais: a fixture do show (Beam 7R, U1 A047) já vem selecionada.
+    const testSlider = container.querySelector(
+      'input[aria-label="Testar canal 0"]',
+    ) as HTMLInputElement;
+    expect(testSlider).toBeTruthy();
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setValue.call(testSlider, "200");
+      testSlider.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(sent).toContainEqual({
+      cmd: "simpledesk.set_channel",
+      universe: 0,
+      channel: 46,
+      value: 200,
+    });
+
+    act(() => button(container, "Salvar .qxf").click());
+    expect(sent).toContainEqual({ cmd: "simpledesk.reset", universe: 0, channel: 46 });
+    const saved = sent.find((command) => command.cmd === "fixture_def.save") as
+      | { def: { manufacturer: string; model: string; channels: unknown[]; modes: { name: string }[] } }
+      | undefined;
+    expect(saved?.def.manufacturer).toBe("Robe");
+    expect(saved?.def.model).toBe("Beam 7R");
+    expect(saved?.def.channels).toHaveLength(16);
+    expect(saved?.def.modes[0].name).toBe("16ch");
   });
 
   it("DESK: canais por universo/banco, escreve e solta (issue 27)", () => {

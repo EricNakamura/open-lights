@@ -89,7 +89,44 @@ export interface PaletteInfo {
 /// Página de playback do console (issue 12): slots 0-based → função.
 export interface ConsolePageInfo {
   id: number;
+  name: string;
   cells: { slot: number; function: number }[];
+}
+
+export type ConsoleFaderMode = "intensity" | "temp" | "speed";
+
+/// Fader de playback do console: slot/função/modo + valor de runtime (0–255).
+export interface ConsoleFaderInfo {
+  slot: number;
+  function: number;
+  mode: ConsoleFaderMode;
+  value: number;
+}
+
+export type SceneWizardCategory = "dimmer" | "color" | "move" | "strobe" | "matrix";
+
+export interface SceneWizardLookInfo {
+  category: SceneWizardCategory;
+  name: string;
+}
+
+export interface SceneWizardGroupInfo {
+  id: number;
+  name: string;
+  fixtures: number;
+  looks: SceneWizardLookInfo[];
+  matrix: boolean;
+  without_def: string[];
+}
+
+export interface SceneWizardStateEvent {
+  event: "scene_wizard.state";
+  fixtures: number;
+  without_def: string[];
+  ungrouped: string[];
+  groups: SceneWizardGroupInfo[];
+  suggested_groups: SceneWizardGroupInfo[];
+  scripts: string[];
 }
 
 export interface ProgrammerValue {
@@ -197,6 +234,68 @@ export type EfxStateEvent = {
   fixtures: EfxFixtureInfo[];
 };
 
+export interface ChaserStepInfo {
+  scene: number;
+  name: string;
+  fade_in: number;
+  hold: number;
+  fade_out: number;
+}
+
+export type MatricksDirection = "forward" | "backward";
+
+export interface MatricksInfo {
+  blocks: number;
+  wings: number;
+  groups: number;
+  interleave: boolean;
+  phase: number;
+  direction: MatricksDirection;
+  steps: number;
+}
+
+export interface CueLook {
+  dimmer?: string;
+  color?: string;
+  position?: string;
+  strobe?: string;
+}
+
+export type MatricksPreviewEvent = {
+  event: "matricks.preview";
+  steps: number[][];
+};
+
+export type CueGeneratedEvent = {
+  event: "cue.generated";
+  chaser: number;
+  name: string;
+  bound: number | null;
+  generated: boolean;
+};
+
+export type EfxCreatedEvent = {
+  event: "efx.created";
+  id: number;
+  name: string;
+};
+
+export type ChaserStateEvent = {
+  event: "chaser.state";
+  id: number;
+  name: string;
+  fade_in: number;
+  fade_out: number;
+  duration: number;
+  fade_in_mode: "Default" | "Common" | "PerStep";
+  fade_out_mode: "Default" | "Common" | "PerStep";
+  duration_mode: "Default" | "Common" | "PerStep";
+  direction: "Forward" | "Backward";
+  run_order: "Loop" | "PingPong" | "SingleShot" | "Random";
+  tempo: "Time" | "Beats";
+  steps: ChaserStepInfo[];
+};
+
 export type RgbMatrixMapEvent = {
   event: "rgbmatrix.map";
   id: number;
@@ -272,12 +371,18 @@ export type Event =
   | RgbMatrixStateEvent
   | RgbMatrixMapEvent
   | EfxStateEvent
+  | ChaserStateEvent
+  | MatricksPreviewEvent
+  | CueGeneratedEvent
+  | EfxCreatedEvent
   | { event: "fixtures.list"; fixtures: FixtureInfo[] }
   | { event: "groups.list"; groups: GroupInfo[] }
   | { event: "group.master"; id: number; value: number }
   | { event: "locate.state"; fixtures: number[] }
   | { event: "palettes.list"; palettes: PaletteInfo[] }
-  | { event: "console.list"; pages: ConsolePageInfo[]; shortcuts?: ConsoleShortcutInfo[] }
+  | { event: "console.list"; pages: ConsolePageInfo[]; shortcuts?: ConsoleShortcutInfo[]; faders?: ConsoleFaderInfo[] }
+  | { event: "console.fader"; slot: number; value: number }
+  | SceneWizardStateEvent
   | { event: "output.state"; outputs: { universe: number; transmitting: boolean; hz: number }[] }
   | { event: "programmer.state"; selection: number[]; values: ProgrammerValue[]; origin: number | null; blind: boolean; fixture_values: ProgrammerFixtureValues[]; attribute_pages?: AttributePageInfo[] }
   | { event: "patch.list"; universes: UniversePatchInfo[] }
@@ -313,7 +418,8 @@ export type Command =
   | { cmd: "engine.stop_all" }
   | { cmd: "engine.set"; mode: EngineMode }
   | { cmd: "engine.load_project"; path: string }
-  | { cmd: "engine.save_project" }
+  | { cmd: "engine.new_project" }
+  | { cmd: "engine.save_project"; path?: string }
   | { cmd: "simpledesk.set_channel"; universe: number; channel: number; value: number }
   | { cmd: "simpledesk.reset"; universe: number; channel?: number }
   | { cmd: "query.state" }
@@ -324,6 +430,18 @@ export type Command =
   | { cmd: "query.rgbmatrix"; id: number }
   | { cmd: "query.efx"; id: number }
   | { cmd: "efx.set_property"; id: number; property: string; value: string }
+  | { cmd: "efx.add_fixture"; id: number; fixture: number; head: number }
+  | { cmd: "efx.remove_fixture"; id: number; fixture: number; head: number }
+  | { cmd: "efx.create"; name: string }
+  | { cmd: "query.chaser"; id: number }
+  | { cmd: "chaser.set_property"; id: number; property: string; value: string }
+  | { cmd: "chaser.add_step"; id: number; scene: number; index?: number }
+  | { cmd: "chaser.remove_step"; id: number; index: number }
+  | { cmd: "chaser.move_step"; id: number; from: number; to: number }
+  | { cmd: "chaser.set_step"; id: number; index: number; scene?: number; fade_in?: number; hold?: number; fade_out?: number }
+  | { cmd: "chaser.create"; name: string }
+  | { cmd: "console.preview_matricks"; count: number; matricks: MatricksInfo }
+  | { cmd: "console.generate_cue_list"; name: string; groups: number[]; look: CueLook; matricks: MatricksInfo; fade_in: number; hold: number; fade_out: number; create_groups: boolean; bind: boolean }
   | { cmd: "query.fixtures" }
   | { cmd: "query.patch" }
   | { cmd: "query.fixture_defs" }
@@ -335,10 +453,19 @@ export type Command =
   | { cmd: "query.groups" }
   | { cmd: "query.palettes" }
   | { cmd: "query.console" }
+  | { cmd: "query.scene_wizard" }
   | { cmd: "console.set_cell"; page: number; slot: number; function: number | null }
   | { cmd: "console.add_page" }
   | { cmd: "console.set_shortcuts"; shortcuts: ConsoleShortcutInfo[] }
-  | { cmd: "console.generate" }
+  | { cmd: "console.set_fader"; slot: number; function: number | null; mode: ConsoleFaderMode }
+  | { cmd: "console.fader_value"; slot: number; value: number }  | {
+      cmd: "console.generate_scenes";
+      groups: number[];
+      categories: SceneWizardCategory[];
+      matrix_scripts?: string[];
+      brighten?: boolean;
+      create_groups?: boolean;
+    }
   | { cmd: "programmer.set_attribute"; attribute: string; value: number }
   | { cmd: "programmer.select"; fixtures?: number[]; groups?: number[]; toggle?: boolean }
   | { cmd: "programmer.clear_selection" }
@@ -369,6 +496,7 @@ export type Command =
   | { cmd: "fixture.add"; manufacturer: string; model: string; mode: string; universe: number; address: number; name: string }
   | { cmd: "fixture.delete"; id: number }
   | { cmd: "fixture.set_mode"; id: number; mode: string }
+  | { cmd: "fixture.replace"; id: number; manufacturer: string; model: string; mode: string }
   | { cmd: "patch.set_output"; universe: number; output_ip?: string; output_uni?: number; transmit_mode?: string }
   | { cmd: "patch.add_universe" }
   | { cmd: "patch.remove_universe"; universe: number }

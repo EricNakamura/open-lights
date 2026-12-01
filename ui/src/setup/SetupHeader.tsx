@@ -1,9 +1,12 @@
-//! Header do SETUP (referência quadro 04): VOLTAR AO SHOW, chip do projeto,
-//! toggle SIMPLES/TÉCNICO/DESK e SAÍDAS DMX/REDE. O DESK é o override por
-//! canal do SETUP (issue 27); o salvar e o estado da conexão entram aqui
-//! (issues 37/44).
+//! Header do SETUP (referência quadro 04): VOLTAR AO SHOW, dropdown do show
+//! (nome + novo/abrir/salvar/cenas), toggle SIMPLES/TÉCNICO/DESK e SAÍDAS
+//! DMX/REDE. O DESK é o override por canal do SETUP (issue 27); o salvar e o
+//! estado da conexão entram aqui (issues 37/44).
 
-export type SetupMode = "simples" | "tecnico" | "desk" | "fixtures";
+import { useState } from "react";
+import { ContextMenu, type MenuItem } from "@openlights/context-menu";
+
+export type SetupMode = "simples" | "tecnico" | "desk" | "fixtures" | "funcoes";
 
 export function SetupHeader({
   projectName,
@@ -16,6 +19,8 @@ export function SetupHeader({
   onOutputs,
   onSave,
   onOpen,
+  onNew,
+  onScenes,
 }: {
   projectName: string;
   dirty: boolean;
@@ -27,7 +32,17 @@ export function SetupHeader({
   onOutputs: () => void;
   onSave: () => void;
   onOpen: () => void;
+  onNew: () => void;
+  onScenes: () => void;
 }) {
+  const [showMenu, setShowMenu] = useState<{ x: number; y: number } | null>(null);
+  const showItems: MenuItem[] = [
+    { label: "Novo show…", onSelect: onNew },
+    { label: "Abrir show…", onSelect: onOpen },
+    { label: "Salvar", onSelect: onSave, disabled: !dirty },
+    { label: "Cenas…", onSelect: onScenes, className: "text-accent" },
+  ];
+
   return (
     <header className="flex h-[60px] shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
       <div className="flex flex-1 items-center gap-3">
@@ -38,30 +53,31 @@ export function SetupHeader({
           ← Voltar ao show
         </button>
 
-        <div className="flex h-[34px] items-stretch overflow-hidden rounded-md border border-line bg-control">
+        <button
+          onClick={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            setShowMenu({ x: rect.left, y: rect.bottom + 4 });
+          }}
+          aria-haspopup="menu"
+          aria-expanded={showMenu !== null}
+          title={`${projectName} — ações do show (novo, abrir, salvar, cenas)`}
+          className="flex h-[34px] max-w-[420px] cursor-pointer items-stretch overflow-hidden rounded-md border border-line bg-control text-left hover:border-hover"
+        >
           <span className="flex items-center border-r border-line bg-field px-3 text-[9px] tracking-[0.1em] text-muted uppercase">
             Show
           </span>
-          <span className="flex max-w-[280px] items-center truncate px-3 text-[12px] text-ink">
-            {projectName}
+          <span className="flex min-w-0 items-center gap-2 px-3">
+            <span className="truncate text-[12px] text-ink">{projectName}</span>
+            {dirty && (
+              <span
+                className="h-4 w-[3px] shrink-0 rounded-full bg-edit"
+                title="Projeto alterado"
+              />
+            )}
+            <span aria-hidden className="text-[9px] text-dim">
+              ▾
+            </span>
           </span>
-          {dirty && <span className="my-2 mr-2 w-[3px] rounded-full bg-edit" title="Projeto alterado" />}
-        </div>
-
-        <button
-          onClick={onOpen}
-          title="Abrir outro projeto .qxw"
-          className="h-[34px] cursor-pointer rounded-md border border-line bg-control px-4 text-[10.5px] font-medium tracking-[0.08em] text-ink-label uppercase hover:border-hover"
-        >
-          Abrir
-        </button>
-        <button
-          onClick={onSave}
-          disabled={!dirty}
-          title={dirty ? "Salvar o projeto (Ctrl+S)" : "Projeto sem alterações"}
-          className="h-[34px] cursor-pointer rounded-md border border-line bg-control px-4 text-[10.5px] font-medium tracking-[0.08em] text-ink-label uppercase hover:border-hover disabled:cursor-not-allowed disabled:text-dim"
-        >
-          Salvar
         </button>
       </div>
 
@@ -77,6 +93,9 @@ export function SetupHeader({
         </ModePill>
         <ModePill active={mode === "fixtures"} onClick={() => onMode("fixtures")} tone="edit">
           Fixtures
+        </ModePill>
+        <ModePill active={mode === "funcoes"} onClick={() => onMode("funcoes")} tone="edit">
+          Funções
         </ModePill>
       </div>
 
@@ -105,6 +124,16 @@ export function SetupHeader({
           <span aria-hidden>●</span> Saídas DMX / Rede
         </button>
       </div>
+
+      {showMenu && (
+        <ContextMenu
+          x={showMenu.x}
+          y={showMenu.y}
+          items={showItems}
+          label="Show"
+          onClose={() => setShowMenu(null)}
+        />
+      )}
     </header>
   );
 }

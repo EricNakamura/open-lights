@@ -1,0 +1,45 @@
+# Ajustes do console (pós-F3)
+
+## Destination
+
+Pequenos ajustes de operação no console (SHOW/SETUP) pedidos pelo Eric depois do fechamento do `console-redesign` — cada um vira uma issue curta aqui.
+
+## Notes
+
+- Pedidos diretos do Eric; sem nova arquitetura. ADRs e skills (`console-ui`, `protocolo`, `qxw-edicao`) valem.
+- Nada de telas clássicas; só o console SHOW/SETUP.
+
+## Decisions so far
+
+<!-- índice: uma linha por issue fechada -->
+
+## Not yet specified
+
+<!-- névoa; graduará em issues -->
+
+- Aviso/confirmação ao **Abrir** outro show ou fechar a janela com alterações não salvas (hoje só o Novo confirma).
+- Playback: prioridades/Off-on-Overwritten dos faders, XFade entre cues e velocidade para Chaser/EFX (v1 só cena/matriz).
+- Funções: criar cue list/EFX novos, portar o tipo QLC+ **Sequence** e editar modo/direção/offset por fixture no EFX.
+- Gerador: capturar look do programmer, variar cor/posição por passo, escolher página do vínculo e Phase por fixture (o v1 suaviza a borda).
+- Fixtures: importar o `.qxf` de caminho próprio do show automaticamente (o `.qxw` não guarda esse caminho; a biblioteca padrão do QLC+ já carrega pelo app bundle) e listar instâncias patchadas além dos tipos.
+- Funções: apagar as Scenes dos passos de um cue list gerado junto com o cue; criar EFX já com fixtures e excluir em lote.
+- Cue list: arrastar os passos existentes para reordenar, arrastar uma cena sobre um passo para substituir e favoritos/pastas na paleta.
+
+## Comments
+
+<!-- rollup escaneável: uma linha por issue fechada -->
+
+- [01 Novo show](issues/01-novo-show.md): `engine.new_project` + botão **Novo** no SETUP (4 universos, recusa sobrescrever); Rust 155/27/20, UI 96. *(Superseded pelo #03: novo agora fica em memória até o primeiro save.)*
+- [02 Header Show](issues/02-header-show.md): nome + Novo/Abrir/Salvar/Cenas num dropdown `Show ▾` (lib de menu); UI 101, tsc limpo.
+- [03 File dialog](issues/03-file-dialog.md): diálogo nativo (Tauri) para Abrir/Salvar; novo show fica em memória (`path: ""`) e o primeiro save pede o destino; UI 102, Rust workspace verde.
+- [04 Playback](issues/04-playback-faders.md): nomes em até 3 linhas na grade; bancada alterna **Grupos/Playback** com 8 faders (Intensidade/Temp/Velocidade), persistidos em `<ConsoleFaders>`; Rust workspace verde, UI 103.
+- [05 Funções](issues/05-funcoes-editor.md): modo **Funções** no SETUP com editor de cue lists (passos/tempos/ordem) e EFX (propriedades + membros); Rust 169/30/23, UI 104.
+- [06 Cue list + Matricks](issues/06-cue-list-matricks.md): cue list vazio + gerador (blocks/wings/groups/interleave/phase) com preview, Scenes por passo, Chaser e vínculo na célula livre; Rust 174/31/24, UI 105.
+- [07 Fixtures do show](issues/07-fixtures-do-show.md): SETUP › FIXTURES lista definições da pasta + tipos usados no show sem `.qxf`, com badge SHOW e rascunho pré-preenchido para salvar; UI 106.
+- [08 Funções em grid](issues/08-funcoes-grid-efx.md): cards com busca/ações, criar EFX vazio, apagar cue/EFX em 2 toques (para a função antes), grid responsivo; Rust 175/31/24, UI 107.
+- [09 Cue list: paleta](issues/09-cue-paleta-cenas.md): paleta de cenas em grid à esquerda, clique adiciona ao fim e arrastar insere no fim/entre passos; UI 107, build/tsc limpos.
+- [10 EFX: grupos](issues/10-efx-grupos.md): seletor do editor aceita grupos (expande nas fixtures com o head escolhido); UI 107, build/tsc limpos.
+- [11 Fixtures: testar canais](issues/11-fixtures-testar-canais.md): barra “Testar no show” no editor, slider por canal no endereço da fixture patchada e reset ao sair; UI 107, build/tsc limpos.
+- [12 Fixtures: biblioteca padrão](issues/12-fixtures-biblioteca-padrao.md): `--fixtures-lib` varre os `.qxf` do QLC+ em subpastas; `./openlights` descobre a biblioteca no app bundle e o usuário continua gravando em `Fixtures`; smoke WS no Templo OK.
+- [13 Fixtures: prioridade show](issues/13-fixtures-prioridade-show.md): editor em **sem `.qxf` → no show → restantes**; Library com mesma ordem e badges **SEM DEF**/**SHOW**; UI 107, tsc/build limpos.
+- [14 Substituir fixture](issues/14-substituir-fixture.md): `fixture.replace` mantém ID/nome/patch, remapeia cenas por grupo/cor; ação no Técnico (linha) e no Simples (card inteiro); Rust workspace verde, UI 109.

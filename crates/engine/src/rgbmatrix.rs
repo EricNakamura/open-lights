@@ -93,6 +93,13 @@ impl ScriptCache {
     pub fn load(&self, name: &str) -> Option<LuaScript> {
         LuaScript::load(self.scripts.get(name)?)
     }
+
+    /// Nomes declarados dos scripts disponíveis (wizard de cenas), ordenados.
+    pub fn names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.scripts.keys().cloned().collect();
+        names.sort();
+        names
+    }
 }
 
 /// Extrai `name = "..."` de uma linha própria do script (leitura textual, como o fork).

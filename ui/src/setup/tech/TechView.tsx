@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { EngineClient, FixtureDefInfo, FixtureInfo, UniversePatchInfo } from "../../protocol";
 import { nextFreeAddress, type PatchConflict } from "../../lib/patch";
+import { ReplaceFixtureModal } from "../modals/ReplaceFixtureModal";
 import { BulkBar } from "./BulkBar";
 import { ConflictAlert } from "../patch/ConflictAlert";
 import { TechTable } from "./TechTable";
@@ -29,6 +30,7 @@ export function TechView({
   patch: UniversePatchInfo[];
 }) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [replacing, setReplacing] = useState<FixtureInfo | null>(null);
   const rows = [...fixtures].sort((a, b) => a.id - b.id);
 
   useEffect(() => {
@@ -125,11 +127,20 @@ export function TechView({
         selected={selected}
         onToggle={toggle}
         onDelete={deleteOne}
+        onReplace={setReplacing}
         client={client}
         locate={locate}
         patch={patch}
       />
       {conflicts.length > 0 && <ConflictAlert conflicts={conflicts} onResolve={onResolve} />}
+      {replacing && (
+        <ReplaceFixtureModal
+          fixtures={[replacing]}
+          defs={defs}
+          client={client}
+          onClose={() => setReplacing(null)}
+        />
+      )}
     </div>
   );
 }

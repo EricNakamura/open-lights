@@ -215,6 +215,11 @@ describe("SETUP · TÉCNICO + modais (S4)", () => {
 
   it("salvar projeto e indicador de conexão no header (issues 37/44)", () => {
     const { container, sent, store } = setup();
+    act(() =>
+      (
+        container.querySelector('button[aria-haspopup="menu"]') as HTMLButtonElement
+      ).click(),
+    );
     const save = () =>
       [...container.querySelectorAll("button")].find(
         (button) => button.textContent === "Salvar",
@@ -250,6 +255,35 @@ describe("SETUP · TÉCNICO + modais (S4)", () => {
       mode.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(sent).toContainEqual({ cmd: "fixture.set_mode", id: 0, mode: "4ch" });
+  });
+
+  it("substitui a definição mantendo o patch (fixture.replace)", () => {
+    const { container, sent } = setup();
+    openTechnical(container);
+    act(() =>
+      (
+        container.querySelector('[aria-label="Substituir Par LED RGBW 01"]') as HTMLElement
+      ).click(),
+    );
+    const dialog = container.querySelector('[aria-label="Substituir fixture"]')!;
+    expect(dialog.textContent).toContain("Par LED RGBW · 7ch");
+    setInput(
+      dialog.querySelector<HTMLInputElement>('input[aria-label="Buscar modelo para substituir"]')!,
+      "dimmer",
+    );
+    act(() =>
+      (
+        dialog.querySelector('[aria-label="Substituir por Genérico Dimmer 1ch"]') as HTMLElement
+      ).click(),
+    );
+    act(() => button(dialog as HTMLElement, "Substituir").click());
+    expect(sent).toContainEqual({
+      cmd: "fixture.replace",
+      id: 0,
+      manufacturer: "Genérico",
+      model: "Dimmer",
+      mode: "1ch",
+    });
   });
 
   it("lote reendereça em sequência a partir do primeiro bloco livre", () => {
@@ -544,7 +578,7 @@ describe("SETUP · TÉCNICO + modais (S4)", () => {
     ]);
   });
 
-  it("assistente abre com palco pronto, GERAR gera o console e tela limpa fecha (issue 14)", () => {
+  it("assistente abre com palco pronto, abre o wizard e tela limpa fecha", () => {
     resetFirstRun();
 
     // Sem fixtures não há "palco pronto": o assistente não abre.
@@ -555,11 +589,44 @@ describe("SETUP · TÉCNICO + modais (S4)", () => {
     const first = setup({ functions: [] });
     expect(first.container.textContent).toContain("Seu palco está pronto!");
     expect(first.container.textContent).toContain("Como deseja começar?");
-    expect(first.container.textContent).toContain("Pools de grupos: Palco, Frente, Aéreo, Piso");
-    const generate = buttonContaining(first.container, "Gerar console automático");
+    expect(first.container.textContent).toContain("Abrir assistente de cenas");
+    act(() => buttonContaining(first.container, "Abrir assistente de cenas").click());
+    expect(first.sent).toContainEqual({ cmd: "query.scene_wizard" });
+    expect(first.container.textContent).toContain("Assistente de cenas");
+
+    // Relatório fake do host: 4 grupos × (DIM 100% + Vermelho).
+    const report = {
+      event: "scene_wizard.state" as const,
+      fixtures: 15,
+      without_def: [],
+      ungrouped: [],
+      groups: GROUPS.map((group) => ({
+        id: group.id,
+        name: group.name,
+        fixtures: group.fixtures.length,
+        looks: [
+          { category: "dimmer" as const, name: "DIM 100%" },
+          { category: "color" as const, name: "Vermelho" },
+        ],
+        matrix: false,
+        without_def: [],
+      })),
+      suggested_groups: [],
+      scripts: [],
+    };
+    act(() => first.store.apply(report));
+    act(() => buttonContaining(first.container, "Avançar →").click());
+    const generate = buttonContaining(first.container, "Gerar 8 cenas");
     expect(generate.hasAttribute("disabled")).toBe(false);
     act(() => generate.click());
-    expect(first.sent).toContainEqual({ cmd: "console.generate" });
+    expect(first.sent).toContainEqual({
+      cmd: "console.generate_scenes",
+      groups: [0, 1, 2, 3],
+      categories: ["dimmer", "color"],
+      matrix_scripts: [],
+      brighten: false,
+      create_groups: false,
+    });
     expect(first.container.querySelector('[role="dialog"]')).toBeNull();
 
     const second = setup({ functions: [] });
@@ -568,8 +635,8 @@ describe("SETUP · TÉCNICO + modais (S4)", () => {
     // "Começar com tela limpa" só fecha (sem comando de geração).
     resetFirstRun();
     const third = setup({ functions: [] });
-    act(() => buttonContaining(third.container, "Começar com tela limpa").click());
+    act(() => buttonContaining(third.container, "Começar com a tela limpa").click());
     expect(third.container.querySelector('[role="dialog"]')).toBeNull();
-    expect(third.sent).not.toContainEqual({ cmd: "console.generate" });
+    expect(third.sent).not.toContainEqual({ cmd: "console.generate_scenes" });
   });
 });

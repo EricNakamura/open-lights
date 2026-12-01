@@ -169,7 +169,14 @@ export function ShowScreen({
           }}
           className="h-1.5 shrink-0 cursor-row-resize bg-transparent hover:bg-edit/40 focus-visible:bg-edit/40"
         />
-        <Bank groups={state.groups} altered={alteredGroups} client={client} height={bankHeight} />
+        <Bank
+          groups={state.groups}
+          altered={alteredGroups}
+          faders={state.consoleFaders}
+          functions={state.functions}
+          client={client}
+          height={bankHeight}
+        />
         {mode === "edit" ? (
           <ProgrammerDrawer store={store} client={client} />
         ) : (

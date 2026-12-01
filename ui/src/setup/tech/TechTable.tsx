@@ -18,6 +18,7 @@ export function TechTable({
   selected,
   onToggle,
   onDelete,
+  onReplace,
   client,
   locate,
   patch,
@@ -29,6 +30,7 @@ export function TechTable({
   selected: Set<number>;
   onToggle: (id: number) => void;
   onDelete: (id: number) => void;
+  onReplace: (fixture: FixtureInfo) => void;
   client: EngineClient;
   locate: number[];
   /// Universos reais do patch (issue 45).
@@ -45,7 +47,7 @@ export function TechTable({
       {rows.length === 0 ? (
         <p className="px-4 py-6 text-[10px] text-dim">nenhum aparelho patchado</p>
       ) : (
-        <table className="w-full min-w-[1180px] table-fixed border-collapse">
+        <table className="w-full min-w-[1240px] table-fixed border-collapse">
           <thead className="sticky top-0 z-10 bg-surface">
             <tr className="border-b border-line text-left text-[9px] text-muted">
               <th className="w-8 px-2 py-2">cb</th>
@@ -58,7 +60,7 @@ export function TechTable({
               <th className="w-[58px] px-2 py-2">INV TILT</th>
               <th className="w-[58px] px-2 py-2">SWAP P/T</th>
               <th className="w-[90px] px-2 py-2">CURVA DIMMER</th>
-              <th className="w-[104px] px-2 py-2">AÇÕES</th>
+              <th className="w-[220px] px-2 py-2">AÇÕES</th>
             </tr>
           </thead>
           <tbody>
@@ -71,6 +73,7 @@ export function TechTable({
                 selected={selected.has(fixture.id)}
                 onToggle={() => onToggle(fixture.id)}
                 onDelete={() => onDelete(fixture.id)}
+                onReplace={() => onReplace(fixture)}
                 client={client}
                 located={locate.includes(fixture.id)}
                 known={known}
@@ -90,6 +93,7 @@ function TechRow({
   selected,
   onToggle,
   onDelete,
+  onReplace,
   client,
   located,
   known,
@@ -100,6 +104,7 @@ function TechRow({
   selected: boolean;
   onToggle: () => void;
   onDelete: () => void;
+  onReplace: () => void;
   client: EngineClient;
   located: boolean;
   /// Universos existentes (issue 45).
@@ -238,7 +243,7 @@ function TechRow({
         <span className="font-mono text-[10px] text-dim" title="Definição do aparelho (SETUP › FIXTURES)" aria-label={`Curva dimmer de ${label}`}>{hasCurve ? "Curve" : "Linear"}</span>
       </td>
       <td className="px-2 py-1.5">
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"
             onClick={() =>
@@ -253,6 +258,15 @@ function TechRow({
             }`}
           >
             Locate
+          </button>
+          <button
+            type="button"
+            onClick={onReplace}
+            aria-label={`Substituir ${label}`}
+            title="Trocar fabricante/modelo/modo mantendo nome e patch"
+            className="h-6 cursor-pointer rounded border border-line px-1.5 text-[9px] text-ink-label uppercase hover:border-hover hover:text-ink"
+          >
+            Substituir
           </button>
           {armed ? (
             <>

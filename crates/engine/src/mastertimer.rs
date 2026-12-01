@@ -19,16 +19,111 @@ use crate::genericfader::FaderPriority;
 use crate::programmer::{Programmer, ProgrammerFixtureValues};
 use crate::rgbmatrix::{RgbMatrix, ScriptCache, TICK_MS};
 use crate::scene::Scene;
-use crate::universe::BlendMode;
+use crate::universe::{BlendMode, UNIVERSE_SIZE};
 use crate::vc::{ButtonAction, ButtonState, SliderMode, VirtualConsole, write_level};
-use crate::workspace::{FunctionKind, Workspace};
+use crate::workspace::{ConsoleFaderMode, FunctionKind, Workspace};
 
-/// Modos do Doc (`doc.h:70`): Design não deixa os widgets da VC escreverem DMX;
-/// `setMode(Operate)` roda a função de autostart (`doc.cpp:345-375`).
+/// Modos do Doc (`doc.h:70`): Design não deixa os widgets da VC escreverem DMX;/// `setMode(Operate)` roda a função de autostart (`doc.cpp:345-375`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Design,
     Operate,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct SpeedBase {
+    fade_in: u32,
+    fade_out: u32,
+    duration: u32,
+}
+
+/// Lê `<ConsoleFaders>` do projeto (slot/função/modo) e resolve a base de tempo
+/// dos faders de velocidade. Modo alvo inválido é ignorado (o editor valida).
+fn console_faders_from_workspace(
+    workspace: &Workspace,
+    scenes: &HashMap<u32, Scene>,
+    matrices: &HashMap<u32, RgbMatrix>,
+) -> Vec<ConsoleFader> {
+    let Some(block) = &workspace.engine.console_faders else {
+        return Vec::new();
+    };
+    let functions: std::collections::HashSet<u32> = workspace
+        .engine
+        .functions
+        .iter()
+        .map(|function| function.id())
+        .collect();
+    let mut faders: Vec<ConsoleFader> = Vec::new();
+    for element in block.children_named("Fader") {
+        let Some(slot) = element.attr("Slot").and_then(|value| value.parse().ok()) else {
+            continue;
+        };
+        let Some(function) = element
+            .attr("Function")
+            .and_then(|value| value.parse().ok())
+        else {
+            continue;
+        };
+        let Some(mode) = element.attr("Mode").and_then(ConsoleFaderMode::parse) else {
+            continue;
+        };
+        if !functions.contains(&function) {
+            continue;
+        }
+        let speed_base = match mode {
+            ConsoleFaderMode::Temp if !scenes.contains_key(&function) => continue,
+            ConsoleFaderMode::Speed => {
+                if let Some(scene) = scenes.get(&function) {
+                    Some(SpeedBase {
+                        fade_in: scene.fade_in,
+                        fade_out: scene.fade_out,
+                        duration: scene.duration,
+                    })
+                } else if let Some(matrix) = matrices.get(&function) {
+                    Some(SpeedBase {
+                        fade_in: matrix.fade_in,
+                        fade_out: matrix.fade_out,
+                        duration: matrix.duration,
+                    })
+                } else {
+                    continue;
+                }
+            }
+            _ => None,
+        };
+        faders.retain(|fader| fader.slot != slot);
+        faders.push(ConsoleFader {
+            slot,
+            function,
+            mode,
+            // Velocidade nasce no centro (1×); os outros em 0.
+            value: if mode == ConsoleFaderMode::Speed { 128 } else { 0 },
+            touched: 0,
+            speed_base,
+            speed_dirty: mode == ConsoleFaderMode::Speed,
+        });
+    }
+    faders.sort_by_key(|fader| fader.slot);
+    faders
+}
+
+/// 0 → 0,25×, 128 → 1×, 192 → 2×, 255 → ~3,94× (mapa exponencial no tempo).
+fn speed_factor(value: u8) -> f64 {
+    2f64.powf((value as f64 - 128.0) / 64.0)
+}
+
+/// Fader de playback do console (`<ConsoleFader>`), estado de runtime.
+/// O valor não é persistido: o `.qxw` guarda só slot/função/modo.
+#[derive(Debug, Clone)]
+pub struct ConsoleFader {
+    pub slot: u32,
+    pub function: u32,
+    pub mode: ConsoleFaderMode,
+    pub value: u8,
+    /// Ordem do último movimento (desempate na mistura Temp, como LTP).
+    touched: u64,
+    speed_base: Option<SpeedBase>,
+    speed_dirty: bool,
 }
 
 /// Um dos tipos rodáveis do v1 (a entrada da lista de funções).
@@ -162,6 +257,12 @@ pub struct MasterTimer {
     locate: std::collections::HashSet<u32>,
     locate_changed: bool,
     locate_faders: Vec<(usize, u64)>,
+    /// Faders de playback do console (intensidade/temp/velocidade).
+    console_faders: Vec<ConsoleFader>,
+    /// Contador de "último movimento" para o desempate dos faders Temp.
+    console_touch: u64,
+    /// Saída com os faders Temp aplicados (vazia = usa a saída normal).
+    temp_output: Vec<Vec<u8>>,
 }
 
 impl MasterTimer {
@@ -227,6 +328,7 @@ impl MasterTimer {
                 )
             })
             .collect();
+        let console_faders = console_faders_from_workspace(workspace, &scene_defs, &matrix_defs);
         Self {
             doc,
             vc,
@@ -260,6 +362,9 @@ impl MasterTimer {
             locate: std::collections::HashSet::new(),
             locate_changed: false,
             locate_faders: Vec::new(),
+            console_faders,
+            console_touch: 0,
+            temp_output: Vec::new(),
         }
     }
 
@@ -1068,6 +1173,206 @@ impl MasterTimer {
                 .any(|running| running.id == id && !running.stopped)
     }
 
+    /// Faders de playback do console (config + valor de runtime).
+    pub fn console_faders(&self) -> &[ConsoleFader] {
+        &self.console_faders
+    }
+
+    /// Move um fader de playback. `false` se o slot está vazio.
+    pub fn console_fader_value(&mut self, slot: u32, value: u8) -> bool {
+        self.console_touch = self.console_touch.wrapping_add(1);
+        let touch = self.console_touch;
+        let Some(fader) = self
+            .console_faders
+            .iter_mut()
+            .find(|fader| fader.slot == slot)
+        else {
+            return false;
+        };
+        if fader.value != value {
+            fader.speed_dirty = fader.mode == ConsoleFaderMode::Speed;
+        }
+        fader.value = value;
+        fader.touched = touch;
+        true
+    }
+
+    /// Recarrega a configuração depois de `console.set_fader` (Abrir/Novo já
+    /// re-instancia o timer). Preserva o valor dos slots que continuam iguais.
+    pub fn reload_console_faders(&mut self, workspace: &Workspace) {
+        // Um fader de velocidade que sai devolve os tempos originais antes de
+        // a nova configuração capturar a base.
+        let previous = std::mem::take(&mut self.console_faders);
+        for fader in &previous {
+            if fader.mode == ConsoleFaderMode::Speed {
+                if let Some(base) = fader.speed_base {
+                    self.apply_speed_base(fader.function, base);
+                }
+            }
+        }
+        let mut next = console_faders_from_workspace(workspace, &self.scene_defs, &self.matrix_defs);
+        for fader in &mut next {
+            if let Some(old) = previous.iter().find(|old| {
+                old.slot == fader.slot
+                    && old.function == fader.function
+                    && old.mode == fader.mode
+            }) {
+                fader.value = old.value;
+                fader.touched = old.touched;
+            }
+            // A base de velocidade foi restaurada acima; reaplica o valor atual.
+            fader.speed_dirty = fader.mode == ConsoleFaderMode::Speed;
+        }
+        self.console_faders = next;
+        self.temp_output.clear();
+    }
+
+    /// Intensidade (Master) e velocidade: aplicados a cada tick; o valor lido é
+    /// o que o fader tem agora. Temp é aplicado depois dos faders do universo.
+    fn run_console_faders(&mut self) {
+        let intensity: Vec<(u32, u8)> = self
+            .console_faders
+            .iter()
+            .filter(|fader| fader.mode == ConsoleFaderMode::Intensity)
+            .map(|fader| (fader.function, fader.value))
+            .collect();
+        for (function, value) in intensity {
+            if value == 0 {
+                if self.is_running(function) {
+                    self.stop_function(function);
+                }
+            } else {
+                if !self.is_running(function) {
+                    self.start_function(function);
+                }
+                self.set_function_intensity(function, value as f64 / 255.0);
+            }
+        }
+
+        let mut speeds: Vec<(u32, SpeedBase, f64)> = Vec::new();
+        for fader in &mut self.console_faders {
+            if fader.mode != ConsoleFaderMode::Speed || !fader.speed_dirty {
+                continue;
+            }
+            fader.speed_dirty = false;
+            if let Some(base) = fader.speed_base {
+                speeds.push((fader.function, base, speed_factor(fader.value)));
+            }
+        }
+        for (function, base, factor) in speeds {
+            self.apply_speed_factor(function, base, factor);
+        }
+    }
+
+    fn apply_speed_factor(&mut self, id: u32, base: SpeedBase, factor: f64) {
+        let scale = |value: u32| {
+            (value as f64 * factor)
+                .round()
+                .clamp(0.0, u32::MAX as f64) as u32
+        };
+        let (fade_in, fade_out, duration) =
+            (scale(base.fade_in), scale(base.fade_out), scale(base.duration));
+        if let Some(scene) = self.scene_defs.get_mut(&id) {
+            scene.fade_in = fade_in;
+            scene.fade_out = fade_out;
+            scene.duration = duration;
+        }
+        if let Some(matrix) = self.matrix_defs.get_mut(&id) {
+            matrix.fade_in = fade_in;
+            matrix.fade_out = fade_out;
+            matrix.duration = duration;
+        }
+        if let Some(running) = self.running.iter_mut().find(|running| running.id == id) {
+            match &mut running.function {
+                RunningFunction::Scene(scene) => {
+                    scene.fade_in = fade_in;
+                    scene.fade_out = fade_out;
+                    scene.duration = duration;
+                }
+                RunningFunction::RgbMatrix(matrix) => {
+                    matrix.fade_in = fade_in;
+                    matrix.fade_out = fade_out;
+                    matrix.duration = duration;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn apply_speed_base(&mut self, id: u32, base: SpeedBase) {
+        self.apply_speed_factor(id, base, 1.0);
+    }
+
+    /// Temp: crossfade de **todos** os canais da cena alvo sobre a saída atual.
+    /// A base é lida depois de `process_faders` (sem a camada Temp), então os
+    /// movimentos não contaminam a origem. Vários faders aplicam em ordem de
+    /// último movimento (aproximação LTP; HTP por fader fica para o próximo).
+    fn apply_temp_faders(&mut self, changed: &mut [bool]) {
+        self.temp_output.clear();
+        let mut order: Vec<usize> = self
+            .console_faders
+            .iter()
+            .enumerate()
+            .filter(|(_, fader)| fader.mode == ConsoleFaderMode::Temp && fader.value > 0)
+            .map(|(index, _)| index)
+            .collect();
+        if order.is_empty() {
+            return;
+        }
+        order.sort_by_key(|&index| {
+            let fader = &self.console_faders[index];
+            (fader.touched, fader.slot)
+        });
+        let universes = self.doc.universes().len();
+        let mut buffers: Vec<Vec<u8>> = (0..universes)
+            .map(|universe| {
+                let universe = &self.doc.universes()[universe];
+                let len = universe.channel_count();
+                (0..len)
+                    .map(|address| universe.pre_gm_value(address))
+                    .collect()
+            })
+            .collect();
+        for index in order {
+            let fader = &self.console_faders[index];
+            let Some(scene) = self.scene_defs.get(&fader.function) else {
+                continue;
+            };
+            let amount = fader.value as f64 / 255.0;
+            for value in scene.values() {
+                let Some(fixture) = self.doc.fixture(value.fixture) else {
+                    continue;
+                };
+                let universe = fixture.universe as usize;
+                let Some(buffer) = buffers.get_mut(universe) else {
+                    continue;
+                };
+                let address = (fixture.address + value.channel) as usize % UNIVERSE_SIZE;
+                if address >= buffer.len() {
+                    buffer.resize(address + 1, 0);
+                }
+                let current = buffer[address] as f64;
+                let mixed = current + (value.value as f64 - current) * amount;
+                buffer[address] = mixed.round().clamp(0.0, 255.0) as u8;
+            }
+        }
+        self.temp_output = buffers
+            .into_iter()
+            .enumerate()
+            .map(|(index, buffer)| {
+                let universe = &self.doc.universes()[index];
+                if let Some(changed) = changed.get_mut(index) {
+                    *changed = true;
+                }
+                buffer
+                    .iter()
+                    .enumerate()
+                    .map(|(address, value)| universe.post_gm_from_pre(address, *value))
+                    .collect()
+            })
+            .collect();
+    }
+
     pub fn running_ids(&self) -> Vec<u32> {
         let mut ids = self.start_queue.clone();
         for running in &self.running {
@@ -1200,12 +1505,13 @@ impl MasterTimer {
         self.beat = self.beat_clock.tick(elapsed_ms);
         self.timer_tick_functions();
         self.run_sources();
-        let changed: Vec<bool> = self
+        let mut changed: Vec<bool> = self
             .doc
             .universes_mut()
             .iter_mut()
             .map(|universe| universe.process_faders(elapsed_ms))
             .collect();
+        self.apply_temp_faders(&mut changed);
         self.sync_button_states();
         changed
     }
@@ -1352,6 +1658,7 @@ impl MasterTimer {
     }
 
     fn run_sources(&mut self) {
+        self.run_console_faders();
         // Playback: consome o contador e dirige a função (spec §2/V2).
         let mut playback: Vec<(u32, u8)> = Vec::new();
         for slider in self.vc.sliders.iter_mut() {
@@ -1698,6 +2005,19 @@ impl MasterTimer {
         self.efx_defs.get(&id)
     }
 
+    /// Recarrega o template de um cue list editado (nome/tempos/passos).
+    pub fn reload_chaser(&mut self, element: &crate::xml::Element) {
+        if let Some(chaser) = Chaser::from_element(element) {
+            self.remember_function(chaser.id, chaser.name.clone(), "Chaser");
+            self.chaser_defs.insert(chaser.id, chaser);
+        }
+    }
+
+    /// Template do cue list (leitura — protocolo/editor).
+    pub fn chaser_template(&self, id: u32) -> Option<&Chaser> {
+        self.chaser_defs.get(&id)
+    }
+
     /// Esquece um template (função apagada).
     pub fn forget_function(&mut self, id: u32) {
         self.function_info.retain(|(info_id, _, _)| *info_id != id);
@@ -1834,6 +2154,8 @@ impl MasterTimer {
     pub fn output_for(&self, universe: usize) -> &[u8] {
         if self.blackout {
             self.doc.universes()[universe].blackout_output()
+        } else if let Some(buffer) = self.temp_output.get(universe).filter(|buffer| !buffer.is_empty()) {
+            buffer
         } else {
             self.doc.universes()[universe].output()
         }
@@ -2088,6 +2410,78 @@ mod tests {
         assert_eq!(channel(&timer, 0), 40); // o fade-out ainda não começou
         timer.tick(20); // postRun: fade de 20 ms
         assert_eq!(channel(&timer, 0), 0);
+    }
+
+    /// Console: Temp mistura **todos** os canais da cena alvo sobre a saída do
+    /// palco; em 0 volta ao palco, sem mexer no que está rodando.
+    #[test]
+    fn console_temp_fader_crossfades_all_channels() {
+        let mut timer = make_timer(
+            "<Function ID=\"0\" Type=\"Scene\" Name=\"A\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,255,2,255</FixtureVal></Function>\
+             <Function ID=\"1\" Type=\"Scene\" Name=\"B\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,100,2,0</FixtureVal></Function>\
+             <ConsoleFaders><Fader Slot=\"0\" Function=\"0\" Mode=\"temp\"/></ConsoleFaders>",
+            "",
+        );
+        assert!(timer.start_function(1));
+        for _ in 0..3 {
+            timer.tick(20);
+        }
+        let base = timer.output_for(0).to_vec();
+        assert_eq!((base[0], base[2]), (100, 0));
+
+        assert!(timer.console_fader_value(0, 128));
+        timer.tick(20);
+        let mixed = timer.output_for(0).to_vec();
+        assert_eq!(mixed[0], 178, "dimmer 100 → 255 em 50%");
+        assert_eq!(mixed[2], 128, "canal LTP 0 → 255 em 50%");
+
+        assert!(timer.console_fader_value(0, 0));
+        timer.tick(20);
+        assert_eq!(&timer.output_for(0)[..3], &[100, 0, 0]);
+
+        // Fader vazio recusa o movimento.
+        assert!(!timer.console_fader_value(3, 255));
+    }
+
+    /// Console: fader de intensidade inicia/para e escala como o Playback.
+    #[test]
+    fn console_intensity_fader_starts_and_dims() {
+        let mut timer = make_timer(
+            "<Function ID=\"0\" Type=\"Scene\" Name=\"S\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,200</FixtureVal></Function>\
+             <ConsoleFaders><Fader Slot=\"0\" Function=\"0\" Mode=\"intensity\"/></ConsoleFaders>",
+            "",
+        );
+        timer.console_fader_value(0, 51);
+        timer.tick(20); // enfileira
+        assert!(timer.is_running(0));
+        timer.tick(20); // dreno: write com a intensidade
+        assert_eq!(timer.output_for(0)[0], 40); // trunc(200 × 51/255)
+
+        timer.console_fader_value(0, 0);
+        timer.tick(20);
+        assert!(!timer.is_running(0));
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 0);
+    }
+
+    /// Console: fader de velocidade escala fade/duration do template em runtime
+    /// (0,25×–4×, 128 = 1×), sem editar o `.qxw`.
+    #[test]
+    fn console_speed_fader_scales_scene_times() {
+        let mut timer = make_timer(
+            "<Function ID=\"0\" Type=\"Scene\" Name=\"S\"><Speed FadeIn=\"1000\" FadeOut=\"500\" Duration=\"2000\"/><FixtureVal ID=\"0\">0,255</FixtureVal></Function>\
+             <ConsoleFaders><Fader Slot=\"0\" Function=\"0\" Mode=\"speed\"/></ConsoleFaders>",
+            "",
+        );
+        timer.console_fader_value(0, 192); // 2×
+        timer.tick(20);
+        let scene = timer.scene_template(0).unwrap();
+        assert_eq!((scene.fade_in, scene.fade_out, scene.duration), (2000, 1000, 4000));
+
+        timer.console_fader_value(0, 64); // 0,5×
+        timer.tick(20);
+        let scene = timer.scene_template(0).unwrap();
+        assert_eq!((scene.fade_in, scene.fade_out, scene.duration), (500, 250, 1000));
     }
 
     /// V7: slider GlobalTransition alimenta o Doc; a cena usa o tempo global.

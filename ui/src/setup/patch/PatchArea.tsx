@@ -2,15 +2,17 @@
 //! expandido com o guia/DIP. O primeiro card abre por padrão (quadro 04).
 
 import { useEffect, useRef, useState } from "react";
-import type { EngineClient, GroupInfo } from "../../protocol";
+import type { EngineClient, FixtureDefInfo, GroupInfo } from "../../protocol";
 import { cardGroup, type PatchCard, type PatchConflict } from "../../lib/patch";
 import { SectionHead } from "../../console/SectionHead";
+import { ReplaceFixtureModal } from "../modals/ReplaceFixtureModal";
 import { ConflictAlert } from "./ConflictAlert";
 import { FixtureCard } from "./FixtureCard";
 
 export function PatchArea({
   cards,
   groups,
+  defs,
   conflicts,
   universes,
   onResolve,
@@ -19,6 +21,7 @@ export function PatchArea({
 }: {
   cards: PatchCard[];
   groups: GroupInfo[];
+  defs: FixtureDefInfo[];
   conflicts: PatchConflict[];
   universes: number;
   onResolve: () => void;
@@ -26,6 +29,7 @@ export function PatchArea({
   client: EngineClient;
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [replacing, setReplacing] = useState<PatchCard | null>(null);
   const initialized = useRef(false);
 
   useEffect(() => {
@@ -66,11 +70,20 @@ export function PatchArea({
               conflicted={conflicted.has(card.key)}
               onToggle={() => setExpanded((current) => (current === card.key ? null : card.key))}
               onDip={() => setExpanded(card.key)}
+              onReplace={() => setReplacing(card)}
               locate={locate}
               client={client}
             />
           ))}
         </div>
+      )}
+      {replacing && (
+        <ReplaceFixtureModal
+          fixtures={replacing.fixtures}
+          defs={defs}
+          client={client}
+          onClose={() => setReplacing(null)}
+        />
       )}
     </div>
   );

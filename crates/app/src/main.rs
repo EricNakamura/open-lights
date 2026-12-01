@@ -2,7 +2,7 @@
 //! Art-Net) e a UI React em processo único. O token de sessão é gerado aqui e
 //! injetado na página antes do primeiro script (`window.__OPENLIGHTS__`).
 //!
-//! Uso: `openlights-app [--project arquivo.qxw] [--fixtures dir] [--scripts dir] [--artnet-interface IP] [--operate]`
+//! Uso: `openlights-app [--project arquivo.qxw] [--fixtures dir] [--fixtures-lib dir] [--scripts dir] [--artnet-interface IP] [--operate]`
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -57,9 +57,29 @@ fn dev_project() -> String {
     project
 }
 
+/// Biblioteca padrão do QLC+ instalada (`.qxf` em subpastas por fabricante).
+#[cfg(debug_assertions)]
+fn qlc_app_fixtures() -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let mut candidates = Vec::new();
+    if let Some(dir) = std::env::var_os("QLC_FIXTURES_LIB") {
+        candidates.push(PathBuf::from(dir));
+    }
+    if let Some(home) = &home {
+        candidates.push(home.join("QLC+.app/Contents/Resources/Fixtures"));
+        candidates.push(home.join("Applications/QLC+.app/Contents/Resources/Fixtures"));
+    }
+    candidates.push(PathBuf::from(
+        "/Applications/QLC+.app/Contents/Resources/Fixtures",
+    ));
+    candidates.into_iter().find(|path| path.is_dir())
+}
+
 /// Fixtures/scripts do `tauri dev`: biblioteca do QLC+ quando existir, senão o demo.
 #[cfg(debug_assertions)]
-fn dev_dirs() -> (Option<String>, Option<String>) {
+fn dev_dirs() -> (Option<String>, Option<String>, Option<String>) {
     use std::path::PathBuf;
 
     let qlc = std::env::var_os("HOME")
@@ -73,7 +93,11 @@ fn dev_dirs() -> (Option<String>, Option<String>) {
             .display()
             .to_string()
     };
-    (Some(dir("Fixtures")), Some(dir("RGBScripts")))
+    (
+        Some(dir("Fixtures")),
+        qlc_app_fixtures().map(|path| path.display().to_string()),
+        Some(dir("RGBScripts")),
+    )
 }
 
 /// Token de sessão local: 128 bits do relógio + pid (loopback, 1 operador).
@@ -149,19 +173,25 @@ fn main() {
         }
     };
     #[cfg(debug_assertions)]
-    let (fixtures, scripts) = {
-        let (default_fixtures, default_scripts) = dev_dirs();
+    let (fixtures, fixtures_lib, scripts) = {
+        let (default_fixtures, default_lib, default_scripts) = dev_dirs();
         (
             flag(&args, "--fixtures").or(default_fixtures),
+            flag(&args, "--fixtures-lib").or(default_lib),
             flag(&args, "--scripts").or(default_scripts),
         )
     };
     #[cfg(not(debug_assertions))]
-    let (fixtures, scripts) = (flag(&args, "--fixtures"), flag(&args, "--scripts"));
+    let (fixtures, fixtures_lib, scripts) = (
+        flag(&args, "--fixtures"),
+        flag(&args, "--fixtures-lib"),
+        flag(&args, "--scripts"),
+    );
     let token = session_token();
     let host = match spawn_host(HostConfig {
         project: project.clone(),
         fixtures_dir: fixtures,
+        fixtures_lib,
         scripts_dir: scripts,
         port: 0, // porta efêmera: a UI recebe a porta real pelo init script
         token: token.clone(),
@@ -195,6 +225,7 @@ fn main() {
     );
 
     let run = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
             tauri::WebviewWindowBuilder::new(
                 app,

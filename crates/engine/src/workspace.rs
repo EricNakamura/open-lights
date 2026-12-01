@@ -33,6 +33,9 @@ pub struct Engine {
     /// `<ConsoleShortcuts>` do console (tecla → função; opcional, como as
     /// páginas — o fork ignora/descarta o bloco ao salvar).
     pub console_shortcuts: Option<Element>,
+    /// `<ConsoleFaders>` do console (faders de playback; opcional como as
+    /// páginas — o fork ignora/descarta o bloco ao salvar).
+    pub console_faders: Option<Element>,
     pub monitor: Option<Element>,
 }
 
@@ -61,6 +64,36 @@ pub enum FunctionKind {
     Video,
 }
 
+/// Modo de um fader de playback do console (`<ConsoleFader Mode="…">`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConsoleFaderMode {
+    /// Master: escala só a intensidade (dimmer) da função.
+    Intensity,
+    /// Temp: crossfade de todos os canais entre o palco atual e a cena.
+    Temp,
+    /// Velocidade: escala fade/tempo da cena/matriz em runtime.
+    Speed,
+}
+
+impl ConsoleFaderMode {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "intensity" => Some(Self::Intensity),
+            "temp" => Some(Self::Temp),
+            "speed" => Some(Self::Speed),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Intensity => "intensity",
+            Self::Temp => "temp",
+            Self::Speed => "speed",
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum LoadError {
     Xml(XmlError),
@@ -86,6 +119,60 @@ impl std::error::Error for LoadError {
 }
 
 impl Workspace {
+    /// Show novo como o fork grava (`Doc` com 4 universos): Creator e
+    /// `InputOutputMap` sem saídas, nada patchado.
+    pub fn empty() -> Self {
+        fn text_element(name: &str, text: &str) -> Element {
+            let mut element = Element::new(name);
+            element.children.push(Node::Text(text.into()));
+            element
+        }
+        let mut creator = Element::new("Creator");
+        for (tag, text) in [
+            ("Name", "Open Lights"),
+            ("Version", "0.1"),
+            ("Author", "Open Lights"),
+        ] {
+            creator.children.push(Node::Element(text_element(tag, text)));
+        }
+        let mut map = Element::new("InputOutputMap");
+        let mut beat = Element::new("BeatGenerator");
+        beat.attrs.push(("BeatType".into(), "Disabled".into()));
+        beat.attrs.push(("BPM".into(), "0".into()));
+        map.children.push(Node::Element(beat));
+        let mut server = Element::new("NetworkServer");
+        for (key, value) in [
+            ("Type", "Native"),
+            ("AutoStart", "False"),
+            ("Name", ""),
+            ("Password", ""),
+        ] {
+            server.attrs.push((key.into(), value.into()));
+        }
+        map.children.push(Node::Element(server));
+        for id in 0..4 {
+            let mut universe = Element::new("Universe");
+            universe
+                .attrs
+                .push(("Name".into(), format!("Universe {}", id + 1)));
+            universe.attrs.push(("ID".into(), id.to_string()));
+            map.children.push(Node::Element(universe));
+        }
+        Workspace {
+            attrs: vec![
+                ("xmlns".into(), "http://www.qlcplus.org/Workspace".into()),
+                ("CurrentWindow".into(), "VirtualConsole".into()),
+            ],
+            creator: Some(creator),
+            engine: Engine {
+                input_output_map: Some(map),
+                ..Engine::default()
+            },
+            virtual_console: None,
+            simple_desk: None,
+        }
+    }
+
     pub fn load(input: &str) -> Result<Self, LoadError> {
         let document = xml::parse(input).map_err(LoadError::Xml)?;
         if document.doctype.as_deref() != Some("Workspace") || document.root.name != "Workspace" {
@@ -172,6 +259,9 @@ impl Engine {
                 "ConsoleShortcuts" if engine.console_shortcuts.is_none() => {
                     engine.console_shortcuts = Some(child.clone());
                 }
+                "ConsoleFaders" if engine.console_faders.is_none() => {
+                    engine.console_faders = Some(child.clone());
+                }
                 "Monitor" => engine.monitor = Some(child.clone()),
                 _ => {}
             }
@@ -213,6 +303,9 @@ impl Engine {
         }
         if let Some(shortcuts) = &self.console_shortcuts {
             element.children.push(Node::Element(shortcuts.clone()));
+        }
+        if let Some(faders) = &self.console_faders {
+            element.children.push(Node::Element(faders.clone()));
         }
         if let Some(monitor) = &self.monitor {
             element.children.push(Node::Element(monitor.clone()));
@@ -394,6 +487,23 @@ mod tests {
         let source = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine><Function ID=\"0\" Type=\"Bogus\" Name=\"x\"/></Engine></Workspace>";
         let workspace = Workspace::load(source).unwrap();
         assert!(workspace.engine.functions.is_empty());
+    }
+
+    #[test]
+    fn empty_workspace_has_the_fork_default_four_universes_and_round_trips() {
+        let workspace = Workspace::empty();
+        assert!(workspace.engine.fixtures.is_empty());
+        assert!(workspace.engine.functions.is_empty());
+
+        let saved = workspace.save();
+        let loaded = Workspace::load(&saved).unwrap();
+        assert_eq!(loaded.save(), saved); // R1
+        let map = loaded.engine.input_output_map.expect("InputOutputMap");
+        let universes: Vec<&Element> = map.children_named("Universe").collect();
+        assert_eq!(universes.len(), 4);
+        assert_eq!(universes[3].attr("Name"), Some("Universe 4"));
+        assert_eq!(universes[3].attr("ID"), Some("3"));
+        assert!(universes.iter().all(|universe| universe.child("Output").is_none()));
     }
 
     #[test]

@@ -13,6 +13,7 @@ export function FixtureCard({
   conflicted,
   onToggle,
   onDip,
+  onReplace,
   locate,
   client,
 }: {
@@ -22,6 +23,7 @@ export function FixtureCard({
   conflicted: boolean;
   onToggle: () => void;
   onDip: () => void;
+  onReplace: () => void;
   locate: number[];
   client: EngineClient;
 }) {
@@ -86,9 +88,19 @@ export function FixtureCard({
 
       {expanded && (
         <div className="flex flex-col gap-3 border-t border-line px-4 pt-3 pb-4">
-          <p className="text-[9px] tracking-[0.1em] text-muted uppercase">
-            Guia de endereçamento físico
-          </p>
+          <div className="flex items-center gap-2">
+            <p className="text-[9px] tracking-[0.1em] text-muted uppercase">
+              Guia de endereçamento físico
+            </p>
+            <button
+              type="button"
+              onClick={onReplace}
+              title="Trocar fabricante/modelo/modo de todas as unidades mantendo nome e patch"
+              className="ml-auto h-7 cursor-pointer rounded border border-line px-2.5 text-[9px] tracking-[0.08em] text-ink-label uppercase hover:border-hover hover:text-ink"
+            >
+              Substituir modelo…
+            </button>
+          </div>
 
           <div className="grid grid-cols-4 gap-2.5">
             {card.fixtures.map((fixture, index) => (

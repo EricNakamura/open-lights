@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use openlights_artnet::{TransmitMode, UdpSink};
-use openlights_cli::{ArtNetOptions, configure_artnet, load_defs, load_scripts};
+use openlights_cli::{ArtNetOptions, configure_artnet, load_defs_with_library, load_scripts};
 use openlights_engine::clock::{RealClock, TickSource};
 use openlights_engine::mastertimer::MasterTimer;
 use openlights_engine::workspace::Workspace;
@@ -26,10 +26,10 @@ fn main() -> ExitCode {
             eprintln!("  soak  [--ticks N] [--capture arquivo.csv]   mede o relógio de 50 Hz");
             eprintln!("  check --project arquivo.qxw                 carrega e resume um projeto");
             eprintln!(
-                "  run   --project arquivo.qxw [--fixtures dir] [--scripts dir] [--ticks N] [--mode Full] [--capture arquivo.csv] [--artnet-interface IP]"
+                "  run   --project arquivo.qxw [--fixtures dir] [--fixtures-lib dir] [--scripts dir] [--ticks N] [--mode Full] [--capture arquivo.csv] [--artnet-interface IP]"
             );
             eprintln!(
-                "  serve --project arquivo.qxw [--fixtures dir] [--scripts dir] [--port N] [--token T] [--commands commands.jsonl] [--artnet-interface IP] [--operate]"
+                "  serve --project arquivo.qxw [--fixtures dir] [--fixtures-lib dir] [--scripts dir] [--port N] [--token T] [--commands commands.jsonl] [--artnet-interface IP] [--operate]"
             );
             ExitCode::from(2)
         }
@@ -159,6 +159,7 @@ fn run(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
     let fixtures_dir = flag(args, "--fixtures");
+    let fixtures_lib = flag(args, "--fixtures-lib");
     let scripts_dir = flag(args, "--scripts");
     let ticks: usize = flag(args, "--ticks")
         .and_then(|value| value.parse().ok())
@@ -183,7 +184,7 @@ fn run(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let defs = load_defs(fixtures_dir.as_deref());
+    let defs = load_defs_with_library(fixtures_dir.as_deref(), fixtures_lib.as_deref());
     let scripts = load_scripts(scripts_dir.as_deref());
     let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
     eprintln!(
@@ -304,6 +305,7 @@ fn serve(args: &[String]) -> ExitCode {
     let handle = match openlights_cli::spawn_host(openlights_cli::HostConfig {
         project: project.clone(),
         fixtures_dir: flag(args, "--fixtures"),
+        fixtures_lib: flag(args, "--fixtures-lib"),
         scripts_dir: flag(args, "--scripts"),
         port: flag(args, "--port")
             .and_then(|value| value.parse().ok())

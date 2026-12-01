@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { EngineClient } from "../protocol";
 import { AppStore } from "../store";
+import { saveProject } from "../projectFiles";
 import { SetupScreen } from "../setup/SetupScreen";
 import { ErrorToast } from "./ErrorToast";
 import { Shell } from "./Shell";
@@ -22,13 +23,18 @@ export function ConsoleApp({
   // O boot já consulta tudo no `welcome` (App); aqui só recarregamos quando o
   // projeto **muda** (Abrir), inclusive o `console.list` com os atalhos.
   const queriedPath = useRef<string | null>(null);
+  const booted = useRef(false);
 
   useEffect(() => {
-    if (!state.projectPath) return;
-    if (queriedPath.current === null || queriedPath.current === state.projectPath) {
+    // O `welcome` já consulta tudo no boot (App); aqui só recarregamos quando o
+    // projeto muda — inclusive para um show novo sem arquivo (`""`).
+    if (!booted.current) {
+      if (!state.projectPath) return;
+      booted.current = true;
       queriedPath.current = state.projectPath;
       return;
     }
+    if (queriedPath.current === state.projectPath) return;
     queriedPath.current = state.projectPath;
     for (const cmd of [
       "query.state",
@@ -45,16 +51,17 @@ export function ConsoleApp({
     }
   }, [state.projectPath, client]);
 
-  // Ctrl/Cmd+S salva o projeto (issue 44) — vale nas duas telas.
+  // Ctrl/Cmd+S salva o projeto (issue 44) — vale nas duas telas. Projeto novo
+  // sem arquivo usa o diálogo nativo; sem shell (dev) o botão Salvar cobre.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "s") return;
       event.preventDefault();
-      client.send({ cmd: "engine.save_project" });
+      void saveProject(client, state.projectPath, () => {});
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [client]);
+  }, [client, state.projectPath]);
 
   return (
     <>

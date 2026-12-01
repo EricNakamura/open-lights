@@ -6,6 +6,8 @@
 import { useEffect, useState } from "react";
 import type { EngineClient } from "../protocol";
 import type { AppState } from "../store";
+import { NEW_SHOW_FILE, saveProject } from "../projectFiles";
+import { ProjectPathModal } from "../setup/modals/ProjectPathModal";
 import { useConsole } from "./ConsoleContext";
 
 export function TopBar({
@@ -29,6 +31,7 @@ export function TopBar({
   // PANIC (issue 49): para todas as funções — confirmação em 2 toques, como o
   // apagar da célula (issue 22); BLACKOUT zera a saída, mas não para funções.
   const [panicArmed, setPanicArmed] = useState(false);
+  const [saveAsOpen, setSaveAsOpen] = useState(false);
   const connected = state.status === "open";
   return (
     <header
@@ -44,7 +47,9 @@ export function TopBar({
           Setup
         </button>
         <button
-          onClick={() => client.send({ cmd: "engine.save_project" })}
+          onClick={() =>
+            void saveProject(client, state.projectPath, () => setSaveAsOpen(true))
+          }
           disabled={!state.projectDirty}
           title={
             state.projectDirty
@@ -146,6 +151,17 @@ export function TopBar({
           Blackout
         </button>
       </div>
+
+      {saveAsOpen && (
+        <ProjectPathModal
+          title="Salvar show"
+          inputLabel="Caminho do arquivo"
+          submitLabel="Salvar"
+          initial={NEW_SHOW_FILE}
+          onSubmit={(path) => client.send({ cmd: "engine.save_project", path })}
+          onClose={() => setSaveAsOpen(false)}
+        />
+      )}
     </header>
   );
 }

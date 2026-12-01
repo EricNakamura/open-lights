@@ -6,13 +6,16 @@
 //! O editor edita o DTO (`fixture_def.state`); salvar vai por
 //! `fixture_def.save`. Canais com preset gravam só Name/Default/Preset (o fork
 //! sintetiza grupo/cor/capabilities); canais custom gravam Group/Colour/
-//! Capability.
+//! Capability. O teste de canais escreve no Simple Desk no endereço da fixture
+//! patchada (prioridade máxima) e solta tudo ao trocar de alvo ou sair.
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type {
   EngineClient,
   FixtureChannelEdit,
   FixtureDefEdit,
+  FixtureDefInfo,
+  FixtureInfo,
   FixtureModeEdit,
 } from "../../protocol";
 import type { AppStore } from "../../store";
@@ -42,6 +45,51 @@ function emptyDef(): FixtureDefEdit {
   };
 }
 
+type ShowOnlyEntry = {
+  manufacturer: string;
+  model: string;
+  modes: { name: string; channels: number }[];
+};
+
+/// Rascunho de definição a partir de um tipo que está no show mas não tem
+/// `.qxf` na pasta: preserva fabricante/modelo e os modos/contagem de canais;
+/// os nomes/presets dos canais são placeholders para o usuário completar.
+function draftFromShow(entry: ShowOnlyEntry): FixtureDefEdit {
+  const count = Math.max(1, ...entry.modes.map((mode) => mode.channels));
+  const channels: FixtureChannelEdit[] = Array.from({ length: count }, (_, index) => ({
+    ...emptyChannel(`Canal ${index + 1}`),
+    preset: null,
+    group: "Nothing",
+    colour: null,
+    byte: 0,
+    capabilities: [],
+    channel_type: null,
+    modifiers: [],
+  }));
+  const names = channels.map((channel) => channel.name);
+  const modes = (entry.modes.length
+    ? entry.modes
+    : [{ name: "1ch", channels: 1 }]
+  ).map((mode) => {
+    const used = Math.max(1, Math.min(mode.channels, names.length));
+    return {
+      name: mode.name,
+      channels: names.slice(0, used),
+      heads: [Array.from({ length: used }, (_, index) => index)],
+      pan_max: null,
+      tilt_max: null,
+    };
+  });
+  return {
+    source: null,
+    manufacturer: entry.manufacturer,
+    model: entry.model,
+    type_name: "Other",
+    channels,
+    modes,
+  };
+}
+
 export function FixturesView({ store, client }: { store: AppStore; client: EngineClient }) {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const meta = state.fixtureDefMeta;
@@ -49,6 +97,8 @@ export function FixturesView({ store, client }: { store: AppStore; client: Engin
   const [creating, setCreating] = useState(true);
   const [search, setSearch] = useState("");
   const [deleteArmed, setDeleteArmed] = useState(false);
+  const [testFixture, setTestFixture] = useState<number | null>(null);
+  const [testValues, setTestValues] = useState<Record<number, number>>({});
 
   useEffect(() => {
     if (!meta) client.send({ cmd: "query.fixture_def_meta" });
@@ -57,19 +107,138 @@ export function FixturesView({ store, client }: { store: AppStore; client: Engin
     if (state.fixtureDefEdit && !creating) setDraft(state.fixtureDefEdit);
   }, [state.fixtureDefEdit, creating]);
 
-  const defs = state.fixtureDefs.filter((def) => {
-    const text = `${def.manufacturer} ${def.model}`.toLowerCase();
-    return !search.trim() || text.includes(search.trim().toLowerCase());
-  });
+  const folderDefs = state.fixtureDefs;
+  const showFixtures = state.fixtures;
+  const inShow = (manufacturer: string, model: string) =>
+    showFixtures.some(
+      (fixture) => fixture.manufacturer === manufacturer && fixture.model === model,
+    );
+  const folderKeys = new Set(
+    folderDefs.map((def) => `${def.manufacturer}|${def.model}`),
+  );
+  const showOnlyMap = new Map<string, ShowOnlyEntry>();
+  for (const fixture of showFixtures) {
+    const key = `${fixture.manufacturer}|${fixture.model}`;
+    if (folderKeys.has(key)) continue;
+    let entry = showOnlyMap.get(key);
+    if (!entry) {
+      entry = {
+        manufacturer: fixture.manufacturer,
+        model: fixture.model,
+        modes: [],
+      };
+      showOnlyMap.set(key, entry);
+    }
+    if (!entry.modes.some((mode) => mode.name === fixture.mode)) {
+      entry.modes.push({ name: fixture.mode, channels: fixture.channels });
+    }
+  }
+  const showOnly = [...showOnlyMap.values()].sort((a, b) =>
+    `${a.manufacturer} ${a.model}`.localeCompare(`${b.manufacturer} ${b.model}`),
+  );
+  const matches = (manufacturer: string, model: string) =>
+    !search.trim() ||
+    `${manufacturer} ${model}`.toLowerCase().includes(search.trim().toLowerCase());
+  const defs = folderDefs.filter((def) => matches(def.manufacturer, def.model));
+  const showDefs = showOnly.filter((entry) => matches(entry.manufacturer, entry.model));
+  // Prioridade: show sem definição, show com definição, restantes (a ordem
+  // alfabética dentro de cada grupo vem do engine).
+  const defsInShow = defs.filter((def) => inShow(def.manufacturer, def.model));
+  const defsRest = defs.filter((def) => !inShow(def.manufacturer, def.model));
+  const activeShowOnly =
+    creating &&
+    showOnly.some(
+      (entry) =>
+        entry.manufacturer === draft.manufacturer && entry.model === draft.model,
+    );
+  // Teste de canais: escreve no Simple Desk no endereço da fixture patchada.
+  const testTarget =
+    testFixture === null
+      ? null
+      : showFixtures.find((fixture) => fixture.id === testFixture) ?? null;
+  const testMode = testTarget
+    ? draft.modes.find((mode) => mode.name === testTarget.mode) ?? draft.modes[0]
+    : undefined;
+  const releaseTest = (fixture: FixtureInfo) => {
+    for (let index = 0; index < fixture.channels; index += 1) {
+      client.send({
+        cmd: "simpledesk.reset",
+        universe: fixture.universe,
+        channel: fixture.address + index,
+      });
+    }
+  };
+  const chooseTestFixture = (id: number | null) => {
+    if (testTarget) releaseTest(testTarget);
+    setTestFixture(id);
+    setTestValues({});
+  };
+  const releaseTestAll = () => {
+    if (!testTarget) return;
+    releaseTest(testTarget);
+    setTestValues({});
+  };
+  const setTestChannel = (channel: number, value: number) => {
+    if (!testTarget) return;
+    client.send({
+      cmd: "simpledesk.set_channel",
+      universe: testTarget.universe,
+      channel: testTarget.address + channel,
+      value,
+    });
+    setTestValues((current) => ({ ...current, [channel]: value }));
+  };
+  const resetTestChannel = (channel: number) => {
+    if (!testTarget) return;
+    client.send({
+      cmd: "simpledesk.reset",
+      universe: testTarget.universe,
+      channel: testTarget.address + channel,
+    });
+    setTestValues((current) => {
+      const next = { ...current };
+      delete next[channel];
+      return next;
+    });
+  };
+  // Sair do editor solta os canais testados (o Simple Desk tem prioridade).
+  const testTargetRef = useRef(testTarget);
+  testTargetRef.current = testTarget;
+  useEffect(
+    () => () => {
+      if (testTargetRef.current) releaseTest(testTargetRef.current);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [client],
+  );
+
   const open = (manufacturer: string, model: string) => {
+    chooseTestFixture(
+      showFixtures.find(
+        (fixture) => fixture.manufacturer === manufacturer && fixture.model === model,
+      )?.id ?? null,
+    );
     setCreating(false);
     client.send({ cmd: "query.fixture_def", manufacturer, model });
   };
+  const openShow = (entry: ShowOnlyEntry) => {
+    chooseTestFixture(
+      showFixtures.find(
+        (fixture) =>
+          fixture.manufacturer === entry.manufacturer && fixture.model === entry.model,
+      )?.id ?? null,
+    );
+    setCreating(true);
+    setDeleteArmed(false);
+    setDraft(draftFromShow(entry));
+  };
   const newDef = () => {
+    chooseTestFixture(null);
     setCreating(true);
     setDraft(emptyDef());
   };
   const save = () => {
+    releaseTestAll();
     setCreating(false);
     client.send({ cmd: "fixture_def.save", def: draft });
   };
@@ -237,24 +406,69 @@ export function FixturesView({ store, client }: { store: AppStore; client: Engin
         >
           + Nova definição
         </button>
-        <div className="flex flex-col gap-1">
-          {defs.length === 0 ? (
-            <p className="text-[10px] text-dim">nenhuma definição no diretório</p>
-          ) : (
-            defs.map((def) => (
-              <button
-                key={`${def.manufacturer}|${def.model}`}
-                type="button"
-                aria-label={`Editar ${def.manufacturer} ${def.model}`}
-                onClick={() => open(def.manufacturer, def.model)}
-                className="flex flex-col rounded border border-line bg-control px-2 py-1 text-left hover:border-hover"
-              >
-                <span className="truncate text-[10px] text-ink">{def.model}</span>
-                <span className="truncate text-[9px] text-dim">
-                  {def.manufacturer} · {def.modes.length} modo{def.modes.length > 1 ? "s" : ""}
-                </span>
-              </button>
-            ))
+        <div className="flex flex-col gap-3">
+          {defs.length === 0 && showDefs.length === 0 && (
+            <p className="text-[10px] text-dim">
+              {search.trim()
+                ? "nenhuma definição encontrada"
+                : "nenhuma definição na pasta nem no show"}
+            </p>
+          )}
+          {showDefs.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <span className="text-[8px] tracking-[0.1em] text-dim uppercase">
+                No show · sem .qxf
+              </span>
+              {showDefs.map((entry) => (
+                <button
+                  key={`${entry.manufacturer}|${entry.model}`}
+                  type="button"
+                  aria-label={`Usar do show ${entry.manufacturer} ${entry.model}`}
+                  title="Não há .qxf na pasta; clique para criar a definição a partir do show"
+                  onClick={() => openShow(entry)}
+                  className="flex flex-col rounded border border-edit/40 bg-control px-2 py-1 text-left hover:border-edit"
+                >
+                  <span className="flex items-center gap-1">
+                    <span className="min-w-0 flex-1 truncate text-[10px] text-ink">
+                      {entry.model}
+                    </span>
+                    <Badge>SHOW</Badge>
+                  </span>
+                  <span className="truncate text-[9px] text-dim">
+                    {entry.manufacturer} ·{" "}
+                    {entry.modes.map((mode) => `${mode.name} (${mode.channels}ch)`).join(", ")}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+          {defsInShow.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <span className="text-[8px] tracking-[0.1em] text-dim uppercase">
+                No show · carregadas
+              </span>
+              {defsInShow.map((def) => (
+                <DefButton
+                  key={`${def.manufacturer}|${def.model}`}
+                  def={def}
+                  onOpen={() => open(def.manufacturer, def.model)}
+                />
+              ))}
+            </div>
+          )}
+          {defsRest.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <span className="text-[8px] tracking-[0.1em] text-dim uppercase">
+                Restantes
+              </span>
+              {defsRest.map((def) => (
+                <DefButton
+                  key={`${def.manufacturer}|${def.model}`}
+                  def={def}
+                  onOpen={() => open(def.manufacturer, def.model)}
+                />
+              ))}
+            </div>
           )}
         </div>
       </aside>
@@ -273,6 +487,7 @@ export function FixturesView({ store, client }: { store: AppStore; client: Engin
                   type="button"
                   aria-label="Confirmar exclusão do .qxf"
                   onClick={() => {
+                    chooseTestFixture(null);
                     client.send({
                       cmd: "fixture_def.delete",
                       manufacturer: draft.manufacturer,
@@ -314,6 +529,15 @@ export function FixturesView({ store, client }: { store: AppStore; client: Engin
             Salvar .qxf
           </button>
         </div>
+
+        {activeShowOnly && (
+          <p className="mt-2 rounded border border-edit/40 bg-edit/10 px-2 py-1.5 text-[10px] text-ink-label">
+            Definição usada no show, mas sem `.qxf` na pasta. Os canais estão como
+            placeholders — use <b>Testar no show</b> para descobrir o que cada um faz,
+            ajuste nomes/presets e clique em <b>Salvar .qxf</b> para criar o arquivo e
+            carregar a definição.
+          </p>
+        )}
 
         <div className="mt-3 grid grid-cols-3 gap-x-3 gap-y-2">
           <Field label="Fabricante">
@@ -360,6 +584,47 @@ export function FixturesView({ store, client }: { store: AppStore; client: Engin
             >
               + Canal
             </button>
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-2 rounded border border-line bg-field px-2 py-1.5">
+            <span className="text-[8px] tracking-[0.08em] text-dim uppercase">
+              Testar no show
+            </span>
+            <select
+              aria-label="Fixture para testar canais"
+              value={testFixture ?? ""}
+              onChange={(event) =>
+                chooseTestFixture(event.target.value === "" ? null : Number(event.target.value))
+              }
+              className="h-6 min-w-0 flex-1 rounded border border-line bg-field px-1 text-[10px] text-ink"
+            >
+              <option value="">—</option>
+              {showFixtures.map((fixture) => (
+                <option key={fixture.id} value={fixture.id}>
+                  {fixture.name} · U{fixture.universe + 1} A
+                  {String(fixture.address + 1).padStart(3, "0")} · {fixture.mode}
+                </option>
+              ))}
+            </select>
+            {testTarget ? (
+              <>
+                <span className="font-mono text-[9px] text-dim">
+                  {testTarget.channels}ch · {testMode?.name ?? testTarget.mode}
+                </span>
+                <button
+                  type="button"
+                  onClick={releaseTestAll}
+                  className="h-6 cursor-pointer rounded border border-line px-2 text-[9px] text-ink-label uppercase hover:border-hover"
+                >
+                  Soltar todos
+                </button>
+              </>
+            ) : (
+              <span className="text-[9px] text-dim">
+                {showFixtures.length > 0
+                  ? "selecione a fixture patchada para testar os canais"
+                  : "nenhuma fixture patchada no show"}
+              </span>
+            )}
           </div>
           <div className="mt-1 flex flex-col gap-1">
             {draft.channels.map((channel, index) => {
@@ -447,6 +712,47 @@ export function FixturesView({ store, client }: { store: AppStore; client: Engin
                       );
                     })}
                   </div>
+                  {(() => {
+                    const dmx = testMode?.channels.indexOf(channel.name) ?? -1;
+                    if (
+                      !testTarget ||
+                      dmx < 0 ||
+                      dmx >= testTarget.channels ||
+                      testTarget.address + dmx >= 512
+                    )
+                      return null;
+                    return (
+                      <div className="mt-1 flex items-center gap-1.5 pl-1">
+                        <span className="text-[8px] tracking-[0.08em] text-dim uppercase">
+                          Teste
+                        </span>
+                        <span className="font-mono text-[8px] text-dim">
+                          U{testTarget.universe + 1}{" "}
+                          {String(testTarget.address + dmx + 1).padStart(3, "0")}
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={255}
+                          value={testValues[dmx] ?? 0}
+                          aria-label={`Testar canal ${index}`}
+                          onChange={(event) => setTestChannel(dmx, Number(event.target.value))}
+                          className="h-1 min-w-0 flex-1 accent-edit"
+                        />
+                        <span className="w-7 text-right font-mono text-[9px] text-ink">
+                          {testValues[dmx] ?? 0}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Soltar teste do canal ${index}`}
+                          onClick={() => resetTestChannel(dmx)}
+                          className="cursor-pointer text-[11px] text-dim hover:text-ink"
+                        >
+                          ⟲
+                        </button>
+                      </div>
+                    );
+                  })()}
                   {custom && (
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 pl-1">
                       <select
@@ -737,8 +1043,32 @@ export function FixturesView({ store, client }: { store: AppStore; client: Engin
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function DefButton({ def, onOpen }: { def: FixtureDefInfo; onOpen: () => void }) {
   return (
+    <button
+      type="button"
+      aria-label={`Editar ${def.manufacturer} ${def.model}`}
+      onClick={onOpen}
+      className="flex flex-col rounded border border-line bg-control px-2 py-1 text-left hover:border-hover"
+    >
+      <span className="min-w-0 truncate text-[10px] text-ink">{def.model}</span>
+      <span className="truncate text-[9px] text-dim">
+        {def.manufacturer} · {def.modes.length} modo
+        {def.modes.length > 1 ? "s" : ""}
+      </span>
+    </button>
+  );
+}
+
+function Badge({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="shrink-0 rounded bg-track px-1 font-mono text-[7px] tracking-[0.08em] text-ink-label">
+      {children}
+    </span>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {  return (
     <label className="flex flex-col gap-1 text-[9px] tracking-[0.08em] text-dim uppercase">
       {label}
       {children}

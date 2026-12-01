@@ -10,12 +10,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use openlights_artnet::{LineController, TransmitMode, UdpSink};
+use openlights_engine::channel_preset::Group;
 use openlights_engine::clock::{RealClock, TickSource};
-use openlights_engine::doc::FixtureDefCache;
+use openlights_engine::doc::{ChannelInfo, FixtureDefCache};
+use openlights_engine::edit;
 use openlights_engine::fixture_def::FixtureDef;
 use openlights_engine::mastertimer::{MasterTimer, Mode};
 use openlights_engine::rgbmatrix::ScriptCache;
-use openlights_engine::workspace::Workspace;
+use openlights_engine::workspace::{FunctionKind, Workspace};
 use openlights_protocol::dispatch::{EditRequest, programmer_state};
 use openlights_protocol::schema::{FixtureCapabilityEdit, FixtureChannelEdit, FixtureDefEdit, FixtureModeEdit};
 use openlights_protocol::{
@@ -27,6 +29,8 @@ use openlights_protocol::{
 pub struct HostConfig {
     pub project: String,
     pub fixtures_dir: Option<String>,
+    /// Biblioteca padrão do QLC+ (somente leitura; subpastas por fabricante).
+    pub fixtures_lib: Option<String>,
     pub scripts_dir: Option<String>,
     /// `0` = porta efêmera (o `HostHandle` publica a porta real).
     pub port: u16,
@@ -85,7 +89,10 @@ pub fn spawn_host(config: HostConfig) -> Result<HostHandle, String> {
 
 fn engine_thread(config: HostConfig, server: ProtocolServer, stop: Arc<AtomicBool>) {
     let mut project = config.project.clone();
-    let mut defs = load_defs(config.fixtures_dir.as_deref());
+    let mut defs = load_defs_with_library(
+        config.fixtures_dir.as_deref(),
+        config.fixtures_lib.as_deref(),
+    );
     let scripts = load_scripts(config.scripts_dir.as_deref());
     let (workspace, timer, context) = match setup(&project, &defs, &scripts, config.operate) {
         Ok(setup) => setup,
@@ -116,6 +123,7 @@ fn engine_thread(config: HostConfig, server: ProtocolServer, stop: Arc<AtomicBoo
         &stop,
         &config.artnet,
         config.fixtures_dir.as_deref(),
+        config.fixtures_lib.as_deref(),
     );
 }
 
@@ -169,6 +177,26 @@ fn fixture_def_infos(defs: &FixtureDefCache) -> Vec<openlights_protocol::schema:
         .collect();
     infos.sort_by(|a, b| (&a.manufacturer, &a.model).cmp(&(&b.manufacturer, &b.model)));
     infos
+}
+
+/// Mapa de canais antigo → novo para substituir fixture (mesma heurística do
+/// `FixtureRemapper` do fork: grupo + control byte; cor só para Intensity).
+fn fixture_channel_map(old: &[ChannelInfo], new: &[ChannelInfo]) -> Vec<(u32, u32)> {
+    let mut map = Vec::new();
+    let mut used = Vec::new();
+    for (old_channel, old_info) in old.iter().enumerate() {
+        let target = new.iter().enumerate().position(|(new_channel, new_info)| {
+            !used.contains(&(new_channel as u32))
+                && new_info.group == old_info.group
+                && new_info.lsb == old_info.lsb
+                && (old_info.group != Group::Intensity || new_info.colour == old_info.colour)
+        });
+        if let Some(target) = target {
+            used.push(target as u32);
+            map.push((old_channel as u32, target as u32));
+        }
+    }
+    map
 }
 
 // ── Editor de fixtures (SETUP › FIXTURES) ──────────────────────────────────
@@ -502,6 +530,7 @@ fn fixture_def_save(
     timer: &mut MasterTimer,
     scripts: &ScriptCache,
     fixtures_dir: Option<&str>,
+    fixtures_lib: Option<&str>,
     edit: &FixtureDefEdit,
 ) -> Vec<Event> {
     let error = |reason: String| {
@@ -550,7 +579,7 @@ fn fixture_def_save(
     if let Err(cause) = std::fs::write(&path, def.save()) {
         return error(format!("não consegui gravar {}: {cause}", path.display()));
     }
-    *defs = load_defs(Some(dir));
+    *defs = load_defs_with_library(Some(dir), fixtures_lib);
     reload_timer(workspace, defs, scripts, timer);
     timer.set_project_dirty(true);
     vec![
@@ -570,6 +599,7 @@ fn fixture_def_delete(
     timer: &mut MasterTimer,
     scripts: &ScriptCache,
     fixtures_dir: Option<&str>,
+    fixtures_lib: Option<&str>,
     manufacturer: &str,
     model: &str,
 ) -> Vec<Event> {
@@ -599,10 +629,19 @@ fn fixture_def_delete(
         return error("sem diretório de definições: rode o engine com --fixtures".into());
     };
     let path = std::path::Path::new(dir).join(&source);
+    if !path.is_file() {
+        return error(if fixtures_lib.is_some() {
+            format!(
+                "{manufacturer}/{model} vem da biblioteca padrão; edite e salve uma cópia antes de excluir"
+            )
+        } else {
+            format!("não encontrei {}", path.display())
+        });
+    }
     if let Err(cause) = std::fs::remove_file(&path) {
         return error(format!("não consegui apagar {}: {cause}", path.display()));
     }
-    *defs = load_defs(Some(dir));
+    *defs = load_defs_with_library(Some(dir), fixtures_lib);
     reload_timer(workspace, defs, scripts, timer);
     vec![Event::FixtureDefsList {
         defs: fixture_def_infos(defs),
@@ -682,6 +721,7 @@ fn run_loop(
     stop: &AtomicBool,
     artnet: &ArtNetOptions,
     fixtures_dir: Option<&str>,
+    fixtures_lib: Option<&str>,
 ) {
     // Saída Art-Net do patch (o app/venue precisa; o harness captura no 6454).
     let socket = match std::net::UdpSocket::bind("0.0.0.0:0") {
@@ -726,7 +766,7 @@ fn run_loop(
                 eprintln!("[cmd] {} (tick {tick_index})", command.name());
             }
             let mut events = apply_command_ctx(&command, &mut timer, &mut context, tick_index);
-            events.extend(run_project_request(
+            events.extend(run_project_request_with_library(
                 context.request.take(),
                 &mut workspace,
                 &mut timer,
@@ -735,6 +775,7 @@ fn run_loop(
                 scripts,
                 project,
                 fixtures_dir,
+                fixtures_lib,
             ));
             if verbose {
                 for event in &events {
@@ -837,7 +878,179 @@ fn transmit<S: UdpSink>(
     controller.tick();
 }
 
-/// Pedidos de projeto precisam de filesystem (o despachante não tem I/O).
+/// `console.generate_cue_list`: cria/atualiza as cenas dos passos e o Chaser
+/// (Matricks), opcionalmente vincula à primeira célula livre e devolve os
+/// eventos de lista/estado. Toda a validação de valores acontece antes de
+/// mutar o workspace.
+#[allow(clippy::too_many_arguments)]
+fn generate_cue_list(
+    name: &str,
+    mut group_ids: Vec<u32>,
+    look: &openlights_protocol::schema::CueLook,
+    matricks: openlights_protocol::schema::MatricksInfo,
+    fade_in: u32,
+    hold: u32,
+    fade_out: u32,
+    create_groups: bool,
+    bind: bool,
+    workspace: &mut Workspace,
+    timer: &mut MasterTimer,
+) -> Vec<Event> {
+    use openlights_engine::cue_generator;
+    let error = |reason: String| {
+        vec![Event::Error {
+            command: "console.generate_cue_list".into(),
+            reason,
+        }]
+    };
+    let mut groups_created = false;
+    if group_ids.is_empty() && create_groups {
+        for group in openlights_engine::scene_wizard::suggested_groups(&timer.doc) {
+            let id = edit::group_create(workspace, &group.name);
+            let fixtures: Vec<u32> = group.heads.iter().map(|head| head.fixture).collect();
+            if let Err(cause) = edit::group_set_fixtures(workspace, id, &fixtures) {
+                return error(cause.to_string());
+            }
+            group_ids.push(id);
+        }
+        timer.reload_fixture_groups(workspace);
+        groups_created = true;
+    }
+    let groups: Vec<openlights_engine::doc::FixtureGroup> = group_ids
+        .iter()
+        .filter_map(|id| timer.doc.fixture_group(*id).cloned())
+        .collect();
+    if groups.is_empty() {
+        return error("sem grupos: selecione um grupo ou crie os grupos sugeridos".into());
+    }
+
+    let engine_look = cue_generator::CueLook {
+        dimmer: look.dimmer.clone(),
+        color: look.color.clone(),
+        position: look.position.clone(),
+        strobe: look.strobe.clone(),
+    };
+    let plan = cue_generator::plan(
+        &timer.doc,
+        &groups,
+        &engine_look,
+        &openlights_protocol::dispatch::engine_matricks(&matricks),
+    );
+    if plan.fixtures.is_empty() || plan.steps.is_empty() {
+        return error("não há valores para gerar (verifique os looks e as fixtures)".into());
+    }
+
+    let cue_name = if name.trim().is_empty() {
+        "Cue list Matricks".to_string()
+    } else {
+        name.trim().to_string()
+    };
+    let mut scene_ids = Vec::new();
+    for (index, values) in plan.steps.iter().enumerate() {
+        let scene_name = format!("{cue_name} {:02}", index + 1);
+        let existing = workspace
+            .engine
+            .functions
+            .iter()
+            .find(|function| {
+                function.kind == FunctionKind::Scene
+                    && function.element.attr("Name") == Some(scene_name.as_str())
+            })
+            .map(|function| function.id());
+        let id = existing.unwrap_or_else(|| edit::scene_create(workspace, &scene_name));
+        if let Err(cause) = edit::scene_replace_values(workspace, id, values) {
+            return error(cause.to_string());
+        }
+        scene_ids.push(id);
+    }
+
+    let existing_chaser = workspace
+        .engine
+        .functions
+        .iter()
+        .find(|function| {
+            function.kind == FunctionKind::Chaser
+                && function.element.attr("Name") == Some(cue_name.as_str())
+        })
+        .map(|function| function.id());
+    let chaser = existing_chaser.unwrap_or_else(|| edit::chaser_create(workspace, &cue_name));
+    let steps: Vec<(u32, u32, u32, u32)> = scene_ids
+        .iter()
+        .map(|scene| (*scene, fade_in, hold, fade_out))
+        .collect();
+    let apply = |result: Result<(), openlights_engine::edit::EditError>| {
+        result.map_err(|cause| cause.to_string())
+    };
+    if let Err(cause) = apply(edit::chaser_set_steps(workspace, chaser, &steps)) {
+        return error(cause);
+    }
+    for (property, value) in [
+        ("direction", "Forward"),
+        ("run_order", "Loop"),
+        ("tempo", "Time"),
+        ("fade_in_mode", "PerStep"),
+        ("fade_out_mode", "PerStep"),
+        ("duration_mode", "PerStep"),
+        ("fade_in", "0"),
+        ("fade_out", "0"),
+        ("duration", "0"),
+    ] {
+        if let Err(cause) = apply(edit::chaser_set_property(workspace, chaser, property, value)) {
+            return error(cause);
+        }
+    }
+
+    let existing_bound = workspace.engine.console_pages.iter().find_map(|page| {
+        page.children_named("Cell").find_map(|cell| {
+            (cell.attr("Function").and_then(|value| value.parse::<u32>().ok()) == Some(chaser))
+                .then(|| cell.attr("Slot").and_then(|value| value.parse::<u32>().ok()))
+                .flatten()
+        })
+    });
+    let mut bound = existing_bound;
+    if bind && bound.is_none() {
+        let used: std::collections::HashSet<u32> = workspace
+            .engine
+            .console_pages
+            .iter()
+            .filter(|page| {
+                page.attr("ID").and_then(|value| value.parse::<u32>().ok()) == Some(0)
+            })
+            .flat_map(|page| page.children_named("Cell"))
+            .filter_map(|cell| cell.attr("Slot").and_then(|value| value.parse::<u32>().ok()))
+            .collect();
+        if let Some(slot) = (0..edit::CONSOLE_SLOTS).find(|slot| !used.contains(slot)) {
+            if edit::console_set_cell(workspace, 0, slot, Some(chaser)).is_ok() {
+                bound = Some(slot);
+            }
+        }
+    }
+
+    for scene in &scene_ids {
+        timer.reload_scene(&function_element(workspace, *scene));
+    }
+    timer.reload_chaser(&function_element(workspace, chaser));
+    timer.set_project_dirty(true);
+
+    let mut events = vec![functions_list(timer)];
+    if groups_created {
+        events.push(groups_list(timer, workspace));
+    }
+    events.push(console_list(workspace, timer));
+    if let Some(state) = openlights_protocol::dispatch::chaser_state_info(timer, chaser) {
+        events.push(state);
+    }
+    events.push(Event::CueGenerated {
+        chaser,
+        name: function_name(workspace, chaser),
+        bound,
+        generated: true,
+    });
+    events
+}
+
+/// Pedidos de projeto sem biblioteca padrão (testes e usos simples).
+#[cfg(test)]
 fn run_project_request(
     request: Option<ProjectRequest>,
     workspace: &mut Workspace,
@@ -848,22 +1061,43 @@ fn run_project_request(
     project: &mut String,
     fixtures_dir: Option<&str>,
 ) -> Vec<Event> {
+    run_project_request_with_library(
+        request,
+        workspace,
+        timer,
+        context,
+        defs,
+        scripts,
+        project,
+        fixtures_dir,
+        None,
+    )
+}
+
+/// Pedidos de projeto precisam de filesystem (o despachante não tem I/O).
+fn run_project_request_with_library(
+    request: Option<ProjectRequest>,
+    workspace: &mut Workspace,
+    timer: &mut MasterTimer,
+    context: &mut DispatchContext,
+    defs: &mut FixtureDefCache,
+    scripts: &ScriptCache,
+    project: &mut String,
+    fixtures_dir: Option<&str>,
+    fixtures_lib: Option<&str>,
+) -> Vec<Event> {
     match request {
         Some(ProjectRequest::Load(path)) => match reload_project(&path, defs, scripts) {
-            Ok((new_workspace, mut new_timer)) => {
-                let was_operate = timer.mode() == Mode::Operate;
-                new_timer.set_project_path(&path);
-                if was_operate {
-                    new_timer.set_mode(Mode::Operate);
-                }
-                *workspace = new_workspace;
-                *timer = new_timer;
-                context.virtual_console = workspace.virtual_console.clone();
-                context.input_output_map = workspace.engine.input_output_map.clone();
-                context.fixture_groups = workspace.engine.fixture_groups.clone();
-                context.palettes = workspace.engine.palettes.clone();
-                context.console_pages = workspace.engine.console_pages.clone();
-                *project = path.clone();
+            Ok((new_workspace, new_timer)) => {
+                adopt_project(
+                    workspace,
+                    timer,
+                    context,
+                    project,
+                    new_workspace,
+                    new_timer,
+                    &path,
+                );
                 eprintln!("projeto carregado: {path}");
                 vec![Event::ProjectState { path, dirty: false }]
             }
@@ -875,11 +1109,64 @@ fn run_project_request(
                 }]
             }
         },
-        Some(ProjectRequest::Save) => {
-            let path = timer.project_path().to_string();
+        Some(ProjectRequest::New) => {
+            // Show novo vive só na memória: o arquivo nasce no primeiro save
+            // (o caminho vazio é o sinal de "ainda não salvo" para a UI).
+            let new_workspace = Workspace::empty();
+            let new_timer = MasterTimer::new(&new_workspace, defs, scripts);
+            adopt_project(
+                workspace,
+                timer,
+                context,
+                project,
+                new_workspace,
+                new_timer,
+                "",
+            );
+            timer.set_project_dirty(true);
+            eprintln!("show novo (ainda sem arquivo)");
+            vec![Event::ProjectState {
+                path: String::new(),
+                dirty: true,
+            }]
+        }
+        Some(ProjectRequest::SceneWizard) => vec![scene_wizard_report(timer, scripts)],
+        Some(ProjectRequest::GenerateCueList {
+            name,
+            groups,
+            look,
+            matricks,
+            fade_in,
+            hold,
+            fade_out,
+            create_groups,
+            bind,
+        }) => generate_cue_list(
+            &name,
+            groups,
+            &look,
+            matricks,
+            fade_in,
+            hold,
+            fade_out,
+            create_groups,
+            bind,
+            workspace,
+            timer,
+        ),
+        Some(ProjectRequest::Save(path)) => {
+            let path = path.unwrap_or_else(|| timer.project_path().to_string());
+            if path.trim().is_empty() {
+                return vec![Event::Error {
+                    command: "engine.save_project".into(),
+                    reason: "projeto novo ainda não tem arquivo — salve em um .qxw".into(),
+                }];
+            }
             match std::fs::write(&path, workspace.save()).map_err(|error| error.to_string()) {
                 Ok(()) => {
+                    timer.set_project_path(&path);
                     timer.set_project_dirty(false);
+                    *project = path.clone();
                     eprintln!("projeto gravado: {path}");
                     vec![Event::ProjectState { path, dirty: false }]
                 }
@@ -906,19 +1193,22 @@ fn run_project_request(
         },
         Some(ProjectRequest::FixtureDefMeta) => vec![fixture_def_meta(fixtures_dir)],
         Some(ProjectRequest::Edit(edit)) => {
-            let events = apply_edit(edit, workspace, timer, defs, scripts, fixtures_dir);
+            let events = apply_edit_with_dirs(
+                edit,
+                workspace,
+                timer,
+                defs,
+                scripts,
+                fixtures_dir,
+                fixtures_lib,
+            );
             if timer.project_dirty() {
                 let mut events = events;
                 events.push(Event::ProjectState {
                     path: timer.project_path().to_string(),
                     dirty: true,
                 });
-                context.virtual_console = workspace.virtual_console.clone();
-                context.input_output_map = workspace.engine.input_output_map.clone();
-                context.fixture_groups = workspace.engine.fixture_groups.clone();
-                context.palettes = workspace.engine.palettes.clone();
-                context.console_pages = workspace.engine.console_pages.clone();
-                context.console_shortcuts = workspace.engine.console_shortcuts.clone();
+                sync_context(workspace, context);
                 context.fixture_defs = fixture_def_infos(defs);
                 return events;
             }
@@ -928,7 +1218,39 @@ fn run_project_request(
     }
 }
 
-/// Aplica uma edição no `Workspace` e recarrega o runtime afetado.
+/// Adota um `Workspace`/`MasterTimer` recém-carregados (Abrir/Novo): preserva o
+/// modo Operate e ressincroniza o contexto do despachante.
+fn adopt_project(
+    workspace: &mut Workspace,
+    timer: &mut MasterTimer,
+    context: &mut DispatchContext,
+    project: &mut String,
+    new_workspace: Workspace,
+    mut new_timer: MasterTimer,
+    path: &str,
+) {
+    let was_operate = timer.mode() == Mode::Operate;
+    new_timer.set_project_path(path);
+    if was_operate {
+        new_timer.set_mode(Mode::Operate);
+    }
+    *workspace = new_workspace;
+    *timer = new_timer;
+    sync_context(workspace, context);
+    *project = path.to_string();
+}
+
+fn sync_context(workspace: &Workspace, context: &mut DispatchContext) {
+    context.virtual_console = workspace.virtual_console.clone();
+    context.input_output_map = workspace.engine.input_output_map.clone();
+    context.fixture_groups = workspace.engine.fixture_groups.clone();
+    context.palettes = workspace.engine.palettes.clone();
+    context.console_pages = workspace.engine.console_pages.clone();
+    context.console_shortcuts = workspace.engine.console_shortcuts.clone();
+}
+
+/// Aplica uma edição sem biblioteca padrão (testes e usos simples).
+#[cfg(test)]
 fn apply_edit(
     edit: EditRequest,
     workspace: &mut Workspace,
@@ -936,6 +1258,19 @@ fn apply_edit(
     defs: &mut FixtureDefCache,
     scripts: &ScriptCache,
     fixtures_dir: Option<&str>,
+) -> Vec<Event> {
+    apply_edit_with_dirs(edit, workspace, timer, defs, scripts, fixtures_dir, None)
+}
+
+/// Aplica uma edição no `Workspace` e recarrega o runtime afetado.
+fn apply_edit_with_dirs(
+    edit: EditRequest,
+    workspace: &mut Workspace,
+    timer: &mut MasterTimer,
+    defs: &mut FixtureDefCache,
+    scripts: &ScriptCache,
+    fixtures_dir: Option<&str>,
+    fixtures_lib: Option<&str>,
 ) -> Vec<Event> {
     use openlights_engine::edit;
     let error = |reason: String| {
@@ -964,7 +1299,7 @@ fn apply_edit(
                 },
             ];
             if bound {
-                events.push(console_list(workspace));
+                events.push(console_list(workspace, timer));
             }
             events
         }
@@ -995,9 +1330,11 @@ fn apply_edit(
         },
         EditRequest::FunctionDelete { id } => match edit::function_delete(workspace, id) {
             Ok(()) => {
+                timer.stop_function(id);
                 timer.forget_function(id);
+                timer.reload_console_faders(workspace);
                 timer.set_project_dirty(true);
-                vec![functions_list(timer), console_list(workspace)]
+                vec![functions_list(timer), console_list(workspace, timer)]
             }
             Err(edit_error) => error(edit_error.to_string()),
         },
@@ -1011,8 +1348,23 @@ fn apply_edit(
                     if timer.matrix_template(id).is_some() {
                         timer.reload_matrix(&element, scripts);
                     }
+                    let mut events = vec![functions_list(timer)];
+                    if timer.chaser_template(id).is_some() {
+                        timer.reload_chaser(&element);
+                        if let Some(state) =
+                            openlights_protocol::dispatch::chaser_state_info(timer, id)
+                        {
+                            events.push(state);
+                        }
+                    }
+                    if timer.efx_template(id).is_some() {
+                        timer.reload_efx(&element);
+                        if let Some(efx) = timer.efx_template(id) {
+                            events.push(openlights_protocol::dispatch::efx_state(efx));
+                        }
+                    }
                     timer.set_project_dirty(true);
-                    vec![functions_list(timer)]
+                    events
                 }
                 Err(edit_error) => error(edit_error.to_string()),
             }
@@ -1051,6 +1403,121 @@ fn apply_edit(
         }
         EditRequest::EfxSetProperty { id, property, value } => {
             match edit::efx_set_property(workspace, id, &property, &value) {
+                Ok(()) => {
+                    timer.reload_efx(&function_element(workspace, id));
+                    timer.set_project_dirty(true);
+                    vec![openlights_protocol::dispatch::efx_state(
+                        timer.efx_template(id).expect("EFX recém-carregado"),
+                    )]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
+        EditRequest::ChaserSetProperty { id, property, value } => {
+            match edit::chaser_set_property(workspace, id, &property, &value) {
+                Ok(()) => {
+                    timer.reload_chaser(&function_element(workspace, id));
+                    timer.set_project_dirty(true);
+                    vec![openlights_protocol::dispatch::chaser_state_info(&timer, id)
+                        .expect("cue list recém-carregado")]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
+        EditRequest::ChaserCreate { name } => {
+            let id = edit::chaser_create(workspace, &name);
+            timer.reload_chaser(&function_element(workspace, id));
+            timer.set_project_dirty(true);
+            let name = function_name(workspace, id);
+            let mut events = vec![functions_list(timer)];
+            if let Some(state) = openlights_protocol::dispatch::chaser_state_info(&timer, id) {
+                events.push(state);
+            }
+            events.push(Event::CueGenerated {
+                chaser: id,
+                name,
+                bound: None,
+                generated: false,
+            });
+            events
+        }
+        EditRequest::ChaserAddStep { id, scene, index } => {
+            match edit::chaser_add_step(workspace, id, scene, index) {
+                Ok(_) => {
+                    timer.reload_chaser(&function_element(workspace, id));
+                    timer.set_project_dirty(true);
+                    vec![openlights_protocol::dispatch::chaser_state_info(&timer, id)
+                        .expect("cue list recém-carregado")]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
+        EditRequest::ChaserRemoveStep { id, index } => {
+            match edit::chaser_remove_step(workspace, id, index) {
+                Ok(()) => {
+                    timer.reload_chaser(&function_element(workspace, id));
+                    timer.set_project_dirty(true);
+                    vec![openlights_protocol::dispatch::chaser_state_info(&timer, id)
+                        .expect("cue list recém-carregado")]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
+        EditRequest::ChaserMoveStep { id, from, to } => {
+            match edit::chaser_move_step(workspace, id, from, to) {
+                Ok(()) => {
+                    timer.reload_chaser(&function_element(workspace, id));
+                    timer.set_project_dirty(true);
+                    vec![openlights_protocol::dispatch::chaser_state_info(&timer, id)
+                        .expect("cue list recém-carregado")]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
+        EditRequest::ChaserSetStep {
+            id,
+            index,
+            scene,
+            fade_in,
+            hold,
+            fade_out,
+        } => match edit::chaser_set_step(workspace, id, index, scene, fade_in, hold, fade_out) {
+            Ok(()) => {
+                timer.reload_chaser(&function_element(workspace, id));
+                timer.set_project_dirty(true);
+                vec![openlights_protocol::dispatch::chaser_state_info(&timer, id)
+                    .expect("cue list recém-carregado")]
+            }
+            Err(edit_error) => error(edit_error.to_string()),
+        },
+        EditRequest::EfxAddFixture { id, fixture, head } => {
+            match edit::efx_add_fixture(workspace, id, fixture, head) {
+                Ok(()) => {
+                    timer.reload_efx(&function_element(workspace, id));
+                    timer.set_project_dirty(true);
+                    vec![openlights_protocol::dispatch::efx_state(
+                        timer.efx_template(id).expect("EFX recém-carregado"),
+                    )]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
+        EditRequest::EfxCreate { name } => {
+            let id = edit::efx_create(workspace, &name);
+            timer.reload_efx(&function_element(workspace, id));
+            timer.set_project_dirty(true);
+            let mut events = vec![functions_list(timer)];
+            if let Some(efx) = timer.efx_template(id) {
+                events.push(openlights_protocol::dispatch::efx_state(efx));
+            }
+            events.push(Event::EfxCreated {
+                id,
+                name: function_name(workspace, id),
+            });
+            events
+        }
+        EditRequest::EfxRemoveFixture { id, fixture, head } => {
+            match edit::efx_remove_fixture(workspace, id, fixture, head) {
                 Ok(()) => {
                     timer.reload_efx(&function_element(workspace, id));
                     timer.set_project_dirty(true);
@@ -1256,6 +1723,36 @@ fn apply_edit(
                 Err(edit_error) => error(edit_error.to_string()),
             }
         }
+        EditRequest::FixtureReplace {
+            id,
+            manufacturer,
+            model,
+            mode,
+        } => {
+            let Some(old) = timer.doc.fixture(id) else {
+                return error(format!("fixture {id} não existe"));
+            };
+            let old_info = old.channel_info.clone();
+            let Some(def) = defs.get(&(manufacturer.clone(), model.clone())) else {
+                return error(format!("definição {manufacturer}/{model} não encontrada"));
+            };
+            let Some(mode_def) = def.modes.iter().find(|candidate| candidate.name == mode) else {
+                return error(format!("modo {mode} não existe em {manufacturer}/{model}"));
+            };
+            let channels = mode_def.channels.len() as u32;
+            let new_channels =
+                openlights_engine::doc::channel_info_for(def, &mode, channels as usize);
+            let map = fixture_channel_map(&old_info, &new_channels);
+            match edit::fixture_replace(workspace, id, &manufacturer, &model, &mode, channels) {
+                Ok(()) => {
+                    edit::scene_remap_fixture_channels(workspace, id, &map);
+                    reload_timer(workspace, defs, scripts, timer);
+                    timer.set_project_dirty(true);
+                    vec![fixtures_list(timer)]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
         EditRequest::GroupCreate { name, fixtures } => {
             let id = edit::group_create(workspace, &name);
             if !fixtures.is_empty() {
@@ -1335,14 +1832,14 @@ fn apply_edit(
         } => match edit::console_set_cell(workspace, page, slot, function) {
             Ok(()) => {
                 timer.set_project_dirty(true);
-                vec![console_list(workspace)]
+                vec![console_list(workspace, timer)]
             }
             Err(edit_error) => error(edit_error.to_string()),
         },
         EditRequest::ConsoleAddPage => {
             edit::console_add_page(workspace);
             timer.set_project_dirty(true);
-            vec![console_list(workspace)]
+            vec![console_list(workspace, timer)]
         }
         EditRequest::ConsoleSetShortcuts { shortcuts } => {
             match edit::console_set_shortcuts(
@@ -1354,7 +1851,32 @@ fn apply_edit(
             ) {
                 Ok(()) => {
                     timer.set_project_dirty(true);
-                    vec![console_list(workspace)]
+                    vec![console_list(workspace, timer)]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
+        EditRequest::ConsoleSetFader {
+            slot,
+            function,
+            mode,
+        } => {
+            let mode = match mode {
+                openlights_protocol::schema::ConsoleFaderMode::Intensity => {
+                    openlights_engine::workspace::ConsoleFaderMode::Intensity
+                }
+                openlights_protocol::schema::ConsoleFaderMode::Temp => {
+                    openlights_engine::workspace::ConsoleFaderMode::Temp
+                }
+                openlights_protocol::schema::ConsoleFaderMode::Speed => {
+                    openlights_engine::workspace::ConsoleFaderMode::Speed
+                }
+            };
+            match edit::console_set_fader(workspace, slot, function, mode) {
+                Ok(()) => {
+                    timer.reload_console_faders(workspace);
+                    timer.set_project_dirty(true);
+                    vec![console_list(workspace, timer)]
                 }
                 Err(edit_error) => error(edit_error.to_string()),
             }
@@ -1386,7 +1908,7 @@ fn apply_edit(
             timer.set_project_dirty(true);
             let mut events = vec![functions_list(timer), scene_state(timer, id)];
             if bound {
-                events.push(console_list(workspace));
+                events.push(console_list(workspace, timer));
             }
             // O STORE esvazia o programmer: a UI precisa do estado novo (antes
             // ela ficava com os valores velhos até o próximo comando).
@@ -1455,10 +1977,31 @@ fn apply_edit(
             page,
             slot,
         } => dmx_dump(workspace, timer, &name, nonzero_only, universe, page, slot),
-        EditRequest::ConsoleGenerate => console_generate(workspace, timer),
-        EditRequest::FixtureDefSave { def } => {
-            fixture_def_save(defs, workspace, timer, scripts, fixtures_dir, &def)
-        }
+        EditRequest::SceneWizardGenerate {
+            groups,
+            categories,
+            matrix_scripts,
+            brighten,
+            create_groups,
+        } => scene_wizard_generate(
+            &groups,
+            &categories,
+            &matrix_scripts,
+            brighten,
+            create_groups,
+            workspace,
+            timer,
+            scripts,
+        ),
+        EditRequest::FixtureDefSave { def } => fixture_def_save(
+            defs,
+            workspace,
+            timer,
+            scripts,
+            fixtures_dir,
+            fixtures_lib,
+            &def,
+        ),
         EditRequest::FixtureDefDelete {
             manufacturer,
             model,
@@ -1468,6 +2011,7 @@ fn apply_edit(
             timer,
             scripts,
             fixtures_dir,
+            fixtures_lib,
             &manufacturer,
             &model,
         ),
@@ -1477,6 +2021,7 @@ fn apply_edit(
             defs,
             scripts,
             fixtures_dir,
+            fixtures_lib,
             &filename,
             &content,
         ),
@@ -1691,12 +2236,13 @@ fn patch_list_event(workspace: &Workspace) -> Event {
     Event::PatchList { universes }
 }
 
-fn console_list(workspace: &Workspace) -> Event {
+fn console_list(workspace: &Workspace, timer: &MasterTimer) -> Event {
     Event::ConsoleList {
         pages: openlights_protocol::dispatch::console_pages_info(&workspace.engine.console_pages),
         shortcuts: openlights_protocol::dispatch::console_shortcuts_info(
             workspace.engine.console_shortcuts.as_ref(),
         ),
+        faders: openlights_protocol::dispatch::console_faders_info(timer),
     }
 }
 
@@ -1781,156 +2327,269 @@ fn dmx_dump(
     timer.set_project_dirty(true);
     let mut events = vec![functions_list(timer), scene_state(timer, id)];
     if bound {
-        events.push(console_list(workspace));
+        events.push(console_list(workspace, timer));
     }
     events
 }
 
-/// Console automático (issue 14): a partir das fixtures patchadas —
-/// 1) grupos por heurística de nome (Palco/Frente/Aéreo/Piso; reaproveita grupo
-///    de mesmo nome);
-/// 2) 4 cenas prontas: 3 looks de cor (dimmer 255 + cor) e "Strobo Rápido"
-///    (dimmer + canais de strobo a 255), valores por paletas temporárias;
-/// 3) vínculo das cenas novas nos primeiros slots vazios da página 0.
-fn console_generate(workspace: &mut Workspace, timer: &mut MasterTimer) -> Vec<Event> {
-    use openlights_engine::channel_preset::Group;
+/// Relatório do wizard de cenas: o que cada grupo permite gerar (atributos
+/// reais) e os scripts de matriz disponíveis. Pedido ao host (`query.scene_wizard`).
+fn scene_wizard_report(timer: &MasterTimer, scripts: &ScriptCache) -> Event {
+    let groups: Vec<openlights_engine::doc::FixtureGroup> =
+        timer.doc.fixture_groups().to_vec();
+    let existing = wizard_group_infos(&openlights_engine::scene_wizard::inspect(
+        &timer.doc,
+        &groups,
+        false,
+    ));
+    let suggested = if groups.is_empty() {
+        let suggested = openlights_engine::scene_wizard::suggested_groups(&timer.doc);
+        wizard_group_infos(&openlights_engine::scene_wizard::inspect(
+            &timer.doc,
+            &suggested,
+            false,
+        ))
+    } else {
+        Vec::new()
+    };
+    let ungrouped = if groups.is_empty() {
+        Vec::new()
+    } else {
+        timer
+            .doc
+            .fixtures()
+            .iter()
+            .filter(|fixture| {
+                !groups
+                    .iter()
+                    .any(|group| group.heads.iter().any(|head| head.fixture == fixture.id))
+            })
+            .map(|fixture| fixture.name.clone())
+            .collect()
+    };
+    Event::SceneWizardState {
+        fixtures: timer.doc.fixtures().len() as u32,
+        without_def: timer
+            .doc
+            .fixtures()
+            .iter()
+            .filter(|fixture| !fixture.has_def)
+            .map(|fixture| fixture.name.clone())
+            .collect(),
+        ungrouped,
+        groups: existing,
+        suggested_groups: suggested,
+        scripts: scripts.names(),
+    }
+}
+
+fn wizard_group_infos(
+    groups: &[openlights_engine::scene_wizard::WizardGroup],
+) -> Vec<openlights_protocol::schema::SceneWizardGroupInfo> {
+    use openlights_protocol::schema::{SceneWizardGroupInfo, SceneWizardLookInfo};
+    groups
+        .iter()
+        .map(|group| SceneWizardGroupInfo {
+            id: group.id,
+            name: group.name.clone(),
+            fixtures: group.fixtures.len() as u32,
+            looks: group
+                .looks
+                .iter()
+                .map(|look| SceneWizardLookInfo {
+                    category: match look.category {
+                        openlights_engine::scene_wizard::LookCategory::Dimmer => {
+                            openlights_protocol::schema::SceneWizardCategory::Dimmer
+                        }
+                        openlights_engine::scene_wizard::LookCategory::Color => {
+                            openlights_protocol::schema::SceneWizardCategory::Color
+                        }
+                        openlights_engine::scene_wizard::LookCategory::Move => {
+                            openlights_protocol::schema::SceneWizardCategory::Move
+                        }
+                        openlights_engine::scene_wizard::LookCategory::Strobe => {
+                            openlights_protocol::schema::SceneWizardCategory::Strobe
+                        }
+                        openlights_engine::scene_wizard::LookCategory::Matrix => {
+                            openlights_protocol::schema::SceneWizardCategory::Matrix
+                        }
+                    },
+                    name: look.name.clone(),
+                })
+                .collect(),
+            matrix: group.matrix,
+            without_def: group.without_def.clone(),
+        })
+        .collect()
+}
+
+/// Gera o plano do wizard: atualiza/cria as cenas por grupo, as páginas por
+/// categoria e as RGBMatrix animadas. Re-run é idempotente por nome.
+#[allow(clippy::too_many_arguments)]
+fn scene_wizard_generate(
+    groups: &[u32],
+    categories: &[openlights_protocol::schema::SceneWizardCategory],
+    matrix_scripts: &[String],
+    brighten: bool,
+    create_groups: bool,
+    workspace: &mut Workspace,
+    timer: &mut MasterTimer,
+    scripts: &ScriptCache,
+) -> Vec<Event> {
     use openlights_engine::edit;
-    use openlights_engine::palette::{Palette, PaletteKind};
+    use openlights_engine::scene_wizard::{self, LookCategory};
+    use openlights_protocol::schema::SceneWizardCategory;
 
     let error = |reason: String| {
         vec![Event::Error {
-            command: "console.generate".into(),
+            command: "console.generate_scenes".into(),
             reason,
         }]
     };
-    let ids: Vec<u32> = timer
-        .doc
-        .fixtures()
-        .iter()
-        .map(|fixture| fixture.id)
-        .collect();
-    if ids.is_empty() {
+    if timer.doc.fixtures().is_empty() {
         return error("sem fixtures patchadas: patcheie o palco antes de gerar".into());
     }
-
-    let mut buckets: Vec<(&str, Vec<u32>)> = vec![
-        ("Palco", Vec::new()),
-        ("Frente", Vec::new()),
-        ("Aéreo", Vec::new()),
-        ("Piso", Vec::new()),
-    ];
-    for fixture in timer.doc.fixtures() {
-        let name = fold_accents(&fixture.name.to_lowercase());
-        let index = if name.contains("frente") || name.contains("front") {
-            1
-        } else if name.contains("aereo") || name.contains("lateral") {
-            2
-        } else if name.contains("piso") || name.contains("chao") || name.contains("floor") {
-            3
-        } else {
-            0
-        };
-        buckets[index].1.push(fixture.id);
-    }
-    for (name, fixtures) in buckets {
-        if fixtures.is_empty() {
-            continue;
+    // Valida antes de mutar: um script ausente não pode deixar o workspace
+    // meio gerado com o projeto ainda "limpo".
+    for script in matrix_scripts {
+        if scripts.get(script).is_none() {
+            return error(format!("script de matriz {script} não encontrado"));
         }
-        let id = match group_id_by_name(workspace, name) {
-            Some(id) => id,
-            None => edit::group_create(workspace, name),
-        };
-        let _ = edit::group_set_fixtures(workspace, id, &fixtures);
     }
 
-    let dimmer = Palette::temporary(PaletteKind::Dimmer, "255");
-    let dim = |doc: &openlights_engine::doc::Doc| -> Vec<(u32, u32, u8)> {
-        dimmer
-            .values_from_fixtures(doc, &ids)
-            .iter()
-            .map(|value| (value.fixture, value.channel, value.value))
-            .collect()
-    };
-    let mut scenes: Vec<u32> = Vec::new();
-    for (name, colour) in [
-        ("Branco Quente", "#FFE9C4"),
-        ("Azul Culto", "#1E40FF"),
-        ("Roxo/Magenta", "#A020F0"),
-    ] {
-        let scene = edit::scene_create(workspace, name);
-        let mut values = dim(&timer.doc);
-        values.extend(
-            Palette::temporary(PaletteKind::Color, colour)
-                .values_from_fixtures(&timer.doc, &ids)
-                .iter()
-                .map(|value| (value.fixture, value.channel, value.value)),
-        );
-        for (fixture, channel, value) in values {
-            let _ = edit::scene_set_value(workspace, scene, fixture, channel, value);
+    if create_groups && timer.doc.fixture_groups().is_empty() {
+        for group in scene_wizard::suggested_groups(&timer.doc) {
+            let id = edit::group_create(workspace, &group.name);
+            let fixtures: Vec<u32> = group.heads.iter().map(|head| head.fixture).collect();
+            if let Err(edit_error) = edit::group_set_fixtures(workspace, id, &fixtures) {
+                return error(edit_error.to_string());
+            }
         }
-        timer.reload_scene(&function_element(workspace, scene));
-        scenes.push(scene);
+        timer.reload_fixture_groups(workspace);
     }
 
-    let scene = edit::scene_create(workspace, "Strobo Rápido");
-    let mut values = dim(&timer.doc);
-    for fixture in timer.doc.fixtures() {
-        for (channel, info) in fixture.channel_info.iter().enumerate() {
-            if info.group == Group::Shutter {
-                values.push((fixture.id, channel as u32, 255));
+    let mut selected = Vec::new();
+    if groups.is_empty() {
+        // `create_groups` acabou de criar os grupos sugeridos (ou o chamador
+        // pediu todos): o plano usa o que o Doc tem.
+        selected = timer.doc.fixture_groups().to_vec();
+    } else {
+        for id in groups {
+            let Some(group) = timer.doc.fixture_group(*id) else {
+                return error(format!("grupo {id} não existe"));
+            };
+            selected.push(group.clone());
+        }
+    }
+    if selected.is_empty() {
+        return error("sem grupos: crie um grupo no SETUP".into());
+    }
+
+    let categories: Vec<LookCategory> = categories
+        .iter()
+        .map(|category| match category {
+            SceneWizardCategory::Dimmer => LookCategory::Dimmer,
+            SceneWizardCategory::Color => LookCategory::Color,
+            SceneWizardCategory::Move => LookCategory::Move,
+            SceneWizardCategory::Strobe => LookCategory::Strobe,
+            SceneWizardCategory::Matrix => LookCategory::Matrix,
+        })
+        .collect();
+
+    let plan = scene_wizard::inspect(&timer.doc, &selected, brighten);
+    for group in &plan {
+        for look in &group.looks {
+            if !categories.contains(&look.category) {
+                continue;
+            }
+            let name = format!("{} · {}", group.name, look.name);
+            let scene = match find_function(workspace, &name, FunctionKind::Scene) {
+                Some(id) => id,
+                None => {
+                    let name = edit::unique_name(workspace, &name);
+                    edit::scene_create(workspace, &name)
+                }
+            };
+            if let Err(edit_error) = edit::scene_replace_values(workspace, scene, &look.values) {
+                return error(edit_error.to_string());
+            }
+            timer.reload_scene(&function_element(workspace, scene));
+            if !edit::console_function_bound(workspace, scene) {
+                bind_function(workspace, category_page(look.category), scene);
             }
         }
     }
-    for (fixture, channel, value) in values {
-        let _ = edit::scene_set_value(workspace, scene, fixture, channel, value);
-    }
-    timer.reload_scene(&function_element(workspace, scene));
-    scenes.push(scene);
 
-    let mut slot = 0;
-    for &scene in &scenes {
-        while slot < 48 && edit::console_cell_function(workspace, 0, slot).is_some() {
-            slot += 1;
+    for group in &plan {
+        if !group.matrix {
+            continue;
         }
-        if slot >= 48 {
-            break;
+        for script in matrix_scripts {
+            let name = format!("{} · {}", group.name, script);
+            let matrix = match find_function(workspace, &name, FunctionKind::RgbMatrix) {
+                Some(id) => id,
+                None => match edit::rgbmatrix_create(workspace, &name, group.id, script) {
+                    Ok(id) => id,
+                    Err(edit_error) => return error(edit_error.to_string()),
+                },
+            };
+            timer.reload_matrix(&function_element(workspace, matrix), scripts);
+            if !edit::console_function_bound(workspace, matrix) {
+                bind_function(workspace, "Matrizes", matrix);
+            }
         }
-        let _ = edit::console_set_cell(workspace, 0, slot, Some(scene));
-        slot += 1;
     }
 
     timer.set_project_dirty(true);
     vec![
         groups_list(timer, workspace),
         functions_list(timer),
-        console_list(workspace),
+        console_list(workspace, timer),
     ]
 }
 
-/// Minúsculas sem acento (heurística de nome dos grupos do `console.generate`).
-fn fold_accents(value: &str) -> String {
-    value
-        .chars()
-        .map(|c| match c {
-            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
-            'é' | 'è' | 'ê' | 'ë' => 'e',
-            'í' | 'ì' | 'î' | 'ï' => 'i',
-            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
-            'ú' | 'ù' | 'û' | 'ü' => 'u',
-            'ç' => 'c',
-            other => other,
-        })
-        .collect()
+fn category_page(category: openlights_engine::scene_wizard::LookCategory) -> &'static str {
+    use openlights_engine::scene_wizard::LookCategory;
+    match category {
+        LookCategory::Dimmer => "Dimmer",
+        LookCategory::Color => "Cores",
+        LookCategory::Move => "Moves",
+        LookCategory::Strobe => "Strobo",
+        LookCategory::Matrix => "Matrizes",
+    }
 }
 
-/// Id do `<FixtureGroup>` pelo `<Name>` (o gerador reaproveita grupos por nome).
-fn group_id_by_name(workspace: &Workspace, name: &str) -> Option<u32> {
+fn find_function(workspace: &Workspace, name: &str, kind: FunctionKind) -> Option<u32> {
     workspace
         .engine
-        .fixture_groups
+        .functions
         .iter()
-        .find(|element| element.child("Name").map(|child| child.text()).as_deref() == Some(name))
-        .and_then(|element| element.attr("ID")?.parse().ok())
+        .find(|function| {
+            function.kind == kind && function.element.attr("Name") == Some(name)
+        })
+        .map(|function| function.id())
+}
+
+/// Vincula na primeira célula vazia da página; se a página encher, usa
+/// `<nome> 2`, `<nome> 3`… (o wizard nunca sobrescreve célula do operador).
+fn bind_function(workspace: &mut Workspace, base: &str, function: u32) {
+    use openlights_engine::edit;
+    let mut name = base.to_string();
+    let mut suffix = 2;
+    loop {
+        let page = match edit::console_page_id_by_name(workspace, &name) {
+            Some(page) => page,
+            None => edit::console_add_page_named(workspace, &name),
+        };
+        if let Some(slot) = (0..edit::CONSOLE_SLOTS).find(|slot| {
+            edit::console_cell_function(workspace, page, *slot).is_none()
+        }) {
+            let _ = edit::console_set_cell(workspace, page, slot, Some(function));
+            return;
+        }
+        name = format!("{base} {suffix}");
+        suffix += 1;
+    }
 }
 
 /// Importa uma definição `.qxf` (issue 17): valida o conteúdo, grava no
@@ -1942,6 +2601,7 @@ fn fixture_def_import(
     defs: &mut FixtureDefCache,
     scripts: &ScriptCache,
     fixtures_dir: Option<&str>,
+    fixtures_lib: Option<&str>,
     filename: &str,
     content: &str,
 ) -> Vec<Event> {
@@ -1982,7 +2642,7 @@ fn fixture_def_import(
             path.display()
         ));
     }
-    *defs = load_defs(Some(dir));
+    *defs = load_defs_with_library(Some(dir), fixtures_lib);
     reload_timer(workspace, defs, scripts, timer);
     timer.set_project_dirty(true);
     vec![
@@ -2159,16 +2819,38 @@ pub fn reload_project(
 }
 
 pub fn load_defs(dir: Option<&str>) -> FixtureDefCache {
+    load_defs_with_library(dir, None)
+}
+
+/// Carrega a biblioteca padrão (`library`, varrida em subpastas, somente
+/// leitura) e depois o diretório do usuário (`dir`, nível de cima). O usuário
+/// vence no par fabricante/modelo, então salvar cria um override.
+///
+/// shortcut: relê a biblioteca inteira a cada save/import/delete (~0,7 s com
+/// os 1,7k `.qxf` do QLC+); cachear a base se o stall incomodar.
+pub fn load_defs_with_library(dir: Option<&str>, library: Option<&str>) -> FixtureDefCache {
     let mut cache = FixtureDefCache::new();
-    let Some(dir) = dir else {
-        return cache;
-    };
+    if let Some(library) = library {
+        load_defs_dir(&mut cache, std::path::Path::new(library), true);
+    }
+    if let Some(dir) = dir {
+        load_defs_dir(&mut cache, std::path::Path::new(dir), false);
+    }
+    cache
+}
+
+fn load_defs_dir(cache: &mut FixtureDefCache, dir: &std::path::Path, recursive: bool) {
     let Ok(entries) = std::fs::read_dir(dir) else {
-        eprintln!("--fixtures {dir}: não consegui ler o diretório");
-        return cache;
+        eprintln!("--fixtures {}: não consegui ler o diretório", dir.display());
+        return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
+        // `file_type` não segue symlink: evita laço na biblioteca padrão.
+        if recursive && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            load_defs_dir(cache, &path, true);
+            continue;
+        }
         if path.extension().and_then(|ext| ext.to_str()) != Some("qxf") {
             continue;
         }
@@ -2185,7 +2867,6 @@ pub fn load_defs(dir: Option<&str>) -> FixtureDefCache {
             None => eprintln!("aviso: não carreguei {}", path.display()),
         }
     }
-    cache
 }
 
 /// Scripts Lua do RGBMatrix (cache por nome declarado; `name = "..."`).
@@ -2527,6 +3208,7 @@ mod tests {
         let handle = spawn_host(HostConfig {
             project: PROJECT.into(),
             fixtures_dir: Some("../engine/testdata".into()),
+            fixtures_lib: None,
             scripts_dir: Some("../engine/testdata".into()),
             port: 0,
             token: "test".into(),
@@ -2544,6 +3226,7 @@ mod tests {
         let error = spawn_host(HostConfig {
             project: "/definitely/not/here.qxw".into(),
             fixtures_dir: None,
+            fixtures_lib: None,
             scripts_dir: None,
             port: 0,
             token: "t".into(),
@@ -2554,6 +3237,101 @@ mod tests {
         .err()
         .expect("erro esperado");
         assert!(error.contains("não consegui ler"), "{error}");
+    }
+
+    #[test]
+    fn new_project_is_unsaved_and_first_save_chooses_the_file() {
+        let mut workspace = legacy_workspace();
+        let mut timer =
+            MasterTimer::new(&workspace, &FixtureDefCache::new(), &ScriptCache::default());
+        timer.set_project_path(PROJECT);
+        let mut context = DispatchContext::default();
+        let mut project = PROJECT.to_string();
+        let dir = std::env::temp_dir().join(format!("openlights-new-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Novo Show.qxw");
+        let _ = std::fs::remove_file(&path);
+        let path_text = path.to_string_lossy().to_string();
+
+        // Novo: show vazio em memória, sem tocar no disco.
+        let events = run_project_request(
+            Some(ProjectRequest::New),
+            &mut workspace,
+            &mut timer,
+            &mut context,
+            &mut FixtureDefCache::new(),
+            &ScriptCache::default(),
+            &mut project,
+            None,
+        );
+        assert!(matches!(
+            events.as_slice(),
+            [Event::ProjectState { path, dirty: true }] if path.is_empty()
+        ));
+        assert!(workspace.engine.fixtures.is_empty());
+        assert!(context.input_output_map.is_some());
+        assert_eq!(timer.project_path(), "");
+        assert_eq!(project, "");
+        assert!(timer.project_dirty());
+        assert!(!path.exists());
+
+        // Save sem caminho (projeto novo) é recusado sem gravar nada.
+        let events = run_project_request(
+            Some(ProjectRequest::Save(None)),
+            &mut workspace,
+            &mut timer,
+            &mut context,
+            &mut FixtureDefCache::new(),
+            &ScriptCache::default(),
+            &mut project,
+            None,
+        );
+        assert!(matches!(
+            events.as_slice(),
+            [Event::Error { command, .. }] if command == "engine.save_project"
+        ));
+        assert!(!path.exists());
+
+        // Primeiro save com caminho: grava, adota e limpa o dirty.
+        let events = run_project_request(
+            Some(ProjectRequest::Save(Some(path_text.clone()))),
+            &mut workspace,
+            &mut timer,
+            &mut context,
+            &mut FixtureDefCache::new(),
+            &ScriptCache::default(),
+            &mut project,
+            None,
+        );
+        assert!(matches!(
+            events.as_slice(),
+            [Event::ProjectState { path, dirty: false }] if *path == path_text
+        ));
+        assert_eq!(timer.project_path(), path_text);
+        assert_eq!(project, path_text);
+        assert!(!timer.project_dirty());
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("<Universe Name=\"Universe 1\" ID=\"0\"/>"));
+        assert!(saved.contains("<Universe Name=\"Universe 4\" ID=\"3\"/>"));
+
+        // Save normal seguinte grava no arquivo já adotado.
+        timer.set_project_dirty(true);
+        let events = run_project_request(
+            Some(ProjectRequest::Save(None)),
+            &mut workspace,
+            &mut timer,
+            &mut context,
+            &mut FixtureDefCache::new(),
+            &ScriptCache::default(),
+            &mut project,
+            None,
+        );
+        assert!(matches!(
+            events.as_slice(),
+            [Event::ProjectState { path, dirty: false }] if *path == path_text
+        ));
+
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// E3: com o blind ligado nenhum ArtDmx vai para o fio; desligado volta.
@@ -2676,6 +3454,165 @@ mod tests {
         assert_eq!(Workspace::load(&saved).unwrap().save(), saved); // R1
     }
 
+    #[test]
+    fn console_faders_are_saved_and_reloaded_in_the_runtime() {
+        let mut workspace = legacy_workspace();
+        let mut defs = FixtureDefCache::new();
+        let scripts = ScriptCache::default();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+        let scene = workspace
+            .engine
+            .functions
+            .iter()
+            .find(|function| function.kind == openlights_engine::workspace::FunctionKind::Scene)
+            .unwrap()
+            .id();
+        let events = apply_edit(
+            EditRequest::ConsoleSetFader {
+                slot: 0,
+                function: Some(scene),
+                mode: openlights_protocol::schema::ConsoleFaderMode::Temp,
+            },
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
+        let faders = events
+            .iter()
+            .find_map(|event| match event {
+                Event::ConsoleList { faders, .. } => Some(faders.clone()),
+                _ => None,
+            })
+            .expect("console.list");
+        assert_eq!(faders.len(), 1);
+        assert_eq!(faders[0].slot, 0);
+        assert_eq!(faders[0].function, scene);
+        assert_eq!(
+            faders[0].mode,
+            openlights_protocol::schema::ConsoleFaderMode::Temp
+        );
+        assert_eq!(timer.console_faders().len(), 1);
+
+        let saved = workspace.save();
+        assert!(saved.contains("<ConsoleFaders>"));
+        assert!(saved.contains(&format!(
+            "<Fader Slot=\"0\" Function=\"{scene}\" Mode=\"temp\"/>"
+        )));
+        assert_eq!(Workspace::load(&saved).unwrap().save(), saved); // R1
+
+        assert!(timer.console_fader_value(0, 128));
+        assert_eq!(timer.console_faders()[0].value, 128);
+
+        apply_edit(
+            EditRequest::ConsoleSetFader {
+                slot: 0,
+                function: None,
+                mode: openlights_protocol::schema::ConsoleFaderMode::Temp,
+            },
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
+        assert!(workspace.engine.console_faders.is_none());
+        assert!(timer.console_faders().is_empty());
+    }
+
+    #[test]
+    fn generate_cue_list_creates_scenes_chaser_and_binds() {
+        use openlights_protocol::schema::{
+            CueLook, MatricksDirection, MatricksInfo,
+        };
+        let mut workspace = legacy_workspace();
+        let mut defs = FixtureDefCache::new();
+        let scripts = ScriptCache::default();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+        let mut context = DispatchContext::default();
+        let mut project = PROJECT.to_string();
+        let group = timer.doc.fixture_groups()[0].id;
+        let request = |name: &str| ProjectRequest::GenerateCueList {
+            name: name.into(),
+            groups: vec![group],
+            look: CueLook {
+                dimmer: Some("DIM 100%".into()),
+                color: Some("Vermelho".into()),
+                ..CueLook::default()
+            },
+            matricks: MatricksInfo {
+                blocks: 2,
+                wings: 0,
+                groups: 0,
+                interleave: false,
+                phase: 0,
+                direction: MatricksDirection::Forward,
+                steps: 4,
+            },
+            fade_in: 300,
+            hold: 1000,
+            fade_out: 300,
+            create_groups: false,
+            bind: true,
+        };
+
+        let events = run_project_request(
+            Some(request("Matricks Test")),
+            &mut workspace,
+            &mut timer,
+            &mut context,
+            &mut defs,
+            &scripts,
+            &mut project,
+            None,
+        );
+        let generated = events
+            .iter()
+            .find_map(|event| match event {
+                Event::CueGenerated {
+                    chaser,
+                    name,
+                    bound,
+                    ..
+                } => Some((*chaser, name.clone(), *bound)),
+                _ => None,
+            })
+            .expect("cue.generated");
+        assert_eq!(generated.1, "Matricks Test");
+        assert_eq!(generated.2, Some(0));
+        let chaser = timer.chaser_template(generated.0).unwrap();
+        assert_eq!(chaser.steps.len(), 4);
+        assert!(workspace.save().contains("<Function ID=\""));
+        assert!(workspace
+            .engine
+            .functions
+            .iter()
+            .any(|function| function.kind == FunctionKind::Chaser
+                && function.element.attr("Name") == Some("Matricks Test")));
+
+        // Re-run: reusa o Chaser e as Scenes (mesmo id, mesmos passos).
+        let events = run_project_request(
+            Some(request("Matricks Test")),
+            &mut workspace,
+            &mut timer,
+            &mut context,
+            &mut defs,
+            &scripts,
+            &mut project,
+            None,
+        );
+        let again = events
+            .iter()
+            .find_map(|event| match event {
+                Event::CueGenerated { chaser, bound, .. } => Some((*chaser, *bound)),
+                _ => None,
+            })
+            .expect("cue.generated no re-run");
+        assert_eq!(again, (generated.0, Some(0)));
+        assert_eq!(timer.chaser_template(generated.0).unwrap().steps.len(), 4);
+    }
+
     /// QA: criar/editar grupo recarrega o `Doc` do timer — selecionar o grupo
     /// pelo `programmer.select` resolve os heads (antes o Doc ficava velho).
     #[test]
@@ -2729,6 +3666,55 @@ mod tests {
         timer.programmer_clear_selection();
         timer.programmer_select(&[], &[id], false).unwrap();
         assert_eq!(timer.programmer().selection(), &[2]);
+    }
+
+    #[test]
+    fn load_defs_reads_library_subdirs_and_user_overrides() {
+        let root = std::env::temp_dir().join(format!(
+            "openlights-defs-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        ));
+        let lib = root.join("lib");
+        let user = root.join("user");
+        std::fs::create_dir_all(lib.join("Std")).unwrap();
+        std::fs::create_dir_all(&user).unwrap();
+        let def = |manufacturer: &str, model: &str, channel: &str| {
+            format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+                 <!DOCTYPE FixtureDefinition>\n\
+                 <FixtureDefinition xmlns=\"http://www.qlcplus.org/FixtureDefinition\">\
+                 <Manufacturer>{manufacturer}</Manufacturer><Model>{model}</Model>\
+                 <Channel Name=\"{channel}\"/>\
+                 <Mode Name=\"1ch\"><Channel Number=\"0\">{channel}</Channel></Mode>\
+                 </FixtureDefinition>"
+            )
+        };
+        std::fs::write(lib.join("Std/Std-Lamp.qxf"), def("Std", "Lamp", "Lib")).unwrap();
+        std::fs::write(lib.join("Std/Std-Move.qxf"), def("Std", "Move", "Move")).unwrap();
+        std::fs::write(user.join("Std-Lamp.qxf"), def("Std", "Lamp", "User")).unwrap();
+
+        let defs =
+            load_defs_with_library(Some(user.to_str().unwrap()), Some(lib.to_str().unwrap()));
+        assert_eq!(
+            defs.len(),
+            2,
+            "as duas definições da biblioteca deveriam carregar"
+        );
+        assert_eq!(
+            defs.get(&("Std".into(), "Lamp".into()))
+                .unwrap()
+                .channels[0]
+                .name,
+            "User",
+            "o diretório do usuário deveria vencer a biblioteca padrão"
+        );
+        assert!(defs.contains_key(&("Std".into(), "Move".into())));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// SETUP › FIXTURES: cria/edita a definição e o `.qxf` resultante é válido
@@ -2836,6 +3822,7 @@ mod tests {
             &mut timer,
             &ScriptCache::default(),
             Some(&dir_str),
+            None,
             &edit,
         );
         assert!(
@@ -2880,6 +3867,7 @@ mod tests {
             &mut timer,
             &ScriptCache::default(),
             Some(&dir_str),
+            None,
             &edited,
         );
         assert!(!events.iter().any(|event| matches!(event, Event::Error { .. })));
@@ -2905,6 +3893,7 @@ mod tests {
             &mut timer,
             &ScriptCache::default(),
             Some(&dir_str),
+            None,
             "Open",
             "Test Head 2",
         );
@@ -2917,6 +3906,7 @@ mod tests {
             &mut timer,
             &ScriptCache::default(),
             Some(&dir_str),
+            None,
             "Open",
             "Test Head 2",
         );
@@ -2933,6 +3923,7 @@ mod tests {
             &mut timer,
             &ScriptCache::default(),
             Some(&dir_str),
+            None,
             &invalid,
         );
         assert!(events.iter().any(|event| matches!(event, Event::Error { .. })));
@@ -3088,15 +4079,17 @@ mod tests {
         );
     }
 
-    /// Issue 14: o gerador cria grupos por nome, as 4 cenas e vincula na página.
+    /// Wizard: grupos por região, páginas por categoria, cenas por grupo e
+    /// RGBMatrix animada — e o re-run não duplica.
     #[test]
-    fn console_generate_groups_scenes_and_cells() {
+    fn scene_wizard_generates_groups_pages_scenes_and_matrix() {
         let xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine>\
 <InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>\
 <Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>0</ID><Name>Frente 1</Name><Universe>0</Universe><Address>0</Address><Channels>6</Channels></Fixture>\
 <Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>1</ID><Name>Aéreo 1</Name><Universe>0</Universe><Address>6</Address><Channels>6</Channels></Fixture>\
-<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>2</ID><Name>Piso Par</Name><Universe>0</Universe><Address>12</Address><Channels>6</Channels></Fixture>\
-<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>3</ID><Name>MiniLED 4</Name><Universe>0</Universe><Address>18</Address><Channels>6</Channels></Fixture>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>2</ID><Name>Piso 1</Name><Universe>0</Universe><Address>12</Address><Channels>6</Channels></Fixture>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>3</ID><Name>Piso 2</Name><Universe>0</Universe><Address>18</Address><Channels>6</Channels></Fixture>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>4</ID><Name>MiniLED 4</Name><Universe>0</Universe><Address>24</Address><Channels>6</Channels></Fixture>\
 </Engine></Workspace>";
         let mut workspace = Workspace::load(xml).unwrap();
         let mut defs = FixtureDefCache::new();
@@ -3104,11 +4097,23 @@ mod tests {
             ("Generic".into(), "MiniLED".into()),
             FixtureDef::load(include_str!("../../engine/testdata/Generic-MiniLED.qxf")).unwrap(),
         );
-        let scripts = ScriptCache::default();
+        let scripts = ScriptCache::load_dirs(&[std::path::PathBuf::from("../engine/testdata")]);
         let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
 
+        let request = EditRequest::SceneWizardGenerate {
+            groups: vec![],
+            categories: vec![
+                openlights_protocol::schema::SceneWizardCategory::Dimmer,
+                openlights_protocol::schema::SceneWizardCategory::Color,
+                openlights_protocol::schema::SceneWizardCategory::Strobe,
+                openlights_protocol::schema::SceneWizardCategory::Matrix,
+            ],
+            matrix_scripts: vec!["Onda Sine Continua".into()],
+            brighten: false,
+            create_groups: true,
+        };
         let events = apply_edit(
-            EditRequest::ConsoleGenerate,
+            request.clone(),
             &mut workspace,
             &mut timer,
             &mut defs,
@@ -3132,70 +4137,153 @@ mod tests {
         assert_eq!(
             groups,
             vec![
-                ("Palco".to_string(), vec![3]),
+                ("Palco".to_string(), vec![4]),
                 ("Frente".to_string(), vec![0]),
                 ("Aéreo".to_string(), vec![1]),
-                ("Piso".to_string(), vec![2]),
+                ("Piso".to_string(), vec![2, 3]),
             ]
         );
 
-        // As 4 cenas, com os valores (dimmer 255 + cor) e o strobo nos canais.
-        let scene_ids: Vec<u32> = workspace
-            .engine
-            .functions
-            .iter()
-            .map(|function| function.id())
-            .collect();
-        assert_eq!(scene_ids.len(), 4);
-        let function_by_name = |name: &str| {
+        // Páginas por categoria (sem Moves: nenhuma fixture tem Pan/Tilt).
+        for name in ["Dimmer", "Cores", "Strobo", "Matrizes"] {
+            assert!(
+                edit::console_page_id_by_name(&workspace, name).is_some(),
+                "página {name}"
+            );
+        }
+        assert!(edit::console_page_id_by_name(&workspace, "Moves").is_none());
+
+        let scene = |name: &str| {
             workspace
                 .engine
                 .functions
                 .iter()
-                .find(|function| function.element.attr("Name") == Some(name))
+                .find(|function| {
+                    function.kind == FunctionKind::Scene
+                        && function.element.attr("Name") == Some(name)
+                })
                 .map(|function| function.element.clone())
-                .unwrap()
+                .unwrap_or_else(|| panic!("cena {name}"))
         };
-        let warm = function_by_name("Branco Quente");
-        let fixture_val = warm
-            .children_named("FixtureVal")
-            .find(|node| node.attr("ID") == Some("0"))
-            .expect("FixtureVal");
-        assert_eq!(fixture_val.text(), "0,255,2,255,3,233,4,196"); // dimmer + Branco Quente
-        let strobo = function_by_name("Strobo Rápido");
-        let fixture_val = strobo
-            .children_named("FixtureVal")
-            .find(|node| node.attr("ID") == Some("0"))
-            .expect("FixtureVal");
-        assert_eq!(fixture_val.text(), "0,255,1,255"); // dimmer + strobe
+        let fixture_val = |element: &openlights_engine::xml::Element, fixture: &str| {
+            element
+                .children_named("FixtureVal")
+                .find(|node| node.attr("ID") == Some(fixture))
+                .map(|node| node.text())
+                .unwrap_or_default()
+        };
 
-        // Página 0: as cenas novas nos primeiros slots, na ordem.
-        for (slot, scene) in scene_ids.iter().enumerate() {
-            assert_eq!(
-                edit::console_cell_function(&workspace, 0, slot as u32),
-                Some(*scene)
-            );
-        }
+        // Dimmer só no dimmer; cor não mexe no dimmer e zera o W.
+        assert_eq!(fixture_val(&scene("Piso · DIM 50%"), "2"), "0,128");
+        assert_eq!(
+            fixture_val(&scene("Piso · Vermelho"), "2"),
+            "2,255,3,0,4,0,5,0"
+        );
+        assert_eq!(fixture_val(&scene("Piso · Strobo"), "2"), "1,255");
+
+        // Matriz estática: Xadrez alterna os heads do grupo Piso.
+        assert_eq!(
+            fixture_val(&scene("Piso · Xadrez"), "2"),
+            "2,255,3,255,4,255,5,0"
+        );
+        assert_eq!(fixture_val(&scene("Piso · Xadrez"), "3"), "2,0,3,0,4,0,5,0");
+
+        // RGBMatrix animada no grupo Piso (script do testdata).
+        let matrix = workspace
+            .engine
+            .functions
+            .iter()
+            .find(|function| {
+                function.kind == FunctionKind::RgbMatrix
+                    && function.element.attr("Name") == Some("Piso · Onda Sine Continua")
+            })
+            .expect("matriz animada");
+        assert_eq!(
+            matrix.element.child("FixtureGroup").map(|group| group.text()),
+            Some("3".into())
+        );
+        assert!(timer.matrix_template(matrix.id()).is_some());
+
+        // Re-run: mesmas cenas/células, sem duplicar.
+        let functions = workspace.engine.functions.len();
+        let cells = |workspace: &Workspace| -> usize {
+            workspace
+                .engine
+                .console_pages
+                .iter()
+                .map(|page| page.children_named("Cell").count())
+                .sum()
+        };
+        let bound = cells(&workspace);
+        apply_edit(request, &mut workspace, &mut timer, &mut defs, &scripts, None);
+        assert_eq!(workspace.engine.functions.len(), functions);
+        assert_eq!(cells(&workspace), bound);
 
         // Eventos para a UI.
-        assert!(
-            events
-                .iter()
-                .any(|event| matches!(event, Event::FunctionsList { .. }))
-        );
-        assert!(
-            events
-                .iter()
-                .any(|event| matches!(event, Event::ConsoleList { .. }))
-        );
-        assert!(
-            events
-                .iter()
-                .any(|event| matches!(event, Event::GroupsList { .. }))
-        );
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::GroupsList { .. })));
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::FunctionsList { .. })));
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::ConsoleList { .. })));
     }
 
-    /// Sem fixtures patchadas o gerador responde erro.
+    /// Relatório do wizard: atributos por grupo, matriz e scripts disponíveis.
+    #[test]
+    fn scene_wizard_report_lists_groups_looks_and_scripts() {
+        let xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine>\
+<InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>0</ID><Name>Piso 1</Name><Universe>0</Universe><Address>0</Address><Channels>6</Channels></Fixture>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>1</ID><Name>Piso 2</Name><Universe>0</Universe><Address>6</Address><Channels>6</Channels></Fixture>\
+</Engine></Workspace>";
+        let mut workspace = Workspace::load(xml).unwrap();
+        let mut defs = FixtureDefCache::new();
+        defs.insert(
+            ("Generic".into(), "MiniLED".into()),
+            FixtureDef::load(include_str!("../../engine/testdata/Generic-MiniLED.qxf")).unwrap(),
+        );
+        let scripts = ScriptCache::load_dirs(&[std::path::PathBuf::from("../engine/testdata")]);
+        let id = edit::group_create(&mut workspace, "Piso");
+        edit::group_set_fixtures(&mut workspace, id, &[0, 1]).unwrap();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+        timer.reload_fixture_groups(&workspace);
+
+        let event = scene_wizard_report(&timer, &scripts);
+        let Event::SceneWizardState {
+            fixtures,
+            groups,
+            suggested_groups,
+            scripts: available_scripts,
+            ..
+        } = event
+        else {
+            panic!("scene_wizard.state");
+        };
+        assert_eq!(fixtures, 2);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].name, "Piso");
+        assert!(groups[0].matrix);
+        assert!(groups[0].looks.iter().any(|look| look.name == "Vermelho"));
+        assert!(suggested_groups.is_empty());
+        assert!(available_scripts.contains(&"Onda Sine Continua".to_string()));
+
+        // Sem grupos, sugere Palco/Frente/Aéreo/Piso pelo nome.
+        let workspace = Workspace::load(xml).unwrap();
+        let timer = MasterTimer::new(&workspace, &defs, &scripts);
+        let event = scene_wizard_report(&timer, &scripts);
+        let Event::SceneWizardState {
+            suggested_groups, ..
+        } = event
+        else {
+            panic!("scene_wizard.state");
+        };
+        assert_eq!(suggested_groups.len(), 1);
+        assert_eq!(suggested_groups[0].name, "Piso");
+    }
+
     /// Issue 41: `fixture.add {group}` vincula no mesmo EditRequest — o grupo
     /// contém exatamente as fixtures criadas (sem previsão de id no cliente).
     #[test]
@@ -3299,8 +4387,10 @@ mod tests {
         assert_eq!(event, Some(before));
     }
 
+    /// Sem fixtures patchadas o wizard responde erro.
     #[test]
-    fn console_generate_without_fixtures_is_an_error() {        let mut workspace = Workspace::load(
+    fn scene_wizard_without_fixtures_is_an_error() {
+        let mut workspace = Workspace::load(
             "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine/></Workspace>",
         )
         .unwrap();
@@ -3308,18 +4398,131 @@ mod tests {
         let scripts = ScriptCache::default();
         let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
         let events = apply_edit(
-            EditRequest::ConsoleGenerate,
+            EditRequest::SceneWizardGenerate {
+                groups: vec![],
+                categories: vec![openlights_protocol::schema::SceneWizardCategory::Dimmer],
+                matrix_scripts: vec![],
+                brighten: false,
+                create_groups: true,
+            },
             &mut workspace,
             &mut timer,
             &mut defs,
             &scripts,
             None,
         );
-        assert!(
-            events
-                .iter()
-                .any(|event| matches!(event, Event::Error { .. }))
+        assert!(events.iter().any(|event| matches!(
+            event,
+            Event::Error { command, .. } if command == "console.generate_scenes"
+        )));
+    }
+
+    /// Script ausente falha antes de mutar (sem grupos/cenas parciais).
+    #[test]
+    fn scene_wizard_missing_script_does_not_mutate() {
+        let xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine>\
+<InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>0</ID><Name>Piso 1</Name><Universe>0</Universe><Address>0</Address><Channels>6</Channels></Fixture>\
+</Engine></Workspace>";
+        let mut workspace = Workspace::load(xml).unwrap();
+        let mut defs = FixtureDefCache::new();
+        defs.insert(
+            ("Generic".into(), "MiniLED".into()),
+            FixtureDef::load(include_str!("../../engine/testdata/Generic-MiniLED.qxf")).unwrap(),
         );
+        let scripts = ScriptCache::load_dirs(&[std::path::PathBuf::from("../engine/testdata")]);
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+        let events = apply_edit(
+            EditRequest::SceneWizardGenerate {
+                groups: vec![],
+                categories: vec![openlights_protocol::schema::SceneWizardCategory::Dimmer],
+                matrix_scripts: vec!["Não Existe".into()],
+                brighten: false,
+                create_groups: true,
+            },
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
+        assert!(events.iter().any(|event| matches!(
+            event,
+            Event::Error { command, .. } if command == "console.generate_scenes"
+        )));
+        assert!(workspace.engine.fixture_groups.is_empty());
+        assert!(workspace.engine.functions.is_empty());
+    }
+
+    #[test]
+    fn fixture_channel_map_prefers_group_colour_and_control_byte() {
+        use openlights_engine::channel_preset::Colour;
+        let info = |group: Group, colour: Option<Colour>| ChannelInfo {
+            group,
+            colour,
+            lsb: false,
+            default: 0,
+            capabilities: Vec::new(),
+            modifiers: Vec::new(),
+            attribute: None,
+            inverted: false,
+        };
+        let old = [
+            info(Group::Intensity, None),
+            info(Group::Intensity, Some(Colour::Red)),
+            info(Group::Shutter, None),
+        ];
+        let new = [
+            info(Group::Shutter, None),
+            info(Group::Intensity, Some(Colour::Red)),
+            info(Group::Intensity, None),
+        ];
+        assert_eq!(
+            fixture_channel_map(&old, &new),
+            vec![(0, 2), (1, 1), (2, 0)]
+        );
+    }
+
+    #[test]
+    fn fixture_replace_keeps_patch_and_reloads_runtime() {
+        let mut workspace = legacy_workspace();
+        let mut defs = FixtureDefCache::new();
+        defs.insert(
+            ("Generic".into(), "MiniLED".into()),
+            FixtureDef::load(include_str!("../../engine/testdata/Generic-MiniLED.qxf")).unwrap(),
+        );
+        defs.insert(
+            ("China".into(), "MiniLed RGBW".into()),
+            FixtureDef::load(include_str!("../../engine/testdata/china-miniled.qxf")).unwrap(),
+        );
+        let scripts = ScriptCache::default();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+
+        let events = apply_edit(
+            EditRequest::FixtureReplace {
+                id: 1,
+                manufacturer: "China".into(),
+                model: "MiniLed RGBW".into(),
+                mode: "6ch".into(),
+            },
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
+        assert!(!events.iter().any(|event| matches!(event, Event::Error { .. })));
+        let fixture = workspace
+            .engine
+            .fixtures
+            .iter()
+            .find(|fixture| fixture.id() == 1)
+            .unwrap();
+        assert_eq!(fixture.manufacturer(), "China");
+        assert_eq!(fixture.model(), "MiniLed RGBW");
+        assert_eq!(fixture.name(), "MiniLED #2");
+        assert_eq!(fixture.address(), 16);
+        assert_eq!(timer.doc.fixture(1).unwrap().model, "MiniLed RGBW");
     }
 
     /// Issue 17: importa um `.qxf` para o diretório de definições e recarrega.

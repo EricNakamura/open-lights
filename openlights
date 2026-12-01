@@ -110,11 +110,19 @@ state_set project "$project"
 [ -z "$interface" ] && interface="$(state_get interface)"
 
 # Fixtures/scripts: biblioteca do QLC+ quando existir; senão o demo do repo.
+# O QLC+ separa a biblioteca padrão (dentro do .app, em subpastas por
+# fabricante) do diretório do usuário (Fixtures, onde salvamos).
 qlc="$HOME/Library/Application Support/QLC+"
 fixtures="$qlc/Fixtures"
 scripts="$qlc/RGBScripts"
 [ -d "$fixtures" ] || fixtures="crates/engine/testdata"
 [ -d "$scripts" ] || scripts="crates/engine/testdata"
+fixtures_lib=""
+for candidate in "$HOME/QLC+.app/Contents/Resources/Fixtures" \
+                 "/Applications/QLC+.app/Contents/Resources/Fixtures" \
+                 "$HOME/Applications/QLC+.app/Contents/Resources/Fixtures"; do
+  [ -d "$candidate" ] && { fixtures_lib="$candidate"; break; }
+done
 
 # Build: UI (npm install na primeira vez) + app release incremental. A UI só
 # rebuilda quando a fonte muda — senão o `dist` novo recompila o app inteiro
@@ -139,6 +147,7 @@ if [ ! -x "$BIN" ] || [ "$needs_ui" = "1" ] || [ -n "$(find crates Cargo.toml Ca
 fi
 
 args=(--project "$project" --fixtures "$fixtures" --scripts "$scripts")
+[ -n "$fixtures_lib" ] && args+=(--fixtures-lib "$fixtures_lib")
 [ -n "$interface" ] && args+=(--artnet-interface "$interface")
 [ -n "$operate" ] && args+=(--operate)
 [ ${#extra[@]} -gt 0 ] && args+=("${extra[@]}")

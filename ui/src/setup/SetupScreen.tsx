@@ -1,17 +1,26 @@
 //! SETUP: SIMPLES (quadro 04) e TÉCNICO (quadro 05), com os modais do quadro
-//! 06 (saídas, adicionar fixture e assistente de primeira abertura).
+//! 06 (saídas, adicionar fixture), o assistente de primeira abertura e o
+//! wizard de cenas.
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { EngineClient } from "../protocol";
 import { AppStore } from "../store";
 import { overlaps, patchCards, resequence } from "../lib/patch";
+import {
+  NEW_SHOW_FILE,
+  openProject as openProjectFile,
+  saveProject as saveProjectFile,
+} from "../projectFiles";
 import { Library, type AddTarget } from "./Library";
 import { SetupHeader, type SetupMode } from "./SetupHeader";
 import { DeskView } from "./desk/DeskView";
 import { FixturesView } from "./fixtures/FixturesView";
+import { FunctionsView } from "./functions/FunctionsView";
 import { AddFixtureModal } from "./modals/AddFixtureModal";
 import { FirstRunModal } from "./modals/FirstRunModal";
 import { OutputsModal } from "./modals/OutputsModal";
+import { ProjectPathModal } from "./modals/ProjectPathModal";
+import { SceneWizardModal } from "./modals/SceneWizardModal";
 import { Modal } from "./modals/Modal";
 import { PatchArea } from "./patch/PatchArea";
 import { UniverseRuler } from "./patch/UniverseRuler";
@@ -41,6 +50,9 @@ export function SetupScreen({
   const [addTarget, setAddTarget] = useState<AddTarget | null>(null);
   const [firstRunOpen, setFirstRunOpen] = useState(false);
   const [openProject, setOpenProject] = useState(false);
+  const [saveAsOpen, setSaveAsOpen] = useState(false);
+  const [newConfirmOpen, setNewConfirmOpen] = useState(false);
+  const [sceneWizardOpen, setSceneWizardOpen] = useState(false);
 
   // O engine guarda universo/endereço 0-based; a tela usa 1-based (A001).
   const displayFixtures = useMemo(
@@ -56,7 +68,7 @@ export function SetupScreen({
   const conflicts = useMemo(() => overlaps(cards, displayFixtures), [cards, displayFixtures]);
 
   useEffect(() => {
-    if (firstRunShownFor === state.projectPath || state.projectPath === "") return;
+    if (firstRunShownFor === state.projectPath) return;
     // "Seu palco está pronto!" (quadro 06/issue 14): palco patchado e console
     // ainda vazio — o assistente propõe gerar ou começar limpo.
     if (state.fixtures.length === 0 || state.functions.length > 0) return;
@@ -76,7 +88,22 @@ export function SetupScreen({
     client.send({ cmd: "query.fixtures" });
   };
 
-  const modalOpen = outputsOpen || addTarget !== null || firstRunOpen;
+  const openSceneWizard = () => {
+    // Relatório velho não vale: o modal espera o `scene_wizard.state` fresco.
+    store.update((current) => ({ ...current, sceneWizard: null }));
+    setSceneWizardOpen(true);
+  };
+
+  const newShow = () => {
+    if (state.projectDirty) {
+      setNewConfirmOpen(true);
+      return;
+    }
+    client.send({ cmd: "engine.new_project" });
+  };
+
+  const modalOpen =
+    outputsOpen || addTarget !== null || firstRunOpen || sceneWizardOpen;
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-app font-ui text-ink">
@@ -89,13 +116,17 @@ export function SetupScreen({
         onMode={setMode}
         onBack={onBack}
         onOutputs={() => setOutputsOpen(true)}
-        onSave={() => client.send({ cmd: "engine.save_project" })}
-        onOpen={() => setOpenProject(true)}
+        onSave={() => void saveProjectFile(client, state.projectPath, () => setSaveAsOpen(true))}
+        onOpen={() => void openProjectFile(client, state.projectPath, () => setOpenProject(true))}
+        onNew={newShow}
+        onScenes={openSceneWizard}
       />
 
       <div className="flex min-h-0 flex-1">
         {mode === "fixtures" ? (
           <FixturesView store={store} client={client} />
+        ) : mode === "funcoes" ? (
+          <FunctionsView store={store} client={client} />
         ) : (
           <>
         <Library fixtures={state.fixtures} defs={state.fixtureDefs} client={client} onAdd={setAddTarget} />
@@ -117,6 +148,7 @@ export function SetupScreen({
             <PatchArea
               cards={cards}
               groups={state.groups}
+              defs={state.fixtureDefs}
               conflicts={conflicts}
               universes={state.universes}
               onResolve={resolve}
@@ -141,11 +173,56 @@ export function SetupScreen({
       </div>
 
       {openProject && (
-        <OpenProjectModal
-          current={state.projectPath}
-          client={client}
+        <ProjectPathModal
+          title="Abrir projeto"
+          inputLabel="Caminho do projeto"
+          submitLabel="Abrir"
+          initial={state.projectPath}
+          onSubmit={(path) => client.send({ cmd: "engine.load_project", path })}
           onClose={() => setOpenProject(false)}
         />
+      )}
+
+      {saveAsOpen && (
+        <ProjectPathModal
+          title="Salvar show"
+          inputLabel="Caminho do arquivo"
+          submitLabel="Salvar"
+          initial={NEW_SHOW_FILE}
+          onSubmit={(path) => client.send({ cmd: "engine.save_project", path })}
+          onClose={() => setSaveAsOpen(false)}
+        />
+      )}
+
+      {newConfirmOpen && (
+        <Modal
+          title="Novo show"
+          width="w-[420px]"
+          onClose={() => setNewConfirmOpen(false)}
+        >
+          <p className="text-[11px] text-ink-label">
+            As alterações não salvas do show atual serão perdidas.
+          </p>
+          <div className="mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setNewConfirmOpen(false)}
+              className="h-8 cursor-pointer rounded border border-line px-3 text-[9px] font-medium tracking-[0.08em] text-ink-label uppercase hover:border-hover"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setNewConfirmOpen(false);
+                client.send({ cmd: "engine.new_project" });
+              }}
+              className="h-8 cursor-pointer rounded bg-edit px-4 text-[9px] font-medium tracking-[0.08em] text-app uppercase"
+            >
+              Criar show
+            </button>
+          </div>
+        </Modal>
       )}
 
       {outputsOpen && (
@@ -167,67 +244,28 @@ export function SetupScreen({
           onClose={() => setAddTarget(null)}
         />
       )}
-      {firstRunOpen && <FirstRunModal client={client} onClose={() => setFirstRunOpen(false)} />}
+      {firstRunOpen && (
+        <FirstRunModal
+          onOpenWizard={() => {
+            setFirstRunOpen(false);
+            openSceneWizard();
+          }}
+          onClose={() => setFirstRunOpen(false)}
+        />
+      )}
+
+      {sceneWizardOpen && (
+        <SceneWizardModal
+          report={state.sceneWizard}
+          client={client}
+          onClose={() => setSceneWizardOpen(false)}
+        />
+      )}
     </div>
   );
 }
 
 function projectName(path: string): string {
   const file = path.split(/[\\/]/).pop() ?? "";
-  return file.replace(/\.qxw$/i, "") || "SEM PROJETO";
-}
-
-/// Abrir projeto pelo caminho (o engine carrega do disco; o WebView não expõe
-/// o caminho de um `<input type=file>`, então o campo é o caminho local).
-function OpenProjectModal({
-  current,
-  client,
-  onClose,
-}: {
-  current: string;
-  client: EngineClient;
-  onClose: () => void;
-}) {
-  const [path, setPath] = useState(current);
-  return (
-    <Modal title="Abrir projeto" width="w-[520px]" onClose={onClose}>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          const trimmed = path.trim();
-          if (!trimmed) return;
-          client.send({ cmd: "engine.load_project", path: trimmed });
-          onClose();
-        }}
-        className="flex flex-col gap-2"
-      >
-        <label className="flex flex-col gap-1 text-[9px] tracking-[0.08em] text-dim uppercase">
-          Caminho do .qxw
-          <input
-            autoFocus
-            aria-label="Caminho do projeto"
-            value={path}
-            onChange={(event) => setPath(event.target.value)}
-            placeholder="/Users/…/Show.qxw"
-            className="h-8 rounded border border-line bg-field px-2 font-mono text-[10px] text-ink"
-          />
-        </label>
-        <div className="mt-2 flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-8 cursor-pointer rounded border border-line px-3 text-[9px] font-medium tracking-[0.08em] text-ink-label uppercase hover:border-hover"
-          >
-            Cancelar
-          </button>
-          <button
-            type="submit"
-            className="h-8 cursor-pointer rounded bg-edit px-4 text-[9px] font-medium tracking-[0.08em] text-app uppercase"
-          >
-            Abrir
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
+  return file.replace(/\.qxw$/i, "") || "Novo show";
 }
