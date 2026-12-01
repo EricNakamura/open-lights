@@ -171,6 +171,21 @@ impl Scene {
         fader.replace(fade);
     }
 
+    /// UPDATE rápido (E1): troca os valores de uma cena **rodando** sem parar
+    /// os faders — cada canal parte do valor corrente (crossfade de 0 ms), então
+    /// a saída não pisca quando o programmer é limpo logo depois.
+    pub fn update_values(&mut self, doc: &mut Doc, values: &[SceneValue]) {
+        self.values = values.to_vec();
+        if !self.running {
+            return;
+        }
+        let mut expanded = self.values.clone();
+        expanded.sort_by_key(|value| (value.fixture, value.channel));
+        for value in &expanded {
+            self.process_value(doc, 0, value);
+        }
+    }
+
     /// Stop: `handleFadersEnd` (§5.3) — `fadeOut == 0` vira `MasterTimer::tick()` = 20 ms.
     pub fn stop(&mut self, doc: &mut Doc) {
         if !self.running {

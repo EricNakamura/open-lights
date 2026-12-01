@@ -6,11 +6,14 @@
 //! a tecla); **Atalhos** liga o modo de uso (as teclas disparam as cenas e a
 //! digitação/edição por teclado é bloqueada). Os dois modos são exclusivos.
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { EngineClient } from "../protocol";
 import { AppStore } from "../store";
 import { ConsoleContext, type ConsoleMode, type ShortcutMode } from "./ConsoleContext";
 import { SideDock } from "./SideDock";
+import { isConsoleVerbKey, useConsoleHotkeys } from "./useConsoleHotkeys";
+import { MidiManager } from "./midi/MidiManager";
+import { tapBpm } from "../lib/tap";
 import {
   loadShortcuts,
   normalizeShortcutKey,
@@ -34,6 +37,8 @@ export function Shell({
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [mode, setMode] = useState<ConsoleMode>("live");
   const [storeArmed, setStoreArmed] = useState(false);
+  const [updateArmed, setUpdateArmed] = useState(false);
+  const [walkActive, setWalkActive] = useState(false);
   const project = state.projectPath;
   const [shortcuts, setShortcuts] = useState<Record<string, number>>(() =>
     loadShortcuts(project),
@@ -41,6 +46,20 @@ export function Shell({
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [shortcutMode, setShortcutModeState] = useState<ShortcutMode>(null);
   const [assignTarget, setAssignTarget] = useState<number | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const midiTaps = useRef<number[]>([]);
+  const midi = useMemo(
+    () =>
+      new MidiManager(client, () => {
+        const result = tapBpm(midiTaps.current, performance.now());
+        midiTaps.current = result.taps;
+        if (result.bpm > 0) client.send({ cmd: "engine.set_bpm", bpm: result.bpm });
+      }),
+    [client],
+  );
+  useEffect(() => {
+    void midi.init();
+  }, [midi]);
 
   // Trocar de projeto recarrega o mapa; o save só vale para o projeto carregado
   // (senão o mapa antigo seria gravado na chave nova antes do load).
@@ -132,6 +151,8 @@ export function Shell({
       if (event.key === "Escape" || event.key === "Tab" || /^F\d{1,2}$/.test(event.key)) {
         return;
       }
+      // Verbos do console (E1) pertencem ao `useConsoleHotkeys`.
+      if (isConsoleVerbKey(event)) return;
       event.preventDefault();
       event.stopPropagation();
       const active = document.activeElement as HTMLElement | null;
@@ -141,23 +162,42 @@ export function Shell({
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [shortcutMode, assignTarget, shortcuts, client, store]);
 
+  useConsoleHotkeys({
+    store,
+    client,
+    enabled: true,
+    mode,
+    storeArmed,
+    setStoreArmed,
+    updateArmed,
+    setUpdateArmed,
+    shortcutMode,
+    shortcuts,
+    rootRef,
+  });
+
   const ui = useMemo(
     () => ({
       mode,
       setMode,
       storeArmed,
       setStoreArmed,
+      updateArmed,
+      setUpdateArmed,
+      walkActive,
+      setWalkActive,
       shortcutMode,
       setShortcutMode,
       assignTarget,
       setAssignTarget,
       shortcuts,
+      midi,
     }),
-    [mode, storeArmed, shortcutMode, assignTarget, shortcuts],
+    [mode, storeArmed, updateArmed, walkActive, shortcutMode, assignTarget, shortcuts, midi],
   );
   return (
     <ConsoleContext.Provider value={ui}>
-      <div className="flex h-full flex-col bg-app font-ui text-ink">
+      <div ref={rootRef} className="flex h-full flex-col bg-app font-ui text-ink">
         <TopBar state={state} client={client} onSetup={onSetup} />
         <div className="flex min-h-0 flex-1">
           <main className="min-h-0 min-w-0 flex-1">{children}</main>
@@ -168,6 +208,10 @@ export function Shell({
             origin={state.programmer.origin}
             originName={
               state.functions.find((fn) => fn.id === state.programmer.origin)?.name
+            }
+            activeTarget={state.programmer.activeEditTarget}
+            activeTargetName={
+              state.functions.find((fn) => fn.id === state.programmer.activeEditTarget)?.name
             }
           />
         </div>

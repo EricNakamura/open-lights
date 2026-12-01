@@ -863,9 +863,9 @@ pub fn chaser_set_steps(
     }
     let function = function_mut(workspace, id, FunctionKind::Chaser, "cue list")?;
     let element = &mut function.element;
-    element.children.retain(|node| {
-        !matches!(node, Node::Element(child) if child.name == "Step")
-    });
+    element
+        .children
+        .retain(|node| !matches!(node, Node::Element(child) if child.name == "Step"));
     for (number, (scene, fade_in, hold, fade_out)) in steps.iter().enumerate() {
         let mut step = Element::new("Step");
         step.attrs.push(("Number".into(), number.to_string()));
@@ -939,9 +939,21 @@ pub fn chaser_set_property(
         return function_set_speed(
             workspace,
             id,
-            if property == "fade_in" { Some(parsed) } else { None },
-            if property == "fade_out" { Some(parsed) } else { None },
-            if property == "duration" { Some(parsed) } else { None },
+            if property == "fade_in" {
+                Some(parsed)
+            } else {
+                None
+            },
+            if property == "fade_out" {
+                Some(parsed)
+            } else {
+                None
+            },
+            if property == "duration" {
+                Some(parsed)
+            } else {
+                None
+            },
         );
     }
     let function = function_mut(workspace, id, FunctionKind::Chaser, "cue list")?;
@@ -967,12 +979,13 @@ pub fn chaser_set_property(
         }
         "fade_in_mode" | "fade_out_mode" | "duration_mode" => {
             if !matches!(value, "Default" | "Common" | "PerStep") {
-                return Err(EditError::Invalid(format!("modo de velocidade inválido: {value}")));
+                return Err(EditError::Invalid(format!(
+                    "modo de velocidade inválido: {value}"
+                )));
             }
-            let position = element
-                .children
-                .iter()
-                .position(|node| matches!(node, Node::Element(child) if child.name == "SpeedModes"));
+            let position = element.children.iter().position(
+                |node| matches!(node, Node::Element(child) if child.name == "SpeedModes"),
+            );
             let index = match position {
                 Some(index) => index,
                 None => {
@@ -994,7 +1007,11 @@ pub fn chaser_set_property(
             };
             set_attr(modes, attr, value);
         }
-        _ => return Err(EditError::Invalid(format!("propriedade desconhecida: {property}"))),
+        _ => {
+            return Err(EditError::Invalid(format!(
+                "propriedade desconhecida: {property}"
+            )));
+        }
     }
     Ok(())
 }
@@ -1030,7 +1047,11 @@ pub fn chaser_add_step(
     Ok(at)
 }
 
-pub fn chaser_remove_step(workspace: &mut Workspace, id: u32, index: usize) -> Result<(), EditError> {
+pub fn chaser_remove_step(
+    workspace: &mut Workspace,
+    id: u32,
+    index: usize,
+) -> Result<(), EditError> {
     let function = function_mut(workspace, id, FunctionKind::Chaser, "cue list")?;
     let element = &mut function.element;
     let position = step_positions(element)
@@ -1148,6 +1169,31 @@ pub fn efx_create(workspace: &mut Workspace, name: &str) -> u32 {
     id
 }
 
+/// Cria uma `Collection` (E7) com as funções na ordem dada (`<Step>`).
+pub fn collection_create(workspace: &mut Workspace, name: &str, children: &[u32]) -> u32 {
+    let id = next_function_id(workspace);
+    let name = if name.trim().is_empty() {
+        unique_name(workspace, "Nova Collection")
+    } else {
+        name.trim().to_string()
+    };
+    let mut element = Element::new("Function");
+    element.attrs.push(("ID".into(), id.to_string()));
+    element.attrs.push(("Type".into(), "Collection".into()));
+    element.attrs.push(("Name".into(), name));
+    for (index, child) in children.iter().enumerate() {
+        let mut step = Element::new("Step");
+        step.attrs.push(("Number".into(), index.to_string()));
+        step.children.push(Node::Text(child.to_string()));
+        element.children.push(Node::Element(step));
+    }
+    workspace.engine.functions.push(Function {
+        element,
+        kind: FunctionKind::Collection,
+    });
+    id
+}
+
 // ── EFX: membros do efeito ─────────────────────────────────────────────────
 
 pub fn efx_add_fixture(
@@ -1156,14 +1202,22 @@ pub fn efx_add_fixture(
     fixture: u32,
     head: u32,
 ) -> Result<(), EditError> {
-    if !workspace.engine.fixtures.iter().any(|item| item.id() == fixture) {
+    if !workspace
+        .engine
+        .fixtures
+        .iter()
+        .any(|item| item.id() == fixture)
+    {
         return Err(EditError::Invalid(format!("fixture {fixture} não existe")));
     }
     let function = function_mut(workspace, id, FunctionKind::Efx, "EFX")?;
     let element = &mut function.element;
     let exists = element.children_named("Fixture").any(|entry| {
         entry.attr("ID").and_then(|value| value.parse::<u32>().ok()) == Some(fixture)
-            && entry.attr("Head").and_then(|value| value.parse::<u32>().ok()) == Some(head)
+            && entry
+                .attr("Head")
+                .and_then(|value| value.parse::<u32>().ok())
+                == Some(head)
     });
     if exists {
         return Err(EditError::Invalid(format!(
@@ -1234,9 +1288,21 @@ pub fn efx_set_property(
         return function_set_speed(
             workspace,
             id,
-            if property == "fade_in" { Some(parsed) } else { None },
-            if property == "fade_out" { Some(parsed) } else { None },
-            if property == "duration" { Some(parsed) } else { None },
+            if property == "fade_in" {
+                Some(parsed)
+            } else {
+                None
+            },
+            if property == "fade_out" {
+                Some(parsed)
+            } else {
+                None
+            },
+            if property == "duration" {
+                Some(parsed)
+            } else {
+                None
+            },
         );
     }
     let function = function_mut(workspace, id, FunctionKind::Efx, "EFX")?;
@@ -1262,13 +1328,25 @@ pub fn efx_set_property(
         }
         "width" | "height" => {
             let parsed = number(value)?.clamp(0.0, 127.0);
-            set_text_child(element, if property == "width" { "Width" } else { "Height" }, &parsed.to_string());
+            set_text_child(
+                element,
+                if property == "width" {
+                    "Width"
+                } else {
+                    "Height"
+                },
+                &parsed.to_string(),
+            );
         }
         "rotation" | "start_offset" => {
             let parsed = number(value)?.clamp(0.0, 359.0) as i64;
             set_text_child(
                 element,
-                if property == "rotation" { "Rotation" } else { "StartOffset" },
+                if property == "rotation" {
+                    "Rotation"
+                } else {
+                    "StartOffset"
+                },
                 &parsed.to_string(),
             );
         }
@@ -1290,9 +1368,7 @@ pub fn efx_set_property(
         }
         "propagation" => {
             if !matches!(value, "Parallel" | "Serial" | "Asymmetric") {
-                return Err(EditError::Invalid(format!(
-                    "propagação inválida: {value}"
-                )));
+                return Err(EditError::Invalid(format!("propagação inválida: {value}")));
             }
             set_text_child(element, "PropagationMode", value);
         }
@@ -1324,7 +1400,11 @@ pub fn efx_set_property(
             };
             set_text_child(axis, child_name, &parsed.to_string());
         }
-        _ => return Err(EditError::Invalid(format!("propriedade desconhecida: {property}"))),
+        _ => {
+            return Err(EditError::Invalid(format!(
+                "propriedade desconhecida: {property}"
+            )));
+        }
     }
     Ok(())
 }
@@ -1348,7 +1428,9 @@ pub fn palette_create(workspace: &mut Workspace, kind: &str, name: &str, value: 
     element.attrs.push(("ID".into(), id.to_string()));
     element.attrs.push(("Type".into(), kind.to_string()));
     element.attrs.push(("Name".into(), name.trim().to_string()));
-    element.attrs.push(("Value".into(), value.trim().to_string()));
+    element
+        .attrs
+        .push(("Value".into(), value.trim().to_string()));
     workspace.engine.palettes.push(element);
     id
 }
@@ -1536,7 +1618,9 @@ pub fn console_set_shortcuts(
     for (key, function) in unique {
         let mut shortcut = Element::new("Shortcut");
         shortcut.attrs.push(("Key".into(), key));
-        shortcut.attrs.push(("Function".into(), function.to_string()));
+        shortcut
+            .attrs
+            .push(("Function".into(), function.to_string()));
         block.children.push(Node::Element(shortcut));
     }
     workspace.engine.console_shortcuts = Some(block);
@@ -1548,12 +1632,14 @@ pub const CONSOLE_FADER_SLOTS: u32 = 8;
 
 /// Atribui (ou limpa, com `function: None`) um fader de playback. Persiste em
 /// `<Engine><ConsoleFaders><Fader Slot Function Mode/></ConsoleFaders>` — bloco
-/// extensão nossa, ao lado de `<ConsolePage>`/`<ConsoleShortcuts>`.
+/// extensão nossa, ao lado de `<ConsolePage>`/`<ConsoleShortcuts>`. No modo
+/// `Group` grava `<Fader Slot Group Mode="group"/>` (Group Master, E1).
 pub fn console_set_fader(
     workspace: &mut Workspace,
     slot: u32,
     function: Option<u32>,
     mode: crate::workspace::ConsoleFaderMode,
+    group: Option<u32>,
 ) -> Result<(), EditError> {
     if slot >= CONSOLE_FADER_SLOTS {
         return Err(EditError::Invalid(format!(
@@ -1561,7 +1647,20 @@ pub fn console_set_fader(
             CONSOLE_FADER_SLOTS - 1
         )));
     }
-    if let Some(function_id) = function {
+    if mode == crate::workspace::ConsoleFaderMode::Group {
+        let group_target =
+            group.ok_or_else(|| EditError::Invalid("Group Master precisa de um grupo".into()))?;
+        if !workspace
+            .engine
+            .fixture_groups
+            .iter()
+            .any(|candidate| group_id(candidate) == Some(group_target))
+        {
+            return Err(EditError::Invalid(format!(
+                "grupo {group_target} não existe"
+            )));
+        }
+    } else if let Some(function_id) = function {
         let target = workspace
             .engine
             .functions
@@ -1593,18 +1692,53 @@ pub fn console_set_fader(
     block.children.retain(|node| {
         !matches!(node, Node::Element(fader) if fader.name == "Fader" && fader_slot(fader) == Some(slot))
     });
-    if let Some(function_id) = function {
+    if mode == crate::workspace::ConsoleFaderMode::Group {
+        if let Some(group_id) = group {
+            let mut fader = Element::new("Fader");
+            fader.attrs.push(("Slot".into(), slot.to_string()));
+            fader.attrs.push(("Group".into(), group_id.to_string()));
+            fader.attrs.push(("Mode".into(), mode.as_str().into()));
+            let position = block
+                .children
+                .iter()
+                .position(|node| match node {
+                    Node::Element(candidate) => {
+                        fader_slot(candidate).is_some_and(|value| value > slot)
+                    }
+                    Node::Text(_) => false,
+                })
+                .unwrap_or(block.children.len());
+            block.children.insert(position, Node::Element(fader));
+        }
+    } else if matches!(
+        mode,
+        crate::workspace::ConsoleFaderMode::SpeedMaster
+            | crate::workspace::ConsoleFaderMode::SizeMaster
+    ) {
         let mut fader = Element::new("Fader");
         fader.attrs.push(("Slot".into(), slot.to_string()));
-        fader.attrs.push(("Function".into(), function_id.to_string()));
         fader.attrs.push(("Mode".into(), mode.as_str().into()));
         let position = block
             .children
             .iter()
             .position(|node| match node {
-                Node::Element(candidate) => {
-                    fader_slot(candidate).is_some_and(|value| value > slot)
-                }
+                Node::Element(candidate) => fader_slot(candidate).is_some_and(|value| value > slot),
+                Node::Text(_) => false,
+            })
+            .unwrap_or(block.children.len());
+        block.children.insert(position, Node::Element(fader));
+    } else if let Some(function_id) = function {
+        let mut fader = Element::new("Fader");
+        fader.attrs.push(("Slot".into(), slot.to_string()));
+        fader
+            .attrs
+            .push(("Function".into(), function_id.to_string()));
+        fader.attrs.push(("Mode".into(), mode.as_str().into()));
+        let position = block
+            .children
+            .iter()
+            .position(|node| match node {
+                Node::Element(candidate) => fader_slot(candidate).is_some_and(|value| value > slot),
                 Node::Text(_) => false,
             })
             .unwrap_or(block.children.len());
@@ -1624,6 +1758,26 @@ pub fn console_set_fader(
 
 fn fader_slot(element: &Element) -> Option<u32> {
     element.attr("Slot").and_then(|value| value.parse().ok())
+}
+
+/// Cena vinculada a um fader de playback (E1): o Direct Store com `Merge`/
+/// `Overwrite` reescreve essa cena. `None` se o slot está vazio, é Group
+/// Master ou a função não é cena.
+pub fn console_fader_scene(workspace: &Workspace, slot: u32) -> Option<u32> {
+    let block = workspace.engine.console_faders.as_ref()?;
+    let fader = block
+        .children_named("Fader")
+        .find(|fader| fader_slot(fader) == Some(slot))?;
+    if fader.attr("Mode") == Some("group") {
+        return None;
+    }
+    let function: u32 = fader.attr("Function")?.parse().ok()?;
+    workspace
+        .engine
+        .functions
+        .iter()
+        .find(|candidate| candidate.id() == function && candidate.kind == FunctionKind::Scene)
+        .map(|candidate| candidate.id())
 }
 
 /// Cria uma página de console vazia com o próximo id e devolve o id (issue 34)./// O bloco vazio sobrevive ao round-trip (R5) — a página existe antes de ter
@@ -1863,29 +2017,30 @@ pub fn patch_set_output(
             unreachable!()
         };
         set_attr(output, "Plugin", "ArtNet");
-        let parameters =
-            match output.children.iter().position(
-                |node| matches!(node, Node::Element(child) if child.name == "PluginParameters"),
-            ) {
-                Some(index) => match &mut output.children[index] {
-                    Node::Element(element) => element,
+        let parameters = match output.children.iter().position(
+            |node| matches!(node, Node::Element(child) if child.name == "PluginParameters"),
+        ) {
+            Some(index) => match &mut output.children[index] {
+                Node::Element(element) => element,
+                _ => unreachable!(),
+            },
+            None => {
+                output
+                    .children
+                    .push(Node::Element(Element::new("PluginParameters")));
+                match output.children.last_mut() {
+                    Some(Node::Element(element)) => element,
                     _ => unreachable!(),
-                },
-                None => {
-                    output
-                        .children
-                        .push(Node::Element(Element::new("PluginParameters")));
-                    match output.children.last_mut() {
-                        Some(Node::Element(element)) => element,
-                        _ => unreachable!(),
-                    }
                 }
-            };
+            }
+        };
         if let Some(ip) = output_ip {
             // Vazio = limpar o destino (issue 47).
             if ip.is_empty() {
                 // Vazio = limpar o destino inteiro (issue 47).
-                parameters.attrs.retain(|(key, _)| key != "outputIP" && key != "outputUni");
+                parameters
+                    .attrs
+                    .retain(|(key, _)| key != "outputIP" && key != "outputUni");
             } else {
                 ip.parse::<std::net::Ipv4Addr>()
                     .map_err(|_| EditError::Invalid(format!("IP inválido: {ip}")))?;
@@ -1953,7 +2108,9 @@ pub fn rgbmatrix_create(
 
     let mut algorithm = Element::new("Algorithm");
     algorithm.attrs.push(("Type".into(), "RGBLua".into()));
-    algorithm.children.push(Node::Text(script.trim().to_string()));
+    algorithm
+        .children
+        .push(Node::Text(script.trim().to_string()));
     element.children.push(Node::Element(algorithm));
 
     let mut multiplier = Element::new("SpeedMultiplier");
@@ -2513,7 +2670,9 @@ mod tests {
             Some("0".into())
         );
         assert_eq!(
-            element.child("Speed").and_then(|speed| speed.attr("Duration")),
+            element
+                .child("Speed")
+                .and_then(|speed| speed.attr("Duration")),
             Some("1000")
         );
 
@@ -2611,7 +2770,14 @@ mod tests {
         assert_eq!(univ.children_named("Output").count(), 0);
 
         // Definir e depois limpar: o IP/uni saem do XML, round-trip preserva.
-        patch_set_output(&mut workspace, 1, Some("10.0.0.5"), Some(2), Some("Standard")).unwrap();
+        patch_set_output(
+            &mut workspace,
+            1,
+            Some("10.0.0.5"),
+            Some(2),
+            Some("Standard"),
+        )
+        .unwrap();
         patch_set_output(&mut workspace, 1, Some(""), None, None).unwrap();
         let saved = workspace.save();
         let univ = Workspace::load(&saved)
@@ -2712,7 +2878,16 @@ mod tests {
         chaser_set_property(&mut workspace, 10, "fade_in_mode", "PerStep").unwrap();
         assert_eq!(chaser_add_step(&mut workspace, 10, 1, None).unwrap(), 1);
         chaser_move_step(&mut workspace, 10, 1, 0).unwrap();
-        chaser_set_step(&mut workspace, 10, 0, Some(1), Some(100), Some(200), Some(50)).unwrap();
+        chaser_set_step(
+            &mut workspace,
+            10,
+            0,
+            Some(1),
+            Some(100),
+            Some(200),
+            Some(50),
+        )
+        .unwrap();
         chaser_remove_step(&mut workspace, 10, 1).unwrap();
 
         let element = function_element(&workspace, 10);
@@ -3142,13 +3317,49 @@ mod tests {
 
         // Temp exige cena; velocidade aceita cena e matriz.
         assert!(
-            console_set_fader(&mut workspace, 0, Some(matrix), crate::workspace::ConsoleFaderMode::Temp)
-                .is_err()
+            console_set_fader(
+                &mut workspace,
+                0,
+                Some(matrix),
+                crate::workspace::ConsoleFaderMode::Temp,
+                None,
+            )
+            .is_err()
         );
-        console_set_fader(&mut workspace, 2, Some(scene), crate::workspace::ConsoleFaderMode::Temp).unwrap();
-        console_set_fader(&mut workspace, 0, Some(scene), crate::workspace::ConsoleFaderMode::Intensity).unwrap();
-        console_set_fader(&mut workspace, 1, Some(matrix), crate::workspace::ConsoleFaderMode::Speed).unwrap();
-        assert!(console_set_fader(&mut workspace, 8, Some(scene), crate::workspace::ConsoleFaderMode::Temp).is_err());
+        console_set_fader(
+            &mut workspace,
+            2,
+            Some(scene),
+            crate::workspace::ConsoleFaderMode::Temp,
+            None,
+        )
+        .unwrap();
+        console_set_fader(
+            &mut workspace,
+            0,
+            Some(scene),
+            crate::workspace::ConsoleFaderMode::Intensity,
+            None,
+        )
+        .unwrap();
+        console_set_fader(
+            &mut workspace,
+            1,
+            Some(matrix),
+            crate::workspace::ConsoleFaderMode::Speed,
+            None,
+        )
+        .unwrap();
+        assert!(
+            console_set_fader(
+                &mut workspace,
+                8,
+                Some(scene),
+                crate::workspace::ConsoleFaderMode::Temp,
+                None,
+            )
+            .is_err()
+        );
 
         let saved = workspace.save();
         let block = saved
@@ -3170,13 +3381,20 @@ mod tests {
                 slot,
                 None,
                 crate::workspace::ConsoleFaderMode::Intensity,
+                None,
             )
             .unwrap();
         }
         assert!(workspace.engine.console_faders.is_none());
         assert!(
-            console_set_fader(&mut workspace, 0, Some(9999), crate::workspace::ConsoleFaderMode::Intensity)
-                .is_err()
+            console_set_fader(
+                &mut workspace,
+                0,
+                Some(9999),
+                crate::workspace::ConsoleFaderMode::Intensity,
+                None,
+            )
+            .is_err()
         );
     }
 

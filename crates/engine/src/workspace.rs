@@ -73,6 +73,12 @@ pub enum ConsoleFaderMode {
     Temp,
     /// Velocidade: escala fade/tempo da cena/matriz em runtime.
     Speed,
+    /// Group Master: master de intensidade de um grupo (E1).
+    Group,
+    /// Speed Master global (E3): escala EFX/Chaser/RGBMatrix.
+    SpeedMaster,
+    /// Size Master global (E3): escala a amplitude dos EFX.
+    SizeMaster,
 }
 
 impl ConsoleFaderMode {
@@ -81,6 +87,9 @@ impl ConsoleFaderMode {
             "intensity" => Some(Self::Intensity),
             "temp" => Some(Self::Temp),
             "speed" => Some(Self::Speed),
+            "group" => Some(Self::Group),
+            "speed_master" => Some(Self::SpeedMaster),
+            "size_master" => Some(Self::SizeMaster),
             _ => None,
         }
     }
@@ -90,6 +99,9 @@ impl ConsoleFaderMode {
             Self::Intensity => "intensity",
             Self::Temp => "temp",
             Self::Speed => "speed",
+            Self::Group => "group",
+            Self::SpeedMaster => "speed_master",
+            Self::SizeMaster => "size_master",
         }
     }
 }
@@ -133,7 +145,9 @@ impl Workspace {
             ("Version", "0.1"),
             ("Author", "Open Lights"),
         ] {
-            creator.children.push(Node::Element(text_element(tag, text)));
+            creator
+                .children
+                .push(Node::Element(text_element(tag, text)));
         }
         let mut map = Element::new("InputOutputMap");
         let mut beat = Element::new("BeatGenerator");
@@ -503,7 +517,11 @@ mod tests {
         assert_eq!(universes.len(), 4);
         assert_eq!(universes[3].attr("Name"), Some("Universe 4"));
         assert_eq!(universes[3].attr("ID"), Some("3"));
-        assert!(universes.iter().all(|universe| universe.child("Output").is_none()));
+        assert!(
+            universes
+                .iter()
+                .all(|universe| universe.child("Output").is_none())
+        );
     }
 
     #[test]

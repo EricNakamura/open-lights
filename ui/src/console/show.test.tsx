@@ -309,7 +309,13 @@ describe("SHOW · LIVE (S1)", () => {
     )!;
     expect(position).toBeTruthy();
     act(() => position.click());
-    expect(sent).toContainEqual({ cmd: "programmer.apply_palette", id: 1 });
+    // E2: no LIVE o clique aplica ao vivo com o fade musical (BPM 0 = 500 ms).
+    expect(sent).toContainEqual({
+      cmd: "palette.apply",
+      palette_id: 1,
+      fixture_ids: [],
+      fade_ms: 500,
+    });
   });
 
   it("capturar preset por grupo do programmer (M4)", () => {
@@ -1109,6 +1115,7 @@ describe("SHOW · LIVE (S1)", () => {
       slot: 0,
       function: 0,
       mode: "temp",
+      group: null,
     });
 
     // O host reemite com o fader configurado; o drag vira fader_value.
@@ -1117,7 +1124,7 @@ describe("SHOW · LIVE (S1)", () => {
         event: "console.list",
         pages: [],
         shortcuts: [],
-        faders: [{ slot: 0, function: 0, mode: "temp", value: 0 }],
+        faders: [{ slot: 0, function: 0, group: null, mode: "temp", value: 0 }],
       }),
     );
     expect(container.textContent).toContain("TEMP");
@@ -1375,5 +1382,390 @@ describe("SHOW · LIVE (S1)", () => {
     expect(sent).toEqual([]);
     act(() => input.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
     expect(sent).toContainEqual({ cmd: "engine.set_bpm", bpm: 120 });
+  });
+
+  // ── E1: Direct Store, drag-and-drop e hotkeys ────────────────────────────
+
+  function dragEvent(type: string, mime: string, id: number) {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", {
+      value: {
+        types: [mime],
+        getData: (key: string) => (key === mime ? String(id) : ""),
+        setData: () => {},
+        dropEffect: "copy",
+        effectAllowed: "copy",
+      },
+    });
+    return event;
+  }
+
+  function playback(container: HTMLElement) {
+    const view = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Playback",
+    ) as HTMLElement;
+    act(() => view.click());
+  }
+
+  it("E1: STORE armado grava o programmer no fader vazio", () => {
+    const { container, sent, store } = setup();
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [0],
+        values: [{ fixture: 0, channel: 2, value: 99 }],
+        origin: null,
+        blind: false,
+        fixture_values: [],
+      }),
+    );
+    const storeButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Store",
+    ) as HTMLButtonElement;
+    act(() => storeButton.click());
+    playback(container);
+    act(() =>
+      (container.querySelector('[aria-label="Adicionar fader 1"]') as HTMLElement).click(),
+    );
+    expect(sent).toContainEqual({
+      cmd: "console.store_to_fader",
+      fader_index: 0,
+      mode: "create_new",
+    });
+    // STORE desarma depois de gravar.
+    expect(storeButton.className).not.toContain("border-edit");
+  });
+
+  it("E1: STORE sobre fader com cena pede Merge/Overwrite inline", () => {
+    const { container, sent, store } = setup();
+    act(() =>
+      store.apply({
+        event: "console.list",
+        pages: [],
+        faders: [{ slot: 0, function: 0, group: null, mode: "intensity", value: 0 }],
+      }),
+    );
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [0],
+        values: [{ fixture: 0, channel: 2, value: 99 }],
+        origin: null,
+        blind: false,
+        fixture_values: [],
+      }),
+    );
+    act(() =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Store")!
+        .click(),
+    );
+    playback(container);
+    act(() =>
+      (container.querySelector('[title*="gravar o programmer neste fader"]') as HTMLElement).click(),
+    );
+    expect(container.textContent).toContain("Merge");
+    expect(container.textContent).toContain("Overwrite");
+    act(() =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Merge")!
+        .click(),
+    );
+    expect(sent).toContainEqual({
+      cmd: "console.store_to_fader",
+      fader_index: 0,
+      mode: "merge",
+    });
+  });
+
+  it("E1: arrastar grupo/função para o fader vincula direto", () => {
+    const { container, sent } = setup();
+    playback(container);
+    const empty = () =>
+      container.querySelector('[aria-label="Adicionar fader 1"]') as HTMLElement;
+
+    // Grupo → Group Master.
+    act(() =>
+      empty().dispatchEvent(dragEvent("drop", "application/x-openlights-group", 0)),
+    );
+    expect(sent).toContainEqual({
+      cmd: "console.set_fader",
+      slot: 0,
+      function: null,
+      mode: "group",
+      group: 0,
+    });
+
+    // Função → Playback (intensidade).
+    sent.length = 0;
+    act(() =>
+      empty().dispatchEvent(dragEvent("drop", "application/x-openlights-function", 0)),
+    );
+    expect(sent).toContainEqual({
+      cmd: "console.set_fader",
+      slot: 0,
+      function: 0,
+      mode: "intensity",
+      group: null,
+    });
+  });
+
+  it("E8: Stage View abre, assina universos e fecha com V", () => {
+    const { container, sent } = setup();
+    const stage = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Stage"),
+    )!;
+    act(() => stage.click());
+    expect(sent).toContainEqual({ cmd: "subscribe", channels: [0], channels_hz: 25 });
+    expect(container.querySelector('[aria-label="Stage View"]')).toBeTruthy();
+    act(() =>
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "v", bubbles: true })),
+    );
+    expect(container.querySelector('[aria-label="Stage View"]')).toBeNull();
+  });
+
+  it("E7: efeito inline no programmer", () => {
+    const { container, sent, store } = setup();
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [0],
+        values: [],
+        origin: null,
+        blind: false,
+        fixture_values: [],
+      }),
+    );
+    act(() =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Edit")!
+        .click(),
+    );
+    const circle = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Circle",
+    )!;
+    act(() => circle.click());
+    expect(sent).toContainEqual({
+      cmd: "programmer.set_effect",
+      kind: "circle",
+      size: 100,
+      speed: 1,
+      phase: 0,
+      direction: "Forward",
+    });
+  });
+
+  it("E5: Walk acende um por vez e inverte Pan/Tilt", () => {
+    const { container, sent, store } = setup();
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [0, 1],
+        values: [],
+        origin: null,
+        blind: false,
+        fixture_values: [],
+      }),
+    );
+    const walk = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Walk",
+    ) as HTMLButtonElement;
+    act(() => walk.click());
+    expect(container.textContent).toContain("1/2");
+    expect(container.textContent).toContain("Par 01");
+    expect(sent).toContainEqual({ cmd: "programmer.set_dimmer", value: 255 });
+    expect(sent).toContainEqual({ cmd: "programmer.set_pan_tilt", pan: 50, tilt: 50 });
+
+    act(() =>
+      (container.querySelector('[aria-label="Próximo aparelho"]') as HTMLElement).click(),
+    );
+    expect(container.textContent).toContain("2/2");
+    expect(container.textContent).toContain("Par 02");
+
+    act(() =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Invert Pan")!
+        .click(),
+    );
+    expect(sent).toContainEqual({
+      cmd: "fixture.set_invert",
+      id: 1,
+      pan: true,
+      tilt: false,
+      swap: false,
+    });
+
+    act(() =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Sair")!
+        .click(),
+    );
+    expect(sent).toContainEqual({ cmd: "programmer.clear" });
+    expect(sent).toContainEqual({ cmd: "programmer.clear_selection" });
+  });
+
+  it("E3: Flash do fader e F1–F8", () => {
+    const { container, sent, store } = setup();
+    act(() =>
+      store.apply({
+        event: "console.list",
+        pages: [],
+        faders: [{ slot: 0, function: 0, group: null, mode: "intensity", value: 0 }],
+      }),
+    );
+    playback(container);
+    const flash = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Flash",
+    )!;
+    act(() => flash.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+    expect(sent).toContainEqual({ cmd: "console.fader_flash", slot: 0, active: true });
+    act(() => flash.dispatchEvent(new Event("pointerup", { bubbles: true })));
+    expect(sent).toContainEqual({ cmd: "console.fader_flash", slot: 0, active: false });
+
+    // F1 aciona o flash do fader 1 (keydown liga, keyup desliga).
+    act(() =>
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "F1", bubbles: true })),
+    );
+    expect(sent).toContainEqual({ cmd: "console.fader_flash", slot: 0, active: true });
+    act(() =>
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: "F1", bubbles: true })),
+    );
+    expect(sent).toContainEqual({ cmd: "console.fader_flash", slot: 0, active: false });
+  });
+
+  it("E3: FaderConfigModal oferece Speed/Size Master", () => {
+    const { container } = setup();
+    playback(container);
+    act(() =>
+      (container.querySelector('[aria-label="Adicionar fader 1"]') as HTMLElement).click(),
+    );
+    const mode = container.querySelector(
+      'select[aria-label="Modo do fader"]',
+    ) as HTMLSelectElement;
+    const options = [...mode.options].map((option) => option.value);
+    expect(options).toContain("speed_master");
+    expect(options).toContain("size_master");
+  });
+
+  it("E2: busk aplica paleta com fade musical no LIVE", () => {
+    const { container, sent, store } = setup();
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [0],
+        values: [],
+        origin: null,
+        blind: false,
+        fixture_values: [],
+      }),
+    );
+    // BPM 120 → 1 batida = 500 ms.
+    act(() =>
+      store.apply({
+        event: "engine.state",
+        mode: "operate",
+        blackout: false,
+        grandmaster: 255,
+        global_transition_ms: 0,
+        blind: false,
+        bpm: 120,
+      }),
+    );
+    const color = container.querySelector('[aria-label="Cor Branco Quente"]') as HTMLElement;
+    act(() => color.click());
+    expect(sent).toContainEqual({
+      cmd: "palette.apply",
+      palette_id: 0,
+      fixture_ids: [0],
+      fade_ms: 500,
+    });
+
+    // 1 Bar = 4 batidas = 2000 ms.
+    act(() =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "1 Bar")!
+        .click(),
+    );
+    act(() => color.click());
+    expect(sent).toContainEqual({
+      cmd: "palette.apply",
+      palette_id: 0,
+      fixture_ids: [0],
+      fade_ms: 2000,
+    });
+
+    // Shift força o modo Programmer (edição).
+    act(() =>
+      color.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })),
+    );
+    expect(sent).toContainEqual({ cmd: "programmer.apply_palette", id: 0 });
+  });
+
+  it("E1: hotkeys S/U/Enter/1/C/B e digitação protegida", () => {
+    const { container, sent, store } = setup();
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [0],
+        values: [{ fixture: 0, channel: 2, value: 99 }],
+        origin: null,
+        active_edit_target: 0,
+        blind: false,
+        fixture_values: [],
+      }),
+    );
+    const key = (
+      value: string,
+      target: EventTarget = window,
+      init: KeyboardEventInit = {},
+    ) =>
+      act(() =>
+        target.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: value,
+            bubbles: true,
+            cancelable: true,
+            ...init,
+          }),
+        ),
+      );
+
+    // 1 seleciona o primeiro grupo; Shift+1 soma à seleção.
+    key("1");
+    expect(sent).toContainEqual({ cmd: "programmer.select", groups: [0], toggle: false });
+    key("1", window, { shiftKey: true });
+    expect(sent).toContainEqual({ cmd: "programmer.select", groups: [0], toggle: true });
+
+    // S arma o STORE.
+    key("s");
+    const storeButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Store",
+    ) as HTMLButtonElement;
+    expect(storeButton.className).toContain("border-edit");
+    key("s");
+    expect(storeButton.className).not.toContain("border-edit");
+
+    // U arma o UPDATE; Enter confirma.
+    key("u");
+    expect(container.textContent).toContain("Update: ABERTURA");
+    key("Enter");
+    expect(sent).toContainEqual({ cmd: "programmer.update_active", merge: true });
+    expect(container.textContent).not.toContain("Update: ABERTURA");
+
+    // C progressivo: 1º limpa valores, 2º rápido limpa a seleção também.
+    key("c");
+    key("c");
+    expect(sent.filter((cmd) => cmd.cmd === "programmer.clear")).toHaveLength(2);
+    expect(sent).toContainEqual({ cmd: "programmer.clear_selection" });
+
+    // B alterna o blind do LIVE.
+    key("b");
+    expect(sent).toContainEqual({ cmd: "engine.blind", on: true });
+
+    // Digitar num input não dispara verbos.
+    sent.length = 0;
+    const bpm = container.querySelector('input[aria-label="BPM"]') as HTMLInputElement;
+    key("s", bpm);
+    expect(sent).toEqual([]);
   });
 });

@@ -12,6 +12,8 @@ import { useState } from "react";
 import type { FixtureInfo, GroupInfo, PaletteInfo } from "../../protocol";
 import { useContextMenu, ContextMenu } from "@openlights/context-menu";
 import { SectionHead } from "../SectionHead";
+import { GROUP_MIME } from "../grid/drag";
+import { useConsole } from "../ConsoleContext";
 export function Pools({
   groups,
   fixtures,
@@ -39,7 +41,8 @@ export function Pools({
   onDeleteGroup: (id: number) => void;
   onSetGroupFixtures: (id: number, fixtures: number[]) => void;
   palettes: PaletteInfo[];
-  onApplyPalette: (id: number) => void;
+  /// `shift` força o modo Programmer (edição) mesmo no busk (E2).
+  onApplyPalette: (id: number, shift: boolean) => void;
   /// Edição de paletas no pool (issue 21).
   onCreatePalette: (kind: string, name: string, value: string) => void;
   onCapturePalette: (group: string, name: string) => void;
@@ -47,6 +50,7 @@ export function Pools({
   onSetPaletteValue: (id: number, value: string) => void;
   onDeletePalette: (id: number) => void;
 }) {
+  const { midi } = useConsole();
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
   const [newGroupFixtures, setNewGroupFixtures] = useState<Set<number>>(new Set());
@@ -256,6 +260,12 @@ export function Pools({
               return (
                 <button
                   key={group.id}
+                  draggable={group.fixtures.length > 0}
+                  onDragStart={(event) => {
+                    // E1: arrastar o grupo para um fader cria um Group Master.
+                    event.dataTransfer.setData(GROUP_MIME, String(group.id));
+                    event.dataTransfer.effectAllowed = "copy";
+                  }}
                   onClick={(event) =>
                     onToggleGroup(
                       group.id,
@@ -394,7 +404,7 @@ export function Pools({
             {colors.map((palette) => (
               <button
                 key={palette.id}
-                onClick={() => onApplyPalette(palette.id)}
+                onClick={(event) => onApplyPalette(palette.id, event.shiftKey)}
                 onContextMenu={(event) => openPaletteMenu(event, palette)}
                 title={`${palette.name || "cor"} (aplicar nos selecionados) · clique direito para ações`}
                 aria-label={`Cor ${palette.name || palette.id}`}
@@ -423,7 +433,7 @@ export function Pools({
             {positions.map((palette) => (
               <button
                 key={palette.id}
-                onClick={() => onApplyPalette(palette.id)}
+                onClick={(event) => onApplyPalette(palette.id, event.shiftKey)}
                 onContextMenu={(event) => openPaletteMenu(event, palette)}
                 title={`${palette.type} · aplicar nos selecionados · clique direito para ações`}
                 className="h-[30px] truncate rounded-md border border-line bg-control px-2.5 text-left text-[10px] tracking-[0.06em] text-ink-label uppercase hover:border-hover"
@@ -476,6 +486,17 @@ export function Pools({
           label={`Paleta ${paletteMenu.payload.name || paletteMenu.payload.id}`}
           items={[
             { label: "Editar…", onSelect: () => setEditingPalette(paletteMenu.payload) },
+            {
+              label: "MIDI Learn…",
+              disabled: !midi?.available,
+              onSelect: () =>
+                midi?.learn({ kind: "palette", id: paletteMenu.payload.id }),
+            },
+            {
+              label: "Limpar MIDI",
+              disabled: !midi?.available,
+              onSelect: () => midi?.clear({ kind: "palette", id: paletteMenu.payload.id }),
+            },
             {
               label: "Apagar",
               danger: true,

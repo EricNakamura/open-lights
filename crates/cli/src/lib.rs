@@ -1919,6 +1919,7 @@ fn apply_edit_with_dirs(
             slot,
             function,
             mode,
+            group,
         } => {
             let mode = match mode {
                 openlights_protocol::schema::ConsoleFaderMode::Intensity => {
@@ -1930,8 +1931,17 @@ fn apply_edit_with_dirs(
                 openlights_protocol::schema::ConsoleFaderMode::Speed => {
                     openlights_engine::workspace::ConsoleFaderMode::Speed
                 }
+                openlights_protocol::schema::ConsoleFaderMode::Group => {
+                    openlights_engine::workspace::ConsoleFaderMode::Group
+                }
+                openlights_protocol::schema::ConsoleFaderMode::SpeedMaster => {
+                    openlights_engine::workspace::ConsoleFaderMode::SpeedMaster
+                }
+                openlights_protocol::schema::ConsoleFaderMode::SizeMaster => {
+                    openlights_engine::workspace::ConsoleFaderMode::SizeMaster
+                }
             };
-            match edit::console_set_fader(workspace, slot, function, mode) {
+            match edit::console_set_fader(workspace, slot, function, mode, group) {
                 Ok(()) => {
                     timer.reload_console_faders(workspace);
                     timer.set_project_dirty(true);
@@ -1940,9 +1950,122 @@ fn apply_edit_with_dirs(
                 Err(edit_error) => error(edit_error.to_string()),
             }
         }
+        EditRequest::ConsoleStoreToFader {
+            page_id,
+            fader_index,
+            mode,
+            name_hint,
+            values,
+            effect,
+        } => {
+            // Direct Store (E1): Merge/Overwrite reescrevem a cena já vinculada
+            // ao fader; CreateNew (ou fader vazio) cria outra.
+            let existing = match mode {
+                openlights_protocol::schema::ConsoleStoreMode::CreateNew => None,
+                _ => edit::console_fader_scene(workspace, fader_index),
+            };
+            let id = match existing {
+                Some(id) => {
+                    if mode == openlights_protocol::schema::ConsoleStoreMode::Overwrite {
+                        let _ = edit::scene_clear_values(workspace, id);
+                    }
+                    id
+                }
+                None => {
+                    let name = name_hint
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|name| !name.is_empty())
+                        .map(str::to_string)
+                        .unwrap_or_else(|| smart_scene_name(workspace, &values));
+                    edit::scene_create(workspace, &name)
+                }
+            };
+            for &(fixture, channel, value) in &values {
+                let _ = edit::scene_set_value(workspace, id, fixture, channel, value);
+            }
+            timer.reload_scene(&function_element(workspace, id));
+
+            // E7: com efeito inline, o fader recebe a Collection (Scene + EFX).
+            let mut bind_id = id;
+            let mut efx_id = None;
+            if let Some(effect) = &effect {
+                let name = function_name(workspace, id);
+                let efx = edit::efx_create(workspace, &format!("{name} · Efeito"));
+                let algorithm = match effect.kind.as_str() {
+                    "figure8" => "Eight",
+                    "tilt_sine" => "Line2",
+                    "pan_sweep" => "Line",
+                    _ => "Circle",
+                };
+                let _ = edit::efx_set_property(workspace, efx, "Algorithm", algorithm);
+                let size = (effect.size.clamp(0.0, 100.0) / 100.0 * 127.0).round();
+                let _ = edit::efx_set_property(workspace, efx, "Width", &size.to_string());
+                let _ = edit::efx_set_property(workspace, efx, "Height", &size.to_string());
+                let duration = if effect.speed > 0.0 {
+                    (10000.0 / effect.speed).round().max(100.0) as u32
+                } else {
+                    10000
+                };
+                let _ = edit::efx_set_property(workspace, efx, "Duration", &duration.to_string());
+                let _ = edit::efx_set_property(
+                    workspace,
+                    efx,
+                    "StartOffset",
+                    &effect.phase.round().to_string(),
+                );
+                if !effect.direction.is_empty() {
+                    let _ = edit::efx_set_property(workspace, efx, "Direction", &effect.direction);
+                }
+                let mut fixtures: Vec<u32> = Vec::new();
+                for (fixture, _, _) in &values {
+                    if !fixtures.contains(fixture) {
+                        fixtures.push(*fixture);
+                    }
+                }
+                for fixture in fixtures {
+                    let _ = edit::efx_add_fixture(workspace, efx, fixture, 0);
+                }
+                timer.reload_efx(&function_element(workspace, efx));
+                let collection = edit::collection_create(workspace, &name, &[id, efx]);
+                timer.reload_collection(&function_element(workspace, collection));
+                bind_id = collection;
+                efx_id = Some(efx);
+            }
+
+            let bound = edit::console_set_fader(
+                workspace,
+                fader_index,
+                Some(bind_id),
+                openlights_engine::workspace::ConsoleFaderMode::Intensity,
+                None,
+            )
+            .is_ok();
+            // Também vincula à célula da página quando ela está vazia.
+            if let Some(page) = page_id {
+                if edit::console_cell_function(workspace, page, fader_index).is_none() {
+                    let _ = edit::console_set_cell(workspace, page, fader_index, Some(bind_id));
+                }
+            }
+            timer.reload_console_faders(workspace);
+            timer.programmer_clear_values();
+            timer.set_project_dirty(true);
+            let mut events = vec![functions_list(timer), scene_state(timer, id)];
+            if let Some(efx) = efx_id {
+                if let Some(template) = timer.efx_template(efx) {
+                    events.push(openlights_protocol::dispatch::efx_state(template));
+                }
+            }
+            if bound {
+                events.push(console_list(workspace, timer));
+            }
+            events.push(programmer_state(timer));
+            events
+        }
         EditRequest::ProgrammerStore {
             name,
             values,
+            effect,
             page,
             slot,
         } => {
@@ -1958,14 +2081,66 @@ fn apply_edit_with_dirs(
                 }
                 None => edit::scene_create(workspace, &name),
             };
-            for (fixture, channel, value) in values {
-                let _ = edit::scene_set_value(workspace, id, fixture, channel, value);
+            for (fixture, channel, value) in &values {
+                let _ = edit::scene_set_value(workspace, id, *fixture, *channel, *value);
             }
-            let bound = existing.is_none() && bind_console_cell(workspace, page, slot, id);
             timer.reload_scene(&function_element(workspace, id));
+
+            // E7: com efeito inline, empacota Scene + EFX numa Collection.
+            let mut bind_id = id;
+            let mut efx_id = None;
+            if let Some(effect) = &effect {
+                let efx = edit::efx_create(workspace, &format!("{name} · Efeito"));
+                let algorithm = match effect.kind.as_str() {
+                    "figure8" => "Eight",
+                    "tilt_sine" => "Line2",
+                    "pan_sweep" => "Line",
+                    _ => "Circle",
+                };
+                let _ = edit::efx_set_property(workspace, efx, "Algorithm", algorithm);
+                let size = (effect.size.clamp(0.0, 100.0) / 100.0 * 127.0).round();
+                let _ = edit::efx_set_property(workspace, efx, "Width", &size.to_string());
+                let _ = edit::efx_set_property(workspace, efx, "Height", &size.to_string());
+                let duration = if effect.speed > 0.0 {
+                    (10000.0 / effect.speed).round().max(100.0) as u32
+                } else {
+                    10000
+                };
+                let _ = edit::efx_set_property(workspace, efx, "Duration", &duration.to_string());
+                let _ = edit::efx_set_property(
+                    workspace,
+                    efx,
+                    "StartOffset",
+                    &effect.phase.round().to_string(),
+                );
+                if !effect.direction.is_empty() {
+                    let _ = edit::efx_set_property(workspace, efx, "Direction", &effect.direction);
+                }
+                let mut fixtures: Vec<u32> = Vec::new();
+                for (fixture, _, _) in &values {
+                    if !fixtures.contains(fixture) {
+                        fixtures.push(*fixture);
+                    }
+                }
+                for fixture in fixtures {
+                    let _ = edit::efx_add_fixture(workspace, efx, fixture, 0);
+                }
+                timer.reload_efx(&function_element(workspace, efx));
+                let collection = edit::collection_create(workspace, &name, &[id, efx]);
+                timer.reload_collection(&function_element(workspace, collection));
+                bind_id = collection;
+                efx_id = Some(efx);
+            }
+
+            let bound = existing.is_none() && bind_console_cell(workspace, page, slot, bind_id);
             timer.programmer_clear_values();
             timer.set_project_dirty(true);
             let mut events = vec![functions_list(timer), scene_state(timer, id)];
+            if let Some(efx) = efx_id {
+                if let Some(template) = timer.efx_template(efx) {
+                    events.push(openlights_protocol::dispatch::efx_state(template));
+                }
+            }
             if bound {
                 events.push(console_list(workspace, timer));
             }
@@ -1986,6 +2161,37 @@ fn apply_edit_with_dirs(
             vec![
                 functions_list(timer),
                 scene_state(timer, scene),
+                programmer_state(timer),
+            ]
+        }
+        EditRequest::ProgrammerUpdateActive {
+            target,
+            values,
+            merge,
+        } => {
+            if !merge {
+                let _ = edit::scene_clear_values(workspace, target);
+            }
+            for &(fixture, channel, value) in &values {
+                let _ = edit::scene_set_value(workspace, target, fixture, channel, value);
+            }
+            timer.reload_scene(&function_element(workspace, target));
+            // A cena atualizada vira a nova base do programmer (staged esvazia).
+            let scene_values: Vec<(u32, u32, u8)> = timer
+                .scene_template(target)
+                .map(|scene| {
+                    scene
+                        .values()
+                        .iter()
+                        .map(|value| (value.fixture, value.channel, value.value))
+                        .collect()
+                })
+                .unwrap_or_default();
+            timer.programmer_commit_active(target, &scene_values);
+            timer.set_project_dirty(true);
+            vec![
+                functions_list(timer),
+                scene_state(timer, target),
                 programmer_state(timer),
             ]
         }
@@ -2036,6 +2242,7 @@ fn apply_edit_with_dirs(
             page,
             slot,
         } => dmx_dump(workspace, timer, &name, nonzero_only, universe, page, slot),
+        EditRequest::ConsoleBootstrap => console_bootstrap(workspace, timer),
         EditRequest::SceneWizardGenerate {
             groups,
             categories,
@@ -2341,6 +2548,16 @@ fn fixtures_list(timer: &MasterTimer) -> Event {
                                 .collect();
                         }
                         mods
+                    })
+                    .collect(),
+                invert: [fixture.invert.0, fixture.invert.1, fixture.invert.2],
+                position: timer.doc.fixture_position(fixture.id),
+                attributes: fixture
+                    .attributes()
+                    .into_iter()
+                    .map(|entry| openlights_protocol::schema::FixtureAttributeInfo {
+                        attribute: entry.attribute.as_str().to_string(),
+                        channel: entry.msb,
                     })
                     .collect(),
             })
@@ -2739,6 +2956,300 @@ fn function_name(workspace: &Workspace, id: u32) -> String {
         .and_then(|function| function.element.attr("Name"))
         .unwrap_or_default()
         .to_string()
+}
+
+/// Nome "inteligente" do Direct Store (E1): o grupo que contém toda a seleção
+/// (ou a primeira fixture) + um contador livre (`<base> #N`).
+fn smart_scene_name(workspace: &Workspace, values: &[(u32, u32, u8)]) -> String {
+    let mut fixtures: Vec<u32> = Vec::new();
+    for &(fixture, _, _) in values {
+        if !fixtures.contains(&fixture) {
+            fixtures.push(fixture);
+        }
+    }
+    let group_name = workspace
+        .engine
+        .fixture_groups
+        .iter()
+        .find(|group| {
+            let members: Vec<u32> = group
+                .children_named("Head")
+                .filter_map(|head| head.attr("Fixture").and_then(|value| value.parse().ok()))
+                .collect();
+            !members.is_empty() && fixtures.iter().all(|fixture| members.contains(fixture))
+        })
+        .and_then(|group| group.child("Name"))
+        .map(|name| name.text().trim().to_string())
+        .filter(|name| !name.is_empty());
+    let base = group_name.unwrap_or_else(|| {
+        fixtures
+            .first()
+            .and_then(|fixture| {
+                workspace
+                    .engine
+                    .fixtures
+                    .iter()
+                    .find(|candidate| candidate.id() == *fixture)
+                    .and_then(|candidate| candidate.element.child("Name"))
+                    .map(|name| name.text().trim().to_string())
+            })
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| "Look".to_string())
+    });
+    let mut counter = 1;
+    loop {
+        let candidate = format!("{base} #{counter}");
+        if !workspace
+            .engine
+            .functions
+            .iter()
+            .any(|function| function.element.attr("Name") == Some(candidate.as_str()))
+        {
+            return candidate;
+        }
+        counter += 1;
+    }
+}
+
+/// Auto-bootstrap pós-patch (E6): grupos, paletas e bancada idempotentes.
+fn console_bootstrap(workspace: &mut Workspace, timer: &mut MasterTimer) -> Vec<Event> {
+    use openlights_engine::fixture_features::Attribute;
+
+    let fixtures: Vec<(u32, String)> = workspace
+        .engine
+        .fixtures
+        .iter()
+        .map(|fixture| {
+            (
+                fixture.id(),
+                fixture
+                    .element
+                    .child("Model")
+                    .map(|model| model.text().trim().to_string())
+                    .unwrap_or_default(),
+            )
+        })
+        .collect();
+    if fixtures.is_empty() {
+        return vec![Event::Error {
+            command: "console.bootstrap".into(),
+            reason: "nenhuma fixture patchada".into(),
+        }];
+    }
+
+    let has_group = |workspace: &Workspace, name: &str| {
+        workspace.engine.fixture_groups.iter().any(|group| {
+            group
+                .child("Name")
+                .map(|child| child.text().trim() == name)
+                .unwrap_or(false)
+        })
+    };
+    let group_id_by_name = |workspace: &Workspace, name: &str| -> Option<u32> {
+        workspace
+            .engine
+            .fixture_groups
+            .iter()
+            .find(|group| {
+                group
+                    .child("Name")
+                    .map(|child| child.text().trim() == name)
+                    .unwrap_or(false)
+            })
+            .and_then(|group| group.attr("ID"))
+            .and_then(|value| value.parse().ok())
+    };
+
+    let mut main_groups: Vec<u32> = Vec::new();
+    let all_ids: Vec<u32> = fixtures.iter().map(|(id, _)| *id).collect();
+    if !has_group(workspace, "All Fixtures") {
+        let id = edit::group_create(workspace, "All Fixtures");
+        let _ = edit::group_set_fixtures(workspace, id, &all_ids);
+    }
+    if let Some(id) = group_id_by_name(workspace, "All Fixtures") {
+        main_groups.push(id);
+    }
+
+    let mut models: Vec<String> = Vec::new();
+    for (_, model) in &fixtures {
+        if !model.is_empty() && !models.contains(model) {
+            models.push(model.clone());
+        }
+    }
+    for model in &models {
+        if !has_group(workspace, model) {
+            let ids: Vec<u32> = fixtures
+                .iter()
+                .filter(|(_, candidate)| candidate == model)
+                .map(|(id, _)| *id)
+                .collect();
+            let id = edit::group_create(workspace, model);
+            let _ = edit::group_set_fixtures(workspace, id, &ids);
+        }
+        if let Some(id) = group_id_by_name(workspace, model) {
+            main_groups.push(id);
+        }
+    }
+
+    if fixtures.len() >= 2 {
+        for (name, odd) in [("Odd", true), ("Even", false)] {
+            if !has_group(workspace, name) {
+                let ids: Vec<u32> = fixtures
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, _)| (*index % 2 == 0) == odd)
+                    .map(|(_, (id, _))| *id)
+                    .collect();
+                let id = edit::group_create(workspace, name);
+                let _ = edit::group_set_fixtures(workspace, id, &ids);
+            }
+        }
+    }
+
+    // Atributos presentes no rig (só cria paletas que o rig suporta).
+    let mut attributes: Vec<Attribute> = Vec::new();
+    for fixture in timer.doc.fixtures() {
+        for entry in fixture.attributes() {
+            if !attributes.contains(&entry.attribute) {
+                attributes.push(entry.attribute);
+            }
+        }
+    }
+    let has = |attribute: Attribute| attributes.contains(&attribute);
+    let palette_exists =
+        |workspace: &Workspace, kind: &str, name: &str| {
+            workspace.engine.palettes.iter().any(|palette| {
+                palette.attr("Type") == Some(kind) && palette.attr("Name") == Some(name)
+            })
+        };
+
+    let has_color = has(Attribute::Red)
+        || has(Attribute::Green)
+        || has(Attribute::Blue)
+        || has(Attribute::Cyan)
+        || has(Attribute::Magenta)
+        || has(Attribute::Yellow);
+    let colors: [(&str, &str, Attribute); 8] = [
+        ("Branco", "#FFFFFF", Attribute::White),
+        ("Quente", "#FFB46B", Attribute::Amber),
+        ("Frio", "#B4D2FF", Attribute::Ctb),
+        ("Vermelho", "#FF0000", Attribute::Red),
+        ("Verde", "#00FF00", Attribute::Green),
+        ("Azul", "#0000FF", Attribute::Blue),
+        ("Magenta", "#FF00FF", Attribute::Magenta),
+        ("UV", "#7A00FF", Attribute::Uv),
+    ];
+    for (name, value, attribute) in colors {
+        if !has_color && attribute != Attribute::White {
+            continue;
+        }
+        if attribute != Attribute::White && !has(attribute) {
+            continue;
+        }
+        if !palette_exists(workspace, "Color", name) {
+            edit::palette_create(workspace, "Color", name, value);
+        }
+    }
+
+    if has(Attribute::Pan) || has(Attribute::Tilt) {
+        for (name, value) in [
+            ("Center", "180,135"),
+            ("Front", "180,45"),
+            ("Up", "180,225"),
+            ("Crossed", "90,135"),
+            ("Fan Out", "180,135"),
+        ] {
+            if !palette_exists(workspace, "PanTilt", name) {
+                edit::palette_create(workspace, "PanTilt", name, value);
+            }
+        }
+    }
+
+    if has(Attribute::Strobe) {
+        for (name, value) in [
+            ("Open", 0.0),
+            ("Strobe Slow", 20.0),
+            ("Strobe Med", 50.0),
+            ("Strobe Fast", 80.0),
+        ] {
+            if !palette_exists(workspace, "Beam", name) {
+                edit::palette_create_with_attributes(
+                    workspace,
+                    "Beam",
+                    name,
+                    &[("Strobe".into(), value)],
+                );
+            }
+        }
+    }
+
+    // Bancada: Group Masters dos grupos principais + Speed/Size Masters.
+    let occupied: Vec<u32> = workspace
+        .engine
+        .console_faders
+        .as_ref()
+        .map(|block| {
+            block
+                .children_named("Fader")
+                .filter_map(|fader| fader.attr("Slot").and_then(|value| value.parse().ok()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let existing_groups: Vec<u32> = workspace
+        .engine
+        .console_faders
+        .as_ref()
+        .map(|block| {
+            block
+                .children_named("Fader")
+                .filter(|fader| fader.attr("Mode") == Some("group"))
+                .filter_map(|fader| fader.attr("Group").and_then(|value| value.parse().ok()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut slot = 0u32;
+    for group in main_groups.iter().take(6) {
+        if existing_groups.contains(group) {
+            continue;
+        }
+        while occupied.contains(&slot) {
+            slot += 1;
+        }
+        if slot >= 6 {
+            break;
+        }
+        let _ = edit::console_set_fader(
+            workspace,
+            slot,
+            None,
+            openlights_engine::workspace::ConsoleFaderMode::Group,
+            Some(*group),
+        );
+        slot += 1;
+    }
+    for (mode, preferred) in [
+        (
+            openlights_engine::workspace::ConsoleFaderMode::SpeedMaster,
+            6u32,
+        ),
+        (
+            openlights_engine::workspace::ConsoleFaderMode::SizeMaster,
+            7u32,
+        ),
+    ] {
+        if !occupied.contains(&preferred) {
+            let _ = edit::console_set_fader(workspace, preferred, None, mode, None);
+        }
+    }
+
+    timer.reload_fixture_groups(workspace);
+    timer.reload_console_faders(workspace);
+    timer.set_project_dirty(true);
+    vec![
+        groups_list(timer, workspace),
+        palettes_list(workspace),
+        console_list(workspace, timer),
+    ]
 }
 
 fn functions_list(timer: &MasterTimer) -> Event {
@@ -3433,6 +3944,7 @@ mod tests {
             EditRequest::ProgrammerStore {
                 name: "Outro nome".into(),
                 values: vec![(0, 1, 250), (0, 2, 30)],
+                effect: None,
                 page: Some(0),
                 slot: Some(3),
             },
@@ -3523,6 +4035,7 @@ mod tests {
                 slot: 0,
                 function: Some(scene),
                 mode: openlights_protocol::schema::ConsoleFaderMode::Temp,
+                group: None,
             },
             &mut workspace,
             &mut timer,
@@ -3539,7 +4052,7 @@ mod tests {
             .expect("console.list");
         assert_eq!(faders.len(), 1);
         assert_eq!(faders[0].slot, 0);
-        assert_eq!(faders[0].function, scene);
+        assert_eq!(faders[0].function, Some(scene));
         assert_eq!(
             faders[0].mode,
             openlights_protocol::schema::ConsoleFaderMode::Temp
@@ -3561,6 +4074,7 @@ mod tests {
                 slot: 0,
                 function: None,
                 mode: openlights_protocol::schema::ConsoleFaderMode::Temp,
+                group: None,
             },
             &mut workspace,
             &mut timer,
@@ -3570,6 +4084,253 @@ mod tests {
         );
         assert!(workspace.engine.console_faders.is_none());
         assert!(timer.console_faders().is_empty());
+    }
+
+    /// E1: Direct Store cria a cena, vincula ao fader e limpa o programmer.
+    #[test]
+    fn console_store_to_fader_creates_scene_binds_and_clears_programmer() {
+        let mut workspace = legacy_workspace();
+        let mut defs = FixtureDefCache::new();
+        let scripts = ScriptCache::default();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+        timer.programmer_set_value(0, 1, 200).unwrap();
+        let before = workspace.engine.functions.len();
+
+        let events = apply_edit(
+            EditRequest::ConsoleStoreToFader {
+                page_id: None,
+                fader_index: 0,
+                mode: openlights_protocol::schema::ConsoleStoreMode::CreateNew,
+                name_hint: Some("Look Teste".into()),
+                values: vec![(0, 1, 200)],
+                effect: None,
+            },
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
+
+        assert_eq!(workspace.engine.functions.len(), before + 1);
+        let scene = workspace
+            .engine
+            .functions
+            .iter()
+            .find(|function| function.element.attr("Name") == Some("Look Teste"))
+            .expect("cena criada")
+            .id();
+        let fader = &timer.console_faders()[0];
+        assert_eq!(fader.slot, 0);
+        assert_eq!(fader.function, scene);
+        assert_eq!(
+            fader.mode,
+            openlights_engine::workspace::ConsoleFaderMode::Intensity
+        );
+        assert!(timer.programmer_values().is_empty());
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::SceneState { .. }))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::ConsoleList { .. }))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::ProgrammerState { .. }))
+        );
+
+        let saved = workspace.save();
+        assert!(saved.contains(&format!(
+            "<Fader Slot=\"0\" Function=\"{scene}\" Mode=\"intensity\"/>"
+        )));
+        assert_eq!(Workspace::load(&saved).unwrap().save(), saved); // R1
+    }
+
+    /// E6: auto-bootstrap cria grupos, paletas e bancada de forma idempotente.
+    #[test]
+    fn console_bootstrap_creates_groups_palettes_and_bank_idempotently() {
+        let xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine>\
+<InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>0</ID><Name>Par 1</Name><Universe>0</Universe><Address>0</Address><Channels>6</Channels></Fixture>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>1</ID><Name>Par 2</Name><Universe>0</Universe><Address>6</Address><Channels>6</Channels></Fixture>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>2</ID><Name>Par 3</Name><Universe>0</Universe><Address>12</Address><Channels>6</Channels></Fixture>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>3</ID><Name>Par 4</Name><Universe>0</Universe><Address>18</Address><Channels>6</Channels></Fixture>\
+</Engine></Workspace>";
+        let mut workspace = Workspace::load(xml).unwrap();
+        let mut defs = FixtureDefCache::new();
+        defs.insert(
+            ("Generic".into(), "MiniLED".into()),
+            FixtureDef::load(include_str!("../../engine/testdata/Generic-MiniLED.qxf")).unwrap(),
+        );
+        let scripts = ScriptCache::default();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+
+        let events = apply_edit(
+            EditRequest::ConsoleBootstrap,
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::GroupsList { .. }))
+        );
+        let group = |name: &str| {
+            workspace.engine.fixture_groups.iter().any(|group| {
+                group
+                    .child("Name")
+                    .map(|child| child.text().trim() == name)
+                    .unwrap_or(false)
+            })
+        };
+        assert!(group("All Fixtures"));
+        assert!(group("MiniLED"));
+        assert!(group("Odd"));
+        assert!(group("Even"));
+        let palette = |name: &str| {
+            workspace
+                .engine
+                .palettes
+                .iter()
+                .any(|palette| palette.attr("Name") == Some(name))
+        };
+        assert!(palette("Branco"));
+        assert!(palette("Vermelho"));
+        assert!(palette("Open"));
+        assert!(
+            timer
+                .console_faders()
+                .iter()
+                .any(|fader| fader.mode == openlights_engine::workspace::ConsoleFaderMode::Group)
+        );
+        assert!(
+            timer
+                .console_faders()
+                .iter()
+                .any(|fader| fader.mode
+                    == openlights_engine::workspace::ConsoleFaderMode::SpeedMaster)
+        );
+        assert!(
+            timer
+                .console_faders()
+                .iter()
+                .any(|fader| fader.mode
+                    == openlights_engine::workspace::ConsoleFaderMode::SizeMaster)
+        );
+
+        // Idempotente: rodar de novo não duplica nada.
+        let groups = workspace.engine.fixture_groups.len();
+        let palettes = workspace.engine.palettes.len();
+        let faders = timer.console_faders().len();
+        apply_edit(
+            EditRequest::ConsoleBootstrap,
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
+        assert_eq!(workspace.engine.fixture_groups.len(), groups);
+        assert_eq!(workspace.engine.palettes.len(), palettes);
+        assert_eq!(timer.console_faders().len(), faders);
+    }
+
+    /// E7: STORE com efeito inline empacota Scene + EFX numa Collection.
+    #[test]
+    fn programmer_store_with_effect_creates_collection() {
+        let mut workspace = legacy_workspace();
+        let mut defs = FixtureDefCache::new();
+        let scripts = ScriptCache::default();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+        apply_edit(
+            EditRequest::ProgrammerStore {
+                name: "Look Mov".into(),
+                values: vec![(0, 1, 200)],
+                effect: Some(openlights_engine::programmer::ProgrammerEffect {
+                    kind: "circle".into(),
+                    size: 100.0,
+                    speed: 1.0,
+                    phase: 0.0,
+                    direction: "Forward".into(),
+                }),
+                page: None,
+                slot: None,
+            },
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
+        let collection = workspace
+            .engine
+            .functions
+            .iter()
+            .find(|function| {
+                function.kind == openlights_engine::workspace::FunctionKind::Collection
+                    && function.element.attr("Name") == Some("Look Mov")
+            })
+            .expect("collection criada");
+        assert_eq!(collection.element.children_named("Step").count(), 2);
+        let efx = workspace
+            .engine
+            .functions
+            .iter()
+            .find(|function| {
+                function.kind == openlights_engine::workspace::FunctionKind::Efx
+                    && function.element.attr("Name") == Some("Look Mov · Efeito")
+            })
+            .expect("EFX criado");
+        assert_eq!(
+            efx.element.child("Algorithm").map(|child| child.text()),
+            Some("Circle".into())
+        );
+        assert!(timer.start_function(collection.id()));
+    }
+
+    /// E1: UPDATE rápido grava na cena alvo e a cena rodando recebe os valores.
+    #[test]
+    fn programmer_update_active_writes_target_and_clears_staged() {
+        let mut workspace = legacy_workspace();
+        let mut defs = FixtureDefCache::new();
+        let scripts = ScriptCache::default();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+        let scene = workspace
+            .engine
+            .functions
+            .iter()
+            .find(|function| function.kind == openlights_engine::workspace::FunctionKind::Scene)
+            .unwrap()
+            .id();
+        timer.start_function(scene);
+        timer.programmer_set_value(0, 1, 77).unwrap();
+
+        apply_edit(
+            EditRequest::ProgrammerUpdateActive {
+                target: scene,
+                values: vec![(0, 1, 77)],
+                merge: true,
+            },
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
+
+        let saved = workspace.save();
+        assert!(saved.contains("1,77"));
+        assert!(timer.programmer_values().is_empty());
+        assert_eq!(timer.programmer().origin(), Some(scene));
+        assert_eq!(timer.active_edit_target(), Some(scene));
     }
 
     #[test]
@@ -4134,6 +4895,7 @@ mod tests {
             EditRequest::ProgrammerStore {
                 name: "Nova".into(),
                 values: vec![(0, 1, 200)],
+                effect: None,
                 page: Some(0),
                 slot: Some(2),
             },

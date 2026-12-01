@@ -120,6 +120,7 @@ export function SetupScreen({
         onOpen={() => void openProjectFile(client, state.projectPath, () => setOpenProject(true))}
         onNew={newShow}
         onScenes={openSceneWizard}
+        onBootstrap={() => client.send({ cmd: "console.bootstrap" })}
       />
 
       <div className="flex min-h-0 flex-1">

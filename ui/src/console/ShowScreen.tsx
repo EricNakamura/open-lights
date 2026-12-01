@@ -6,8 +6,9 @@
 //! **por modo** — no EDIT ela começa menor para as 3 linhas de playback caberem.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { EngineClient } from "../protocol";
+import type { EngineClient, FixtureInfo } from "../protocol";
 import { AppStore } from "../store";
+import { BUSK_TIMINGS, buskFadeMs, type BuskTiming } from "../lib/music";
 import { Bank } from "./bank/Bank";
 import { useConsole, type ConsoleMode } from "./ConsoleContext";
 import { ProgrammerDrawer } from "./drawer/ProgrammerDrawer";
@@ -15,6 +16,7 @@ import { PlaybackGrid } from "./grid/PlaybackGrid";
 import { EfxEditor } from "./modals/EfxEditor";
 import { MatrixEditor } from "./modals/MatrixEditor";
 import { Pools } from "./pools/Pools";
+import { StageView } from "./stage/StageView";
 import { StatusBar } from "./StatusBar";
 
 const BANK_MIN = 160;
@@ -42,11 +44,30 @@ export function ShowScreen({
   client: EngineClient;
 }) {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  const { mode, storeArmed, setStoreArmed, shortcutMode } = useConsole();
+  const {
+    mode,
+    storeArmed,
+    setStoreArmed,
+    shortcutMode,
+    updateArmed,
+    setUpdateArmed,
+    walkActive,
+    setWalkActive,
+  } = useConsole();
   const blind = state.blind;
   const [bankHeight, setBankHeight] = useState(() => storedBankHeight(mode));
   const [matrixEditor, setMatrixEditor] = useState<number | null>(null);
   const [efxEditor, setEfxEditor] = useState<number | null>(null);
+  const [buskTiming, setBuskTiming] = useState<BuskTiming>("beat");
+  const [buskManualMs, setBuskManualMs] = useState(500);
+  const buskMs = buskFadeMs(buskTiming, state.bpm, buskManualMs);
+  const [walkList, setWalkList] = useState<number[]>([]);
+  const [walkIndex, setWalkIndex] = useState(0);
+  const [stageOpen, setStageOpen] = useState(false);
+  const [stageHeight, setStageHeight] = useState(200);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const walkFixture =
+    state.fixtures.find((fixture) => fixture.id === walkList[walkIndex]) ?? null;
   const drag = useRef<{ y: number; start: number } | null>(null);
 
   // Cada modo lembra a própria altura (o EDIT começa menor).
@@ -64,6 +85,77 @@ export function ShowScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.functions, client]);
 
+  // Walk (E5): guarda a seleção ao ligar e limpa o programmer ao sair.
+  useEffect(() => {
+    if (!walkActive) return;
+    setWalkList(state.programmer.selection);
+    setWalkIndex(0);
+    return () => {
+      client.send({ cmd: "programmer.clear" });
+      client.send({ cmd: "programmer.clear_selection" });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [walkActive]);
+
+  // Walk: acende o focado (dimmer 100%, branco, pan/tilt 50%) e apaga os demais.
+  useEffect(() => {
+    if (!walkActive || walkList.length === 0) return;
+    const index = Math.min(walkIndex, walkList.length - 1);
+    const focused = walkList[index];
+    const others = walkList.filter((id) => id !== focused);
+    if (others.length > 0) {
+      client.send({ cmd: "programmer.select", fixtures: others, toggle: false });
+      client.send({ cmd: "programmer.set_dimmer", value: 0 });
+    }
+    client.send({ cmd: "programmer.select", fixtures: [focused], toggle: false });
+    client.send({ cmd: "programmer.set_dimmer", value: 255 });
+    client.send({ cmd: "programmer.set_color", red: 255, green: 255, blue: 255, white: 255 });
+    client.send({ cmd: "programmer.set_pan_tilt", pan: 50, tilt: 50 });
+  }, [walkActive, walkIndex, walkList, client]);
+
+  // Walk: ←/→ percorrem, Esc sai.
+  useEffect(() => {
+    if (!walkActive) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setWalkActive(false);
+        return;
+      }
+      if (event.key === "ArrowRight") {
+        event.preventDefault();
+        setWalkIndex((index) => Math.min(index + 1, Math.max(0, walkList.length - 1)));
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        setWalkIndex((index) => Math.max(index - 1, 0));
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [walkActive, walkList.length, setWalkActive]);
+
+  // Stage View (E8): assina todos os universos com a gaveta aberta.
+  useEffect(() => {
+    if (!stageOpen) return;
+    const channels = Array.from({ length: Math.max(1, state.universes) }, (_, index) => index);
+    client.send({ cmd: "subscribe", channels, channels_hz: 25 });
+    return () => client.send({ cmd: "subscribe", channels: [], channels_hz: 25 });
+  }, [stageOpen, state.universes, client]);
+
+  // Tecla V abre/fecha a gaveta (fora de inputs/modais).
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key !== "v" && event.key !== "V") return;
+      const target = event.target as HTMLElement | null;
+      if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+      if (rootRef.current?.querySelector("[data-modal]")) return;
+      event.preventDefault();
+      setStageOpen((open) => !open);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const clampBank = (value: number) => Math.max(BANK_MIN, Math.min(BANK_MAX, value));
   const commitBank = (value: number) => {
     const clamped = clampBank(value);
@@ -75,7 +167,21 @@ export function ShowScreen({
   // passam a refletir só ele); Shift/Cmd/Ctrl somam o grupo à seleção.
   const toggleGroup = (id: number, additive: boolean) =>
     client.send({ cmd: "programmer.select", groups: [id], toggle: additive });
-  const applyPalette = (id: number) => client.send({ cmd: "programmer.apply_palette", id });
+  // E2: no LIVE (STORE desarmado, sem BLIND e sem Shift) a paleta aplica ao
+  // vivo com o fade musical; no EDIT/STORE/BLIND/Shift carrega na edição.
+  const applyPalette = (id: number, shift: boolean) => {
+    const live = mode === "live" && !storeArmed && !blind && !shift;
+    if (live) {
+      client.send({
+        cmd: "palette.apply",
+        palette_id: id,
+        fixture_ids: state.programmer.selection,
+        fade_ms: buskMs,
+      });
+    } else {
+      client.send({ cmd: "programmer.apply_palette", id });
+    }
+  };
   const selected = state.programmer.selection.length;
   const addGroup = (name: string, fixtures: number[]) =>
     client.send({ cmd: "group.create", name, fixtures });
@@ -88,7 +194,7 @@ export function ShowScreen({
   );
 
   return (
-    <div className="flex h-full min-h-0">
+    <div ref={rootRef} className="flex h-full min-h-0">
       <Pools
         groups={state.groups}
         fixtures={state.fixtures}
@@ -115,6 +221,91 @@ export function ShowScreen({
           blind ? "border-danger" : mode === "edit" ? "border-edit" : "border-transparent"
         }`}
       >
+        <div className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-4 py-1">
+          <button
+            type="button"
+            onClick={() => setStageOpen((open) => !open)}
+            aria-expanded={stageOpen}
+            title="Stage View 2D (tecla V)"
+            className={`h-[22px] cursor-pointer rounded border px-2 text-[9px] font-medium tracking-[0.08em] uppercase ${
+              stageOpen
+                ? "border-edit bg-edit/20 text-edit"
+                : "border-line bg-control text-ink-label hover:border-hover"
+            }`}
+          >
+            {stageOpen ? "▾ Stage" : "▸ Stage"}
+          </button>
+          {stageOpen && (
+            <input
+              type="range"
+              min={160}
+              max={320}
+              value={stageHeight}
+              aria-label="Altura do Stage View"
+              onChange={(event) => setStageHeight(Number(event.target.value))}
+              className="h-1 w-24 accent-edit"
+            />
+          )}
+        </div>
+        {stageOpen && (
+          <StageView
+            fixtures={state.fixtures}
+            universeValues={state.universeValues}
+            selection={state.programmer.selection}
+            onSelect={(ids) =>
+              client.send({ cmd: "programmer.select", fixtures: ids, toggle: false })
+            }
+            blind={blind}
+            height={stageHeight}
+          />
+        )}
+        {walkActive && walkFixture && (
+          <WalkBar
+            fixture={walkFixture}
+            index={walkIndex}
+            total={walkList.length}
+            onPrev={() => setWalkIndex((index) => Math.max(index - 1, 0))}
+            onNext={() =>
+              setWalkIndex((index) => Math.min(index + 1, walkList.length - 1))
+            }
+            onInvert={(axis) => {
+              const [pan, tilt, swap] = walkFixture.invert ?? [false, false, false];
+              client.send({
+                cmd: "fixture.set_invert",
+                id: walkFixture.id,
+                pan: axis === "pan" ? !pan : pan,
+                tilt: axis === "tilt" ? !tilt : tilt,
+                swap: axis === "swap" ? !swap : swap,
+              });
+            }}
+            onExit={() => setWalkActive(false)}
+          />
+        )}
+        <BuskBar
+          timing={buskTiming}
+          onTiming={setBuskTiming}
+          manualMs={buskManualMs}
+          onManualMs={setBuskManualMs}
+          fadeMs={buskMs}
+          bpm={state.bpm}
+          live={mode === "live" && !storeArmed && !blind}
+        />
+        {updateArmed && (
+          <UpdateBanner
+            name={
+              state.functions.find(
+                (fn) =>
+                  fn.id ===
+                  (state.programmer.activeEditTarget ?? state.programmer.origin),
+              )?.name ?? "cena ativa"
+            }
+            onConfirm={() => {
+              client.send({ cmd: "programmer.update_active", merge: true });
+              setUpdateArmed(false);
+            }}
+            onCancel={() => setUpdateArmed(false)}
+          />
+        )}
         <div className="min-h-0 flex-1 overflow-y-auto">
           <PlaybackGrid
             functions={state.functions}
@@ -178,6 +369,9 @@ export function ShowScreen({
           functions={state.functions}
           client={client}
           height={bankHeight}
+          storeArmed={storeArmed}
+          hasProgrammer={state.programmer.values.length > 0}
+          onStored={() => setStoreArmed(false)}
         />
         {mode === "edit" ? (
           <ProgrammerDrawer store={store} client={client} />
@@ -221,6 +415,197 @@ export function ShowScreen({
           onClose={() => setMatrixEditor(null)}
         />
       )}
+    </div>
+  );
+}
+
+/// Popover compacto do Walk (E5): aparelho focado, navegação e correções de
+/// Pan/Tilt em um clique.
+function WalkBar({
+  fixture,
+  index,
+  total,
+  onPrev,
+  onNext,
+  onInvert,
+  onExit,
+}: {
+  fixture: FixtureInfo;
+  index: number;
+  total: number;
+  onPrev: () => void;
+  onNext: () => void;
+  onInvert: (axis: "pan" | "tilt" | "swap") => void;
+  onExit: () => void;
+}) {
+  const [pan, tilt, swap] = fixture.invert ?? [false, false, false];
+  return (
+    <div
+      role="status"
+      aria-label="Walk"
+      className="flex shrink-0 items-center gap-2 border-b border-edit bg-edit/10 px-4 py-1.5"
+    >
+      <span className="text-[9px] tracking-[0.1em] text-edit uppercase">Walk</span>
+      <button
+        type="button"
+        onClick={onPrev}
+        disabled={index === 0}
+        aria-label="Aparelho anterior"
+        className="h-6 w-6 cursor-pointer rounded border border-line text-[10px] text-ink-label disabled:opacity-40"
+      >
+        ‹
+      </button>
+      <span className="font-mono text-[10px] text-ink">
+        {index + 1}/{total}
+      </span>
+      <button
+        type="button"
+        onClick={onNext}
+        disabled={index >= total - 1}
+        aria-label="Próximo aparelho"
+        className="h-6 w-6 cursor-pointer rounded border border-line text-[10px] text-ink-label disabled:opacity-40"
+      >
+        ›
+      </button>
+      <span className="min-w-0 truncate text-[10px] tracking-[0.06em] text-ink uppercase">
+        {fixture.name} · Univ {fixture.universe + 1} · Addr {String(fixture.address + 1).padStart(3, "0")}
+      </span>
+      <span className="flex-1" />
+      <button
+        type="button"
+        aria-pressed={pan}
+        onClick={() => onInvert("pan")}
+        className={`h-6 cursor-pointer rounded border px-2 text-[9px] font-medium tracking-[0.06em] uppercase ${
+          pan ? "border-edit bg-edit/20 text-edit" : "border-line text-ink-label"
+        }`}
+      >
+        Invert Pan
+      </button>
+      <button
+        type="button"
+        aria-pressed={tilt}
+        onClick={() => onInvert("tilt")}
+        className={`h-6 cursor-pointer rounded border px-2 text-[9px] font-medium tracking-[0.06em] uppercase ${
+          tilt ? "border-edit bg-edit/20 text-edit" : "border-line text-ink-label"
+        }`}
+      >
+        Invert Tilt
+      </button>
+      <button
+        type="button"
+        aria-pressed={swap}
+        onClick={() => onInvert("swap")}
+        className={`h-6 cursor-pointer rounded border px-2 text-[9px] font-medium tracking-[0.06em] uppercase ${
+          swap ? "border-edit bg-edit/20 text-edit" : "border-line text-ink-label"
+        }`}
+      >
+        Swap P/T
+      </button>
+      <button
+        type="button"
+        onClick={onExit}
+        className="h-6 cursor-pointer rounded border border-line px-2 text-[9px] font-medium tracking-[0.06em] text-ink-label uppercase hover:border-hover"
+      >
+        Sair
+      </button>
+    </div>
+  );
+}
+
+/// Barra compacta de busk (E2): presets de tempo musical + modo Manual. Fica
+/// no topo da área de trabalho, sem criar painel novo.
+function BuskBar({
+  timing,
+  onTiming,
+  manualMs,
+  onManualMs,
+  fadeMs,
+  bpm,
+  live,
+}: {
+  timing: BuskTiming;
+  onTiming: (timing: BuskTiming) => void;
+  manualMs: number;
+  onManualMs: (ms: number) => void;
+  fadeMs: number;
+  bpm: number;
+  live: boolean;
+}) {
+  return (
+    <div
+      aria-label="Busk de paletas"
+      className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-4 py-1.5"
+    >
+      <span className="text-[9px] tracking-[0.1em] text-dim uppercase">Busk</span>
+      <div className="flex items-center gap-[3px] rounded-md border border-line bg-field p-[2px]">
+        {BUSK_TIMINGS.map((entry) => (
+          <button
+            key={entry.value}
+            type="button"
+            aria-pressed={timing === entry.value}
+            onClick={() => onTiming(entry.value)}
+            className={`h-[22px] cursor-pointer rounded px-2 text-[9px] font-medium tracking-[0.06em] uppercase ${
+              timing === entry.value ? "bg-track text-ink" : "text-dim hover:text-muted"
+            }`}
+          >
+            {entry.label}
+          </button>
+        ))}
+      </div>
+      {timing === "manual" && (
+        <input
+          type="number"
+          min={0}
+          step={50}
+          value={manualMs}
+          aria-label="Fade manual (ms)"
+          onChange={(event) => onManualMs(Number(event.target.value) || 0)}
+          className="h-[22px] w-[70px] rounded border border-line bg-control px-1.5 font-mono text-[10px] text-ink"
+        />
+      )}
+      <span className="font-mono text-[10px] text-accent">{fadeMs} ms</span>
+      <span className="text-[9px] text-dim">
+        {live ? "LIVE · clique aplica com fade" : "EDIT · clique carrega no programmer"}
+        {bpm > 0 ? ` · ${bpm} BPM` : " · BPM 0 (120)"}
+      </span>
+    </div>
+  );
+}
+
+/// Banner do UPDATE rápido (E1): a tecla U arma o alvo; Enter confirma e Esc
+/// cancela. Fica no topo da área de trabalho, sem criar painel novo.
+function UpdateBanner({
+  name,
+  onConfirm,
+  onCancel,
+}: {
+  name: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      role="status"
+      aria-label="Confirmar update"
+      className="flex shrink-0 items-center gap-2 border-b border-edit bg-edit/10 px-4 py-1.5"
+    >
+      <span className="text-[10px] tracking-[0.06em] text-edit uppercase">
+        Update: {name} — Enter p/ confirmar, Esc p/ cancelar
+      </span>
+      <button
+        type="button"
+        onClick={onConfirm}
+        className="h-6 cursor-pointer rounded bg-edit px-2 text-[9px] font-medium tracking-[0.08em] text-app uppercase"
+      >
+        Confirmar
+      </button>
+      <button
+        type="button"
+        onClick={onCancel}
+        className="h-6 cursor-pointer rounded border border-line px-2 text-[9px] font-medium tracking-[0.08em] text-ink-label uppercase hover:border-hover"
+      >
+        Cancelar
+      </button>
     </div>
   );
 }

@@ -12,9 +12,10 @@ use crate::layout;
 use crate::schema::{
     AttributeInfo, AttributePageInfo, AttributeValueInfo, ChaserStepInfo, ColorInfo, Command,
     ConsoleCellInfo, ConsoleFaderInfo, ConsoleFaderMode, ConsolePageInfo, CueLook, DialValue,
-    EngineMode, Event, FixtureInfo, FrameValue, FunctionInfo, FunctionStatus, GroupInfo, GroupSize,
-    MatricksDirection, MatricksInfo, PaletteInfo, ProgrammerFixtureValues, ProgrammerValue,
-    ProjectInfo, PropertyInfo, SceneValueInfo, SpeeddialAction, UniversePatchInfo, WidgetValue,
+    EngineMode, Event, FixtureAttributeInfo, FixtureInfo, FrameValue, FunctionInfo, FunctionStatus,
+    GroupInfo, GroupSize, MatricksDirection, MatricksInfo, PaletteInfo, ProgrammerEffectInfo,
+    ProgrammerFixtureValues, ProgrammerValue, ProjectInfo, PropertyInfo, SceneValueInfo,
+    SpeeddialAction, UniversePatchInfo, WidgetValue,
 };
 
 /// Contexto de projeto do despachante: os elementos crus (só a UI lê) e o caminho.
@@ -241,12 +242,25 @@ pub enum EditRequest {
     ConsoleSetShortcuts {
         shortcuts: Vec<crate::schema::ConsoleShortcutInfo>,
     },
-    /// Atribui/limpa um fader de playback do console.
+    /// Atribui/limpa um fader de playback do console (ou um Group Master).
     ConsoleSetFader {
         slot: u32,
         function: Option<u32>,
         mode: ConsoleFaderMode,
+        group: Option<u32>,
     },
+    /// Direct Store (E1): grava o programmer numa cena e vincula ao fader.
+    /// Com `effect`, o host empacota Scene + EFX numa Collection (E7).
+    ConsoleStoreToFader {
+        page_id: Option<u32>,
+        fader_index: u32,
+        mode: crate::schema::ConsoleStoreMode,
+        name_hint: Option<String>,
+        values: Vec<(u32, u32, u8)>,
+        effect: Option<openlights_engine::programmer::ProgrammerEffect>,
+    },
+    /// Auto-bootstrap pós-patch (E6): grupos, paletas e bancada.
+    ConsoleBootstrap,
     /// Wizard de cenas: o host monta/atualiza as cenas por grupo, as páginas
     /// por categoria e as RGBMatrix animadas.
     SceneWizardGenerate {
@@ -263,9 +277,11 @@ pub enum EditRequest {
         content: String,
     },
     /// STORE do console: cria a cena com os valores staged do programmer.
+    /// Com `effect`, o host empacota Scene + EFX numa Collection (E7).
     ProgrammerStore {
         name: String,
         values: Vec<(u32, u32, u8)>,
+        effect: Option<openlights_engine::programmer::ProgrammerEffect>,
         page: Option<u32>,
         slot: Option<u32>,
     },
@@ -295,6 +311,12 @@ pub enum EditRequest {
     ProgrammerUpdate {
         scene: u32,
         values: Vec<(u32, u32, u8)>,
+    },
+    /// UPDATE rápido (E1): grava os valores staged na cena ativa/alvo.
+    ProgrammerUpdateActive {
+        target: u32,
+        values: Vec<(u32, u32, u8)>,
+        merge: bool,
     },
     PatchSetOutput {
         universe: u32,
@@ -365,6 +387,11 @@ pub fn apply_command_ctx(
                         id: *id,
                         running: true,
                     });
+                    // E1: a cena disparada vira o alvo do UPDATE rápido; a UI
+                    // precisa do `active_edit_target` novo.
+                    if timer.active_edit_target() == Some(*id) {
+                        events.push(programmer_state(timer));
+                    }
                 } else {
                     error(&mut events, format!("função {id} não existe"));
                 }
@@ -975,6 +1002,24 @@ pub fn apply_command_ctx(
                 }));
             }
         }
+        Command::FixtureSetInvert {
+            id,
+            pan,
+            tilt,
+            swap,
+        } => {
+            if timer.set_fixture_invert(*id, *pan, *tilt, *swap) {
+                let fixtures = timer
+                    .doc
+                    .fixtures()
+                    .iter()
+                    .map(|fixture| fixture_info(fixture, &timer.doc))
+                    .collect();
+                events.push(Event::FixturesList { fixtures });
+            } else {
+                error(&mut events, format!("fixture {id} não existe"));
+            }
+        }
         Command::QueryGroups => {
             let groups = context
                 .fixture_groups
@@ -1088,8 +1133,13 @@ pub fn apply_command_ctx(
             slot,
             function,
             mode,
+            group,
         } => {
-            if let Some(function) = function {
+            if *mode == ConsoleFaderMode::Group {
+                if group.is_none() {
+                    error(&mut events, "Group Master precisa de um grupo".into());
+                }
+            } else if let Some(function) = function {
                 if !timer
                     .function_info()
                     .iter()
@@ -1106,6 +1156,32 @@ pub fn apply_command_ctx(
                     slot: *slot,
                     function: *function,
                     mode: *mode,
+                    group: *group,
+                }));
+            }
+        }
+        Command::ConsoleStoreToFader {
+            page_id,
+            fader_index,
+            mode,
+            name_hint,
+        } => {
+            let values = timer.programmer_values();
+            if values.is_empty() {
+                error(&mut events, "programmer vazio: nada para gravar".into());
+            } else if *fader_index >= 8 {
+                error(
+                    &mut events,
+                    format!("fader {fader_index} fora da bancada (0–7)"),
+                );
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::ConsoleStoreToFader {
+                    page_id: *page_id,
+                    fader_index: *fader_index,
+                    mode: *mode,
+                    name_hint: name_hint.clone(),
+                    values,
+                    effect: timer.programmer_effect().cloned(),
                 }));
             }
         }
@@ -1118,6 +1194,15 @@ pub fn apply_command_ctx(
             } else {
                 error(&mut events, format!("fader {slot} não está configurado"));
             }
+        }
+        Command::ConsoleFaderFlash { slot, active } => {
+            match timer.console_fader_flash(*slot, *active) {
+                Some(value) => events.push(Event::ConsoleFader { slot: *slot, value }),
+                None => error(&mut events, format!("fader {slot} não está configurado")),
+            }
+        }
+        Command::ConsoleBootstrap => {
+            context.request = Some(ProjectRequest::Edit(EditRequest::ConsoleBootstrap));
         }
         Command::ConsoleGenerateScenes {
             groups,
@@ -1274,6 +1359,31 @@ pub fn apply_command_ctx(
                 }
             }
         }
+        Command::PaletteApply {
+            palette_id,
+            fixture_ids,
+            fade_ms,
+        } => {
+            let palette = context
+                .palettes
+                .iter()
+                .filter_map(Palette::from_element)
+                .find(|palette| palette.id == *palette_id);
+            match palette {
+                None => error(&mut events, format!("paleta {palette_id} não existe")),
+                Some(palette) => {
+                    let fixtures: Vec<u32> = if fixture_ids.is_empty() {
+                        timer.programmer().selection().to_vec()
+                    } else {
+                        fixture_ids.clone()
+                    };
+                    match timer.programmer_apply_palette_live(&palette, &fixtures, *fade_ms) {
+                        Ok(()) => events.push(programmer_state(timer)),
+                        Err(reason) => error(&mut events, reason),
+                    }
+                }
+            }
+        }
         Command::ProgrammerClear => {
             timer.programmer_clear_values();
             events.push(programmer_state(timer));
@@ -1339,6 +1449,26 @@ pub fn apply_command_ctx(
             timer.programmer_set_pan_tilt(*pan, *tilt);
             events.push(programmer_state(timer));
         }
+        Command::ProgrammerSetEffect {
+            kind,
+            size,
+            speed,
+            phase,
+            direction,
+        } => {
+            timer.programmer_set_effect(openlights_engine::programmer::ProgrammerEffect {
+                kind: kind.clone(),
+                size: *size,
+                speed: *speed,
+                phase: *phase,
+                direction: direction.clone(),
+            });
+            events.push(programmer_state(timer));
+        }
+        Command::ProgrammerClearEffect => {
+            timer.programmer_clear_effect();
+            events.push(programmer_state(timer));
+        }
         Command::ProgrammerStore { name, page, slot } => {
             let values = timer.programmer_values();
             if values.is_empty() {
@@ -1347,6 +1477,7 @@ pub fn apply_command_ctx(
                 context.request = Some(ProjectRequest::Edit(EditRequest::ProgrammerStore {
                     name: name.clone(),
                     values,
+                    effect: timer.programmer_effect().cloned(),
                     page: *page,
                     slot: *slot,
                 }));
@@ -1361,6 +1492,20 @@ pub fn apply_command_ctx(
                 context.request = Some(ProjectRequest::Edit(EditRequest::ProgrammerUpdate {
                     scene,
                     values,
+                }));
+            }
+            Err(reason) => error(&mut events, reason),
+        },
+        Command::ProgrammerUpdateActive {
+            target_function_id,
+            merge,
+        } => match timer.programmer_update_active(*target_function_id, *merge) {
+            Ok((target, values)) => {
+                events.push(programmer_state(timer));
+                context.request = Some(ProjectRequest::Edit(EditRequest::ProgrammerUpdateActive {
+                    target,
+                    values,
+                    merge: *merge,
                 }));
             }
             Err(reason) => error(&mut events, reason),
@@ -1547,45 +1692,63 @@ pub fn apply_command_ctx(
                 .doc
                 .fixtures()
                 .iter()
-                .map(|fixture| FixtureInfo {
-                    id: fixture.id,
-                    name: fixture.name.clone(),
-                    universe: fixture.universe,
-                    address: fixture.address,
-                    channels: fixture.channels as u32,
-                    mode: fixture.mode.clone(),
-                    manufacturer: fixture.manufacturer.clone(),
-                    model: fixture.model.clone(),
-                    modifiers: fixture
-                        .channel_info
-                        .iter()
-                        .map(|info| {
-                            let group = match info.group {
-                                openlights_engine::channel_preset::Group::Pan => "Pan:",
-                                openlights_engine::channel_preset::Group::Tilt => "Tilt:",
-                                openlights_engine::channel_preset::Group::Intensity => "Dimmer:",
-                                _ => "",
-                            };
-                            let mut mods: Vec<String> = info
-                                .modifiers
-                                .iter()
-                                .map(|modifier| format!("{modifier:?}"))
-                                .collect();
-                            if !group.is_empty() && !mods.is_empty() {
-                                mods = mods
-                                    .into_iter()
-                                    .map(|modifier| format!("{group}{modifier}"))
-                                    .collect();
-                            }
-                            mods
-                        })
-                        .collect(),
-                })
+                .map(|fixture| fixture_info(fixture, &timer.doc))
                 .collect();
             events.push(Event::FixturesList { fixtures });
         }
     }
     events
+}
+
+/// `RuntimeFixture` → `FixtureInfo` (patch, modificadores, Walk e Stage View).
+fn fixture_info(
+    fixture: &openlights_engine::doc::RuntimeFixture,
+    doc: &openlights_engine::doc::Doc,
+) -> FixtureInfo {
+    FixtureInfo {
+        id: fixture.id,
+        name: fixture.name.clone(),
+        universe: fixture.universe,
+        address: fixture.address,
+        channels: fixture.channels as u32,
+        mode: fixture.mode.clone(),
+        manufacturer: fixture.manufacturer.clone(),
+        model: fixture.model.clone(),
+        modifiers: fixture
+            .channel_info
+            .iter()
+            .map(|info| {
+                let group = match info.group {
+                    openlights_engine::channel_preset::Group::Pan => "Pan:",
+                    openlights_engine::channel_preset::Group::Tilt => "Tilt:",
+                    openlights_engine::channel_preset::Group::Intensity => "Dimmer:",
+                    _ => "",
+                };
+                let mut mods: Vec<String> = info
+                    .modifiers
+                    .iter()
+                    .map(|modifier| format!("{modifier:?}"))
+                    .collect();
+                if !group.is_empty() && !mods.is_empty() {
+                    mods = mods
+                        .into_iter()
+                        .map(|modifier| format!("{group}{modifier}"))
+                        .collect();
+                }
+                mods
+            })
+            .collect(),
+        invert: [fixture.invert.0, fixture.invert.1, fixture.invert.2],
+        position: doc.fixture_position(fixture.id),
+        attributes: fixture
+            .attributes()
+            .into_iter()
+            .map(|entry| FixtureAttributeInfo {
+                attribute: entry.attribute.as_str().to_string(),
+                channel: entry.msb,
+            })
+            .collect(),
+    }
 }
 
 /// `<ConsolePage>` crus → informação do protocolo (issue 12). Slots sem célula
@@ -1674,11 +1837,15 @@ pub fn console_faders_info(timer: &MasterTimer) -> Vec<ConsoleFaderInfo> {
         .iter()
         .map(|fader| ConsoleFaderInfo {
             slot: fader.slot,
-            function: fader.function,
+            function: fader.group.is_none().then_some(fader.function),
+            group: fader.group,
             mode: match fader.mode {
                 EngineFaderMode::Intensity => ConsoleFaderMode::Intensity,
                 EngineFaderMode::Temp => ConsoleFaderMode::Temp,
                 EngineFaderMode::Speed => ConsoleFaderMode::Speed,
+                EngineFaderMode::Group => ConsoleFaderMode::Group,
+                EngineFaderMode::SpeedMaster => ConsoleFaderMode::SpeedMaster,
+                EngineFaderMode::SizeMaster => ConsoleFaderMode::SizeMaster,
             },
             value: fader.value,
         })
@@ -1729,6 +1896,16 @@ pub fn programmer_state(timer: &MasterTimer) -> Event {
             })
             .collect(),
         origin: timer.programmer().origin(),
+        active_edit_target: timer.active_edit_target(),
+        effect: timer
+            .programmer_effect()
+            .map(|effect| ProgrammerEffectInfo {
+                kind: effect.kind.clone(),
+                size: effect.size,
+                speed: effect.speed,
+                phase: effect.phase,
+                direction: effect.direction.clone(),
+            }),
         blind: timer.programmer_blind(),
         fixture_values: timer
             .programmer_fixture_values()
@@ -2922,6 +3099,7 @@ mod tests {
             Some(ProjectRequest::Edit(EditRequest::ProgrammerStore {
                 name: "Nova".into(),
                 values: vec![(0, 2, 255), (0, 3, 128), (0, 4, 0)],
+                effect: None,
                 page: None,
                 slot: None,
             }))
@@ -3071,6 +3249,117 @@ mod tests {
                 .iter()
                 .any(|event| matches!(event, Event::Error { .. }))
         );
+    }
+
+    /// E1: UPDATE rápido resolve a última cena disparada e o Direct Store vira
+    /// pedido tipado (com validação de fader e programmer vazio).
+    #[test]
+    fn programmer_update_active_and_store_to_fader_requests() {
+        let mut timer = make_timer(
+            "<Function ID=\"0\" Type=\"Scene\" Name=\"A\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,200</FixtureVal></Function>",
+            "",
+        );
+        let mut context = DispatchContext::default();
+
+        // Sem cena ativa e sem programmer → error.
+        let events = apply_command_ctx(
+            &Command::ProgrammerUpdateActive {
+                target_function_id: None,
+                merge: true,
+            },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
+        assert_eq!(context.request, None);
+
+        // Dispara a cena (operador) e stage um valor → o alvo é a cena ativa.
+        timer.start_function(0);
+        apply_command_ctx(
+            &Command::ProgrammerSetValue {
+                fixture: 0,
+                channel: 0,
+                value: 123,
+            },
+            &mut timer,
+            &mut context,
+            1,
+        );
+        context.request = None;
+        let events = apply_command_ctx(
+            &Command::ProgrammerUpdateActive {
+                target_function_id: None,
+                merge: true,
+            },
+            &mut timer,
+            &mut context,
+            2,
+        );
+        assert!(events.iter().any(|event| matches!(
+            event,
+            Event::ProgrammerState {
+                active_edit_target: Some(0),
+                ..
+            }
+        )));
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::ProgrammerUpdateActive {
+                target: 0,
+                values: vec![(0, 0, 123)],
+                merge: true,
+            }))
+        );
+
+        // Direct Store com valores staged → pedido tipado.
+        context.request = None;
+        apply_command_ctx(
+            &Command::ConsoleStoreToFader {
+                page_id: None,
+                fader_index: 0,
+                mode: crate::schema::ConsoleStoreMode::CreateNew,
+                name_hint: None,
+            },
+            &mut timer,
+            &mut context,
+            3,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::ConsoleStoreToFader {
+                page_id: None,
+                fader_index: 0,
+                mode: crate::schema::ConsoleStoreMode::CreateNew,
+                name_hint: None,
+                values: vec![(0, 0, 123)],
+                effect: None,
+            }))
+        );
+
+        // Fader fora da bancada → error (sem pedido).
+        context.request = None;
+        let events = apply_command_ctx(
+            &Command::ConsoleStoreToFader {
+                page_id: None,
+                fader_index: 9,
+                mode: crate::schema::ConsoleStoreMode::Merge,
+                name_hint: None,
+            },
+            &mut timer,
+            &mut context,
+            4,
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
+        assert_eq!(context.request, None);
     }
 
     #[test]
@@ -3442,6 +3731,7 @@ mod tests {
                 slot: 1,
                 function: Some(0),
                 mode: crate::schema::ConsoleFaderMode::Speed,
+                group: None,
             },
             &mut timer,
             &mut context,
@@ -3453,6 +3743,7 @@ mod tests {
                 slot: 1,
                 function: Some(0),
                 mode: crate::schema::ConsoleFaderMode::Speed,
+                group: None,
             }))
         );
     }

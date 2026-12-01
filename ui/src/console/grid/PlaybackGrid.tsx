@@ -43,6 +43,7 @@ import { BatchBar } from "./BatchBar";
 import { consoleSlots } from "./slots";
 import { unbindFunctions } from "./unbind";
 import { TOTAL } from "./constants";
+import { FUNCTION_MIME } from "./drag";
 
 export function PlaybackGrid({
   functions,
@@ -530,6 +531,12 @@ function SceneCell({
       data-running={running}
       data-selected={selected}
       data-function-id={fn.id}
+      draggable
+      onDragStart={(event) => {
+        // E1: arrastar a célula para um fader da bancada vincula direto.
+        event.dataTransfer.setData(FUNCTION_MIME, String(fn.id));
+        event.dataTransfer.effectAllowed = "copy";
+      }}
       aria-pressed={selected}
       aria-label={`${fn.kind === "Scene" ? "Cena" : "Função"} ${number} ${fn.name}`}
       title={
@@ -605,7 +612,11 @@ function SceneCell({
       } ${assigned ? "outline outline-edit" : ""}`}
     >
       <span className="flex items-center justify-between gap-1">
-        <span className="font-mono text-[9px]" style={{ color: accent }}>
+        <span
+          title="Arraste a célula para um fader da bancada"
+          className="cursor-grab font-mono text-[9px]"
+          style={{ color: accent }}
+        >
           {number}
         </span>
         {shortcut && (

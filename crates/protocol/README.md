@@ -67,6 +67,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `programmer.set_value` | `fixture, channel, value` | Valor cru no canal relativo da fixture |
 | `programmer.reset_value` | `fixture, channel?` | Solta um canal (ou todos da fixture) |
 | `programmer.apply_palette` | `id` | Aplica a paleta nos selecionados (Dimmer/Color/Pan/Tilt/PanTilt/Shutter/Gobo/Zoom) |
+| `palette.apply` | `palette_id, fixture_ids[]?, fade_ms?` | Busk ao vivo (E2): aplica a paleta nos `fixture_ids` (vazio = seleção) com crossfade de `fade_ms` (0 = snap) na camada do programmer |
 | `palette.create` | `palette_type, name, value` | Cria paleta no pool (issue 21); reemite `palettes.list` |
 | `palette.capture` | `group, name` | Captura os atributos do grupo na seleção como preset (nativo do fork quando cabe; `<AttributeValues>` quando não; ADR-0005) |
 | `palette.rename` | `id, name` | Renomeia a paleta |
@@ -79,6 +80,9 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `programmer.store` | `name, page?, slot?` | Cria uma `Scene` nova com os valores staged e limpa o programmer; `page`+`slot` vinculam à célula do console |
 | `programmer.load_scene` | `id` | Carrega a cena no programmer para edição: valores staged, seleção = fixtures da cena e a origem fica rastreada (issue 13) |
 | `programmer.update` | — | UPDATE: grava na cena carregada só os canais alterados desde o load; a cena segue carregada |
+| `programmer.update_active` | `target_function_id?, merge?` | UPDATE rápido (E1): grava os valores staged na cena alvo (explícita → carregada → última cena disparada); `merge` (padrão `true`) mantém os canais fora do programmer e `false` limpa a cena antes |
+| `programmer.set_effect` | `kind, size?, speed?, phase?, direction?` | Efeito inline (E7): Circle/Figure 8/Tilt Sine/Pan Sweep/Dimmer Sine/Sparkle/Color Pulse; o STORE empacota Scene + EFX numa Collection |
+| `programmer.clear_effect` | — | Remove o efeito inline do programmer |
 | `programmer.blind` | `on` | Blind de edição (issue 20): a camada do programmer não sai no cálculo; cenas/sliders seguem |
 
 ### Grupos e patch
@@ -96,6 +100,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `fixture.set_patch` | `id, universe?, address?, name?` | Patch/nome (endereço 0-based; sobreposição é permitida) |
 | `fixture.set_mode` | `id, mode` | Troca o modo da definição |
 | `fixture.replace` | `id, manufacturer, model, mode` | Substitui a definição/modo mantendo ID, nome e patch; remapeia as cenas por grupo/cor e emite `fixtures.list` |
+| `fixture.set_invert` | `id, pan?, tilt?, swap?` | Walk (E5): inverte Pan/Tilt e/ou troca os eixos em runtime (não grava no `.qxw`); reemite `fixtures.list` |
 | `fixture_def.import` | `filename, content` | Importa um `.qxf` (conteúdo cru; grava no diretório de definições e recarrega o catálogo — issue 17) |
 | `fixture_def.delete` | `manufacturer, model` | Apaga o `.qxf` do `--fixtures` (recusa se houver fixtures patchadas com ele) |
 | `fixture_def.save` | `def{source?, manufacturer, model, type_name, channels[], modes[]}` | Grava a definição editada no diretório `--fixtures` (sobrescreve o `source`), recarrega o catálogo e re-instancia o runtime |
@@ -139,8 +144,11 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `console.set_cell` | `page, slot, function?` | Vincula/limpa o slot da página à função (bloco `<ConsolePage>` do `.qxw`; issue 12) |
 | `console.add_page` | — | Cria uma página de console vazia com o próximo id (issue 34); reemite `console.list` |
 | `console.set_shortcuts` | `shortcuts[{key, function}]` | Substitui o mapa de atalhos do console no `<ConsoleShortcuts>` do `.qxw` (vazio remove); reemite `console.list` |
-| `console.set_fader` | `slot, function?, mode: intensity\|temp\|speed` | Atribui/limpa um fader de playback no `<ConsoleFaders>` do `.qxw`; `temp` só aceita cena e `speed` cena/matriz; reemite `console.list` |
+| `console.set_fader` | `slot, function?, mode: intensity\|temp\|speed\|group\|speed_master\|size_master, group?` | Atribui/limpa um fader de playback no `<ConsoleFaders>` do `.qxw`; `temp` só aceita cena, `speed` cena/matriz, `group` exige `group` (Group Master) e `speed_master`/`size_master` são masters globais (E3); reemite `console.list` |
 | `console.fader_value` | `slot, value: 0–255` | Move um fader de playback (runtime; não grava o projeto) → `console.fader` |
+| `console.fader_flash` | `slot, active` | Flash/bump momentâneo (E3): `active` sobe a 255 e guarda o valor; `false` restaura → `console.fader` |
+| `console.store_to_fader` | `page_id?, fader_index, mode: merge\|overwrite\|create_new, name_hint?` | Direct Store (E1): grava o programmer numa cena e vincula ao fader da bancada; `merge`/`overwrite` agem sobre a cena já vinculada e `create_new` sempre cria outra; `page_id` também vincula à célula vazia. Reemite `functions.list`, `scene.state`, `console.list` e `programmer.state` |
+| `console.bootstrap` | — | Auto-bootstrap pós-patch (E6): cria **All Fixtures**, um grupo por modelo, Odd/Even, paletas de cor/posição/beam suportadas pelo rig e a bancada (Group Masters + Speed/Size Masters) de forma idempotente; reemite `groups.list`, `palettes.list` e `console.list` |
 | `console.generate_scenes` | `groups[], categories[] (dimmer\|color\|move\|strobe\|matrix), matrix_scripts[]?, brighten?, create_groups?` | Wizard de cenas: cria/atualiza as cenas por grupo, as páginas nomeadas por categoria e as RGBMatrix animadas; `brighten` acende o dimmer nas cenas de cor/strobo/matriz e `create_groups` cria Palco/Frente/Aéreo/Piso quando não há grupos. Reemite `groups.list`, `functions.list` e `console.list` |
 
 ### Consultas (`is_read_only: true` — observadores podem)
@@ -206,9 +214,9 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `groups.list` | `groups[{id, name, fixtures[], size{x,y}, master}]` |
 | `group.master` | `id, value` |
 | `palettes.list` | `palettes[{id, type, name, value}]` (valor cru; `#rrggbb`/`#rrggbbwwaauv`) |
-| `programmer.state` | `selection[], values[{fixture, channel, value}], origin` (id da cena carregada ou `null`), `blind` (issue 20), `fixture_values[{fixture, dimmer, red, green, blue, white, pan, tilt}]` (valores semânticos do drawer — pan/tilt em graus; `null` = a fixture não tem o canal ou não há valor; issue 30), `attribute_pages[{group, attributes[{attribute, label, unit, values[{fixture, head, value}]}]}]` (páginas por feature group só com os atributos da seleção; `unit` = `degrees`/`percent`) |
+| `programmer.state` | `selection[], values[{fixture, channel, value}], origin` (id da cena carregada ou `null`), `active_edit_target` (última cena disparada pelo operador — alvo do UPDATE rápido, E1), `effect` (efeito inline do E7 ou `null`), `blind` (issue 20), `fixture_values[{fixture, dimmer, red, green, blue, white, pan, tilt}]` (valores semânticos do drawer — pan/tilt em graus; `null` = a fixture não tem o canal ou não há valor; issue 30), `attribute_pages[{group, attributes[{attribute, label, unit, values[{fixture, head, value}]}]}]` (páginas por feature group só com os atributos da seleção; `unit` = `degrees`/`percent`) |
 | `locate.state` | `fixtures[]` |
-| `console.list` | `pages[{id, name, cells[{slot, function}]}]` (slots 0-based; ausente = célula vazia; `name` é a extensão do wizard, vazio = página numerada), `shortcuts[{key, function}]` (atalhos de teclado do console), `faders[{slot, function, mode, value}]` (faders de playback; `value` é runtime) |
+| `console.list` | `pages[{id, name, cells[{slot, function}]}]` (slots 0-based; ausente = célula vazia; `name` é a extensão do wizard, vazio = página numerada), `shortcuts[{key, function}]` (atalhos de teclado do console), `faders[{slot, function, group, mode, value}]` (faders de playback; `function` é `null` em Group Master, `group` só no modo `group`; `value` é runtime) |
 | `console.fader` | `slot, value` (movimento de um fader de playback) |
 | `scene_wizard.state` | `fixtures`, `without_def[]` (sem `.qxf`), `ungrouped[]`, `groups[{id, name, fixtures, looks[{category, name}], matrix, without_def[]}]`, `suggested_groups[]` (quando não há grupos), `scripts[]` (RGBMatrix disponíveis em `--scripts`) |
 | `output.state` | `outputs[{universe, transmitting, hz}]` (status real das saídas, ~1 Hz — issue 18) |

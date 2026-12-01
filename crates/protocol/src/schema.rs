@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::layout::WidgetInfo;
 
+fn default_true() -> bool {
+    true
+}
+
 /// Modos do Doc (`doc.cpp:345-375`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -225,6 +229,18 @@ pub enum Command {
         model: String,
         mode: String,
     },
+    /// Walk (E5): inverte Pan/Tilt e/ou troca os eixos em runtime (não grava
+    /// no `.qxw`); reemite `fixtures.list`.
+    #[serde(rename = "fixture.set_invert")]
+    FixtureSetInvert {
+        id: u32,
+        #[serde(default)]
+        pan: bool,
+        #[serde(default)]
+        tilt: bool,
+        #[serde(default)]
+        swap: bool,
+    },
     /// Grupos de fixture (pool GRUPOS do console).
     #[serde(rename = "query.groups")]
     QueryGroups,
@@ -269,16 +285,40 @@ pub enum Command {
     /// Substitui o mapa de atalhos do console (tecla → função).
     #[serde(rename = "console.set_shortcuts")]
     ConsoleSetShortcuts { shortcuts: Vec<ConsoleShortcutInfo> },
-    /// Atribui (ou limpa, `function: null`) um fader de playback.
+    /// Atribui (ou limpa, `function: null`) um fader de playback. `group`
+    /// configura um Group Master (modo `group`; E1).
     #[serde(rename = "console.set_fader")]
     ConsoleSetFader {
         slot: u32,
         function: Option<u32>,
         mode: ConsoleFaderMode,
+        #[serde(default)]
+        group: Option<u32>,
     },
     /// Move um fader de playback (runtime; 0–255).
     #[serde(rename = "console.fader_value")]
     ConsoleFaderValue { slot: u32, value: u8 },
+    /// Flash/bump momentâneo de um fader (E3): sobe a 255 no press e restaura
+    /// no release.
+    #[serde(rename = "console.fader_flash")]
+    ConsoleFaderFlash { slot: u32, active: bool },
+    /// Direct Store (E1): grava o programmer numa cena e vincula ao fader da
+    /// bancada em um passo. `Merge`/`Overwrite` agem sobre a cena já vinculada
+    /// ao fader; `CreateNew` sempre cria outra. `page_id` (opcional) também
+    /// vincula a cena à célula `(page_id, fader_index)` quando ela está vazia.
+    #[serde(rename = "console.store_to_fader")]
+    ConsoleStoreToFader {
+        #[serde(default)]
+        page_id: Option<u32>,
+        fader_index: u32,
+        mode: ConsoleStoreMode,
+        #[serde(default)]
+        name_hint: Option<String>,
+    },
+    /// Auto-bootstrap pós-patch (E6): cria grupos, paletas e a página 1 da
+    /// bancada (Group Masters + Speed/Size Masters) de forma idempotente.
+    #[serde(rename = "console.bootstrap")]
+    ConsoleBootstrap,
     /// Gera as cenas do wizard por grupo (categorias escolhidas); o host
     /// atualiza/cria cenas, páginas e matrizes animadas.
     #[serde(rename = "console.generate_scenes")]
@@ -318,6 +358,16 @@ pub enum Command {
     ProgrammerResetValue { fixture: u32, channel: Option<u32> },
     #[serde(rename = "programmer.apply_palette")]
     ProgrammerApplyPalette { id: u32 },
+    /// Busk ao vivo (E2): aplica a paleta nos `fixture_ids` (vazio = seleção)
+    /// com crossfade de `fade_ms` (0 = snap).
+    #[serde(rename = "palette.apply")]
+    PaletteApply {
+        palette_id: u32,
+        #[serde(default)]
+        fixture_ids: Vec<u32>,
+        #[serde(default)]
+        fade_ms: u32,
+    },
     /// Edição de paletas no pool do console (issue 21).
     #[serde(rename = "palette.create")]
     PaletteCreate {
@@ -347,6 +397,22 @@ pub enum Command {
     ProgrammerSetPanTilt { pan: Option<f32>, tilt: Option<f32> },
     #[serde(rename = "programmer.clear")]
     ProgrammerClear,
+    /// Efeito inline do programmer (E7): Circle/Eight/Line/Line2 com Size,
+    /// Speed, Phase e Direction. O STORE empacota Scene + EFX numa Collection.
+    #[serde(rename = "programmer.set_effect")]
+    ProgrammerSetEffect {
+        kind: String,
+        #[serde(default)]
+        size: f64,
+        #[serde(default)]
+        speed: f64,
+        #[serde(default)]
+        phase: f64,
+        #[serde(default)]
+        direction: String,
+    },
+    #[serde(rename = "programmer.clear_effect")]
+    ProgrammerClearEffect,
     /// STORE: cria uma cena nova com os valores staged (o host aplica).
     #[serde(rename = "programmer.store")]
     ProgrammerStore {
@@ -365,6 +431,16 @@ pub enum Command {
     /// (o host aplica; sem nada carregado/alterado é `error`).
     #[serde(rename = "programmer.update")]
     ProgrammerUpdate,
+    /// UPDATE rápido (E1): grava os valores staged na última cena ativa (ou no
+    /// alvo explícito). `merge` mantém os canais que não estão no programmer;
+    /// `false` limpa a cena antes de gravar.
+    #[serde(rename = "programmer.update_active")]
+    ProgrammerUpdateActive {
+        #[serde(default)]
+        target_function_id: Option<u32>,
+        #[serde(default = "default_true")]
+        merge: bool,
+    },
     /// Blind de edição (issue 20): a camada do programmer não sai no cálculo
     /// (valores staged ficam; cenas/sliders seguem no fio).
     #[serde(rename = "programmer.blind")]
@@ -555,6 +631,7 @@ impl Command {
             Command::FixtureDelete { .. } => "fixture.delete",
             Command::FixtureSetMode { .. } => "fixture.set_mode",
             Command::FixtureReplace { .. } => "fixture.replace",
+            Command::FixtureSetInvert { .. } => "fixture.set_invert",
             Command::QueryFixtureDefs => "query.fixture_defs",
             Command::QueryFixtureDef { .. } => "query.fixture_def",
             Command::QueryFixtureDefMeta => "query.fixture_def_meta",
@@ -595,6 +672,9 @@ impl Command {
             Command::ConsoleSetShortcuts { .. } => "console.set_shortcuts",
             Command::ConsoleSetFader { .. } => "console.set_fader",
             Command::ConsoleFaderValue { .. } => "console.fader_value",
+            Command::ConsoleFaderFlash { .. } => "console.fader_flash",
+            Command::ConsoleStoreToFader { .. } => "console.store_to_fader",
+            Command::ConsoleBootstrap => "console.bootstrap",
             Command::ConsoleGenerateScenes { .. } => "console.generate_scenes",
             Command::ProgrammerSetAttribute { .. } => "programmer.set_attribute",
             Command::ProgrammerSelect { .. } => "programmer.select",
@@ -602,6 +682,7 @@ impl Command {
             Command::ProgrammerSetValue { .. } => "programmer.set_value",
             Command::ProgrammerResetValue { .. } => "programmer.reset_value",
             Command::ProgrammerApplyPalette { .. } => "programmer.apply_palette",
+            Command::PaletteApply { .. } => "palette.apply",
             Command::PaletteCreate { .. } => "palette.create",
             Command::PaletteCapture { .. } => "palette.capture",
             Command::PaletteRename { .. } => "palette.rename",
@@ -611,9 +692,12 @@ impl Command {
             Command::ProgrammerSetColor { .. } => "programmer.set_color",
             Command::ProgrammerSetPanTilt { .. } => "programmer.set_pan_tilt",
             Command::ProgrammerClear => "programmer.clear",
+            Command::ProgrammerSetEffect { .. } => "programmer.set_effect",
+            Command::ProgrammerClearEffect => "programmer.clear_effect",
             Command::ProgrammerStore { .. } => "programmer.store",
             Command::ProgrammerLoadScene { .. } => "programmer.load_scene",
             Command::ProgrammerUpdate => "programmer.update",
+            Command::ProgrammerUpdateActive { .. } => "programmer.update_active",
             Command::ProgrammerBlind { .. } => "programmer.blind",
         }
     }
@@ -846,6 +930,12 @@ pub enum Event {
         selection: Vec<u32>,
         values: Vec<ProgrammerValue>,
         origin: Option<u32>,
+        /// Última cena disparada pelo operador (alvo do UPDATE rápido, E1).
+        #[serde(default)]
+        active_edit_target: Option<u32>,
+        /// Efeito inline ativo no programmer (E7).
+        #[serde(default)]
+        effect: Option<ProgrammerEffectInfo>,
         blind: bool,
         fixture_values: Vec<ProgrammerFixtureValues>,
         /// Páginas por feature group (Dimmer/Position/Color/…) só com os
@@ -951,6 +1041,21 @@ pub struct FixtureInfo {
     /// `"Invert"`, `"Swap"`, `"Curve"` por canal relativo.
     #[serde(default)]
     pub modifiers: Vec<Vec<String>>,
+    /// Override de Walk (E5): `[invert_pan, invert_tilt, swap]`.
+    #[serde(default)]
+    pub invert: [bool; 3],
+    /// Posição no palco (`<Monitor><FxItem>`; origem quando ausente).
+    #[serde(default)]
+    pub position: [f64; 3],
+    /// Atributo → canal MSB (Stage View 2D, E8).
+    #[serde(default)]
+    pub attributes: Vec<FixtureAttributeInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FixtureAttributeInfo {
+    pub attribute: String,
+    pub channel: u32,
 }
 
 /// Grupo de fixture (`<FixtureGroup>`): fixtures únicas na ordem dos heads.
@@ -1075,12 +1180,45 @@ pub enum ConsoleFaderMode {
     Temp,
     /// Velocidade: escala fade/tempo da cena/matriz.
     Speed,
+    /// Group Master: master de intensidade de um grupo (E1).
+    Group,
+    /// Speed Master global (E3): escala EFX/Chaser/RGBMatrix.
+    #[serde(rename = "speed_master")]
+    SpeedMaster,
+    /// Size Master global (E3): escala a amplitude dos EFX.
+    #[serde(rename = "size_master")]
+    SizeMaster,
+}
+
+/// Efeito inline do programmer (E7).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgrammerEffectInfo {
+    pub kind: String,
+    pub size: f64,
+    pub speed: f64,
+    pub phase: f64,
+    pub direction: String,
+}
+
+/// Modo do Direct Store sobre o fader (E1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConsoleStoreMode {
+    /// Mistura os valores do programmer na cena já vinculada.
+    Merge,
+    /// Limpa a cena vinculada e grava só os valores do programmer.
+    Overwrite,
+    /// Cria uma cena nova mesmo que o fader já tenha uma.
+    CreateNew,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ConsoleFaderInfo {
     pub slot: u32,
-    pub function: u32,
+    /// Função alvo (ausente em Group Master).
+    pub function: Option<u32>,
+    /// Grupo alvo (só no modo `group`).
+    pub group: Option<u32>,
     pub mode: ConsoleFaderMode,
     pub value: u8,
 }
@@ -1250,7 +1388,55 @@ pub struct FixtureModeInfo {
 
 #[cfg(test)]
 mod tests {
-    use super::Command;
+    use super::{Command, ConsoleFaderMode, ConsoleStoreMode};
+
+    /// E1: Direct Store, UPDATE rápido e Group Master no wire.
+    #[test]
+    fn console_store_update_active_and_group_fader_round_trip() {
+        assert_eq!(
+            serde_json::from_str::<Command>(
+                r#"{"cmd":"console.store_to_fader","fader_index":2,"mode":"create_new"}"#
+            )
+            .unwrap(),
+            Command::ConsoleStoreToFader {
+                page_id: None,
+                fader_index: 2,
+                mode: ConsoleStoreMode::CreateNew,
+                name_hint: None,
+            }
+        );
+        assert_eq!(
+            serde_json::from_str::<Command>(
+                r#"{"cmd":"console.store_to_fader","page_id":0,"fader_index":1,"mode":"merge","name_hint":"X"}"#
+            )
+            .unwrap(),
+            Command::ConsoleStoreToFader {
+                page_id: Some(0),
+                fader_index: 1,
+                mode: ConsoleStoreMode::Merge,
+                name_hint: Some("X".into()),
+            }
+        );
+        assert_eq!(
+            serde_json::from_str::<Command>(r#"{"cmd":"programmer.update_active"}"#).unwrap(),
+            Command::ProgrammerUpdateActive {
+                target_function_id: None,
+                merge: true,
+            }
+        );
+        assert_eq!(
+            serde_json::from_str::<Command>(
+                r#"{"cmd":"console.set_fader","slot":0,"function":null,"mode":"group","group":3}"#
+            )
+            .unwrap(),
+            Command::ConsoleSetFader {
+                slot: 0,
+                function: None,
+                mode: ConsoleFaderMode::Group,
+                group: Some(3),
+            }
+        );
+    }
 
     #[test]
     fn save_project_path_is_optional_and_new_has_no_fields() {

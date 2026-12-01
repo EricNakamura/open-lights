@@ -11,12 +11,13 @@ use std::collections::HashMap;
 
 use crate::channel_preset::{Colour, Group};
 use crate::chaser::{Chaser, ChaserRun};
-use crate::efx::{Efx, EfxRun};
 use crate::collection::Collection;
 use crate::doc::{Doc, FixtureDefCache};
+use crate::efx::{Efx, EfxRun};
 use crate::fadechannel::{self, INVALID};
 use crate::genericfader::FaderPriority;
-use crate::programmer::{Programmer, ProgrammerFixtureValues};
+use crate::palette::Palette;
+use crate::programmer::{Programmer, ProgrammerEffect, ProgrammerFixtureValues};
 use crate::rgbmatrix::{RgbMatrix, ScriptCache, TICK_MS};
 use crate::scene::Scene;
 use crate::universe::{BlendMode, UNIVERSE_SIZE};
@@ -53,18 +54,68 @@ fn console_faders_from_workspace(
         .iter()
         .map(|function| function.id())
         .collect();
+    let groups: std::collections::HashSet<u32> = workspace
+        .engine
+        .fixture_groups
+        .iter()
+        .filter_map(|group| group.attr("ID").and_then(|value| value.parse().ok()))
+        .collect();
     let mut faders: Vec<ConsoleFader> = Vec::new();
     for element in block.children_named("Fader") {
         let Some(slot) = element.attr("Slot").and_then(|value| value.parse().ok()) else {
             continue;
         };
+        let Some(mode) = element.attr("Mode").and_then(ConsoleFaderMode::parse) else {
+            continue;
+        };
+        if mode == ConsoleFaderMode::Group {
+            let Some(group) = element.attr("Group").and_then(|value| value.parse().ok()) else {
+                continue;
+            };
+            if !groups.contains(&group) {
+                continue;
+            }
+            faders.retain(|fader| fader.slot != slot);
+            faders.push(ConsoleFader {
+                slot,
+                function: 0,
+                group: Some(group),
+                mode,
+                // Group Master nasce em 100% (255 = sem master): criar o fader
+                // não muda a saída até o operador descer.
+                value: 255,
+                touched: 0,
+                speed_base: None,
+                speed_dirty: false,
+            });
+            continue;
+        }
+        if matches!(
+            mode,
+            ConsoleFaderMode::SpeedMaster | ConsoleFaderMode::SizeMaster
+        ) {
+            faders.retain(|fader| fader.slot != slot);
+            faders.push(ConsoleFader {
+                slot,
+                function: 0,
+                group: None,
+                mode,
+                // Speed Master nasce em 50% (1×); Size Master em 100%.
+                value: if mode == ConsoleFaderMode::SpeedMaster {
+                    128
+                } else {
+                    255
+                },
+                touched: 0,
+                speed_base: None,
+                speed_dirty: false,
+            });
+            continue;
+        }
         let Some(function) = element
             .attr("Function")
             .and_then(|value| value.parse().ok())
         else {
-            continue;
-        };
-        let Some(mode) = element.attr("Mode").and_then(ConsoleFaderMode::parse) else {
             continue;
         };
         if !functions.contains(&function) {
@@ -95,9 +146,14 @@ fn console_faders_from_workspace(
         faders.push(ConsoleFader {
             slot,
             function,
+            group: None,
             mode,
             // Velocidade nasce no centro (1×); os outros em 0.
-            value: if mode == ConsoleFaderMode::Speed { 128 } else { 0 },
+            value: if mode == ConsoleFaderMode::Speed {
+                128
+            } else {
+                0
+            },
             touched: 0,
             speed_base,
             speed_dirty: mode == ConsoleFaderMode::Speed,
@@ -112,12 +168,24 @@ fn speed_factor(value: u8) -> f64 {
     2f64.powf((value as f64 - 128.0) / 64.0)
 }
 
+/// Speed Master (E3): 0 → 0 (freeze), 128 → ~1×, 255 → 4× (`4^(2x-1)`).
+fn master_speed_factor(value: u8) -> f64 {
+    if value == 0 {
+        0.0
+    } else {
+        4f64.powf(2.0 * (value as f64 / 255.0) - 1.0)
+    }
+}
+
 /// Fader de playback do console (`<ConsoleFader>`), estado de runtime.
 /// O valor não é persistido: o `.qxw` guarda só slot/função/modo.
 #[derive(Debug, Clone)]
 pub struct ConsoleFader {
     pub slot: u32,
+    /// Função alvo (0 quando é Group Master).
     pub function: u32,
+    /// Grupo alvo do Group Master (E1).
+    pub group: Option<u32>,
     pub mode: ConsoleFaderMode,
     pub value: u8,
     /// Ordem do último movimento (desempate na mistura Temp, como LTP).
@@ -243,6 +311,8 @@ pub struct MasterTimer {
     /// prioridade `Override` (perde para Flash e Simple Desk).
     programmer: Programmer,
     programmer_changed: bool,
+    /// Fade do próximo `programmer_tick` (busk de paleta, E2; 0 = snap).
+    programmer_fade_ms: u32,
     programmer_faders: Vec<(usize, u64)>,
     /// Blind de edição (issue 20): a camada do programmer não entra no cálculo
     /// (os valores staged ficam; cenas/sliders seguem no fio).
@@ -257,10 +327,18 @@ pub struct MasterTimer {
     locate: std::collections::HashSet<u32>,
     locate_changed: bool,
     locate_faders: Vec<(usize, u64)>,
-    /// Faders de playback do console (intensidade/temp/velocidade).
+    /// Faders de playback do console (intensidade/temp/velocidade/group).
     console_faders: Vec<ConsoleFader>,
     /// Contador de "último movimento" para o desempate dos faders Temp.
     console_touch: u64,
+    /// Valor anterior de cada fader em Flash (E3) para restaurar no release.
+    console_flash_restore: HashMap<u32, u8>,
+    /// Última cena disparada pelo operador (alvo do UPDATE rápido, E1).
+    active_edit_target: Option<u32>,
+    /// Speed Master global (E3): 1.0 = nominal, 0 = freeze.
+    speed_master: f64,
+    /// Size Master global (E3): 1.0 = amplitude cheia, 0 = centro.
+    size_master: f64,
     /// Saída com os faders Temp aplicados (vazia = usa a saída normal).
     temp_output: Vec<Vec<u8>>,
 }
@@ -354,6 +432,7 @@ impl MasterTimer {
             simple_desk_faders: Vec::new(),
             programmer: Programmer::default(),
             programmer_changed: false,
+            programmer_fade_ms: 0,
             programmer_faders: Vec::new(),
             programmer_blind: false,
             group_masters: HashMap::new(),
@@ -364,6 +443,10 @@ impl MasterTimer {
             locate_faders: Vec::new(),
             console_faders,
             console_touch: 0,
+            console_flash_restore: HashMap::new(),
+            active_edit_target: None,
+            speed_master: 1.0,
+            size_master: 1.0,
             temp_output: Vec::new(),
         }
     }
@@ -541,6 +624,11 @@ impl MasterTimer {
         self.programmer.clear_selection();
     }
 
+    /// Walk (E5): inverte Pan/Tilt e/ou troca os eixos em runtime.
+    pub fn set_fixture_invert(&mut self, id: u32, pan: bool, tilt: bool, swap: bool) -> bool {
+        self.doc.set_fixture_invert(id, pan, tilt, swap)
+    }
+
     /// Valor cru de canal relativo da fixture (valida existência e faixa).
     pub fn programmer_set_value(
         &mut self,
@@ -590,6 +678,7 @@ impl MasterTimer {
         self.programmer.load(id, &values);
         self.programmer.clear_selection();
         self.programmer.select(&fixtures, false);
+        self.active_edit_target = Some(id);
         self.programmer_changed = true;
         Ok(())
     }
@@ -613,6 +702,37 @@ impl MasterTimer {
     /// UPDATE aplicado pelo host: a cena continua carregada com a nova base.
     pub fn programmer_commit(&mut self, values: &[(u32, u32, u8)]) {
         self.programmer.commit(values);
+        self.programmer_changed = true;
+    }
+
+    /// UPDATE rápido (E1): resolve o alvo (explícito → cena carregada → última
+    /// cena disparada) e devolve os valores staged a gravar. `merge` mantém os
+    /// canais que não estão no programmer; `false` limpa a cena antes.
+    pub fn programmer_update_active(
+        &mut self,
+        target: Option<u32>,
+        _merge: bool,
+    ) -> Result<(u32, Vec<(u32, u32, u8)>), String> {
+        let target = target
+            .or_else(|| self.programmer.origin())
+            .or(self.active_edit_target)
+            .ok_or_else(|| "nenhuma cena ativa para atualizar".to_string())?;
+        if self.scene_template(target).is_none() {
+            return Err(format!("cena {target} não existe"));
+        }
+        let values = self.programmer.values();
+        if values.is_empty() {
+            return Err("programmer vazio: nada para atualizar".into());
+        }
+        Ok((target, values))
+    }
+
+    /// UPDATE rápido aplicado pelo host: a cena alvo vira a origem e os staged
+    /// esvaziam (a saída continua sem piscar — a cena já tem os valores).
+    pub fn programmer_commit_active(&mut self, target: u32, values: &[(u32, u32, u8)]) {
+        self.programmer.load(target, values);
+        self.programmer.clear_values();
+        self.active_edit_target = Some(target);
         self.programmer_changed = true;
     }
 
@@ -700,6 +820,42 @@ impl MasterTimer {
         }
     }
 
+    /// Busk de paleta (E2): aplica os valores da paleta nos `fixtures` com um
+    /// crossfade de `fade_ms` na camada do programmer (0 = snap).
+    pub fn programmer_apply_palette_live(
+        &mut self,
+        palette: &Palette,
+        fixtures: &[u32],
+        fade_ms: u32,
+    ) -> Result<(), String> {
+        let values = palette.values_from_fixtures(&self.doc, fixtures);
+        if values.is_empty() {
+            return Err("paleta não aplica em nenhuma fixture".into());
+        }
+        for value in values {
+            self.programmer
+                .set_value(value.fixture, value.channel, value.value);
+        }
+        self.programmer_fade_ms = fade_ms;
+        self.programmer_changed = true;
+        Ok(())
+    }
+
+    /// Efeito inline do programmer (E7).
+    pub fn programmer_effect(&self) -> Option<&ProgrammerEffect> {
+        self.programmer.effect()
+    }
+
+    pub fn programmer_set_effect(&mut self, effect: ProgrammerEffect) {
+        self.programmer.set_effect(effect);
+        self.programmer_changed = true;
+    }
+
+    pub fn programmer_clear_effect(&mut self) {
+        self.programmer.clear_effect();
+        self.programmer_changed = true;
+    }
+
     /// Valores ordenados `(fixture, canal, valor)` — evento e STORE.
     pub fn programmer_values(&self) -> Vec<(u32, u32, u8)> {
         self.programmer.values()
@@ -764,9 +920,7 @@ impl MasterTimer {
 
     /// Páginas de atributos da seleção (feature group → atributos → valores),
     /// com fallback para a base da origem (mesma regra do `fixture_values`).
-    pub fn programmer_attribute_pages(
-        &self,
-    ) -> Vec<crate::fixture_features::AttributePageValues> {
+    pub fn programmer_attribute_pages(&self) -> Vec<crate::fixture_features::AttributePageValues> {
         use crate::fixture_features::AttributePageValues;
         let base = self.programmer.origin_base();
         let value = |fixture: u32, channel: u32| -> Option<u8> {
@@ -782,9 +936,7 @@ impl MasterTimer {
             for entry in fixture.attributes() {
                 // A página lista o que a fixture **tem**, mesmo sem valor staged
                 // (seleção limpa): sem valor, o encoder começa em 0.
-                let computed = fixture
-                    .attribute_entry_value(&entry, &value)
-                    .unwrap_or(0.0);
+                let computed = fixture.attribute_entry_value(&entry, &value).unwrap_or(0.0);
                 let group = entry.attribute.feature_group();
                 let page = match pages.iter_mut().find(|page| page.group == group) {
                     Some(page) => page,
@@ -834,7 +986,9 @@ impl MasterTimer {
                     .find(|(fixture, head, _)| (*fixture, *head) == key)
                 {
                     Some((_, _, value)) => *value = computed,
-                    None => attribute.values.push((fixture_id, entry.head as u32, computed)),
+                    None => attribute
+                        .values
+                        .push((fixture_id, entry.head as u32, computed)),
                 }
             }
         }
@@ -843,7 +997,9 @@ impl MasterTimer {
             page.attributes
                 .sort_by_key(|attribute| attribute.attribute.index());
             for attribute in &mut page.attributes {
-                attribute.values.sort_by_key(|(fixture, head, _)| (*fixture, *head));
+                attribute
+                    .values
+                    .sort_by_key(|(fixture, head, _)| (*fixture, *head));
             }
         }
         pages
@@ -911,6 +1067,8 @@ impl MasterTimer {
         if self.programmer_blind {
             return;
         }
+        let fade_ms = self.programmer_fade_ms;
+        self.programmer_fade_ms = 0;
         let mut by_universe: HashMap<usize, Vec<(u32, u8)>> = HashMap::new();
         for (fixture_id, channel, value) in self.programmer.values() {
             let Some(fixture) = self.doc.fixture(fixture_id) else {
@@ -947,8 +1105,10 @@ impl MasterTimer {
                     0,
                     pre_gm as u32,
                 );
-                fade.set_current(value as u32, 0);
+                fade.set_current(pre_gm as u32, 0);
+                fade.set_start(pre_gm as u32, 0);
                 fade.set_target(value as u32, 0);
+                fade.set_fade_time(fade_ms);
                 fade.add_flag(fadechannel::OVERRIDE);
             }
         }
@@ -1197,6 +1357,24 @@ impl MasterTimer {
         true
     }
 
+    /// Flash/bump de um fader (E3): no press guarda o valor e sobe a 255; no
+    /// release restaura. Devolve o valor novo (None = slot vazio).
+    pub fn console_fader_flash(&mut self, slot: u32, active: bool) -> Option<u8> {
+        let current = self
+            .console_faders
+            .iter()
+            .find(|fader| fader.slot == slot)
+            .map(|fader| fader.value)?;
+        let value = if active {
+            self.console_flash_restore.entry(slot).or_insert(current);
+            255
+        } else {
+            self.console_flash_restore.remove(&slot).unwrap_or(current)
+        };
+        self.console_fader_value(slot, value);
+        Some(value)
+    }
+
     /// Recarrega a configuração depois de `console.set_fader` (Abrir/Novo já
     /// re-instancia o timer). Preserva o valor dos slots que continuam iguais.
     pub fn reload_console_faders(&mut self, workspace: &Workspace) {
@@ -1210,11 +1388,13 @@ impl MasterTimer {
                 }
             }
         }
-        let mut next = console_faders_from_workspace(workspace, &self.scene_defs, &self.matrix_defs);
+        let mut next =
+            console_faders_from_workspace(workspace, &self.scene_defs, &self.matrix_defs);
         for fader in &mut next {
             if let Some(old) = previous.iter().find(|old| {
                 old.slot == fader.slot
                     && old.function == fader.function
+                    && old.group == fader.group
                     && old.mode == fader.mode
             }) {
                 fader.value = old.value;
@@ -1249,6 +1429,39 @@ impl MasterTimer {
             }
         }
 
+        // Group Master (E1): o fader é o master do grupo (255 = sem master).
+        let groups: Vec<(u32, u8)> = self
+            .console_faders
+            .iter()
+            .filter(|fader| fader.mode == ConsoleFaderMode::Group)
+            .filter_map(|fader| fader.group.map(|group| (group, fader.value)))
+            .collect();
+        for (group, value) in groups {
+            if self.group_master(group) != value {
+                self.set_group_master(group, value);
+            }
+        }
+
+        // Speed/Size Masters globais (E3).
+        let masters: Vec<(ConsoleFaderMode, u8)> = self
+            .console_faders
+            .iter()
+            .filter(|fader| {
+                matches!(
+                    fader.mode,
+                    ConsoleFaderMode::SpeedMaster | ConsoleFaderMode::SizeMaster
+                )
+            })
+            .map(|fader| (fader.mode, fader.value))
+            .collect();
+        for (mode, value) in masters {
+            match mode {
+                ConsoleFaderMode::SpeedMaster => self.speed_master = master_speed_factor(value),
+                ConsoleFaderMode::SizeMaster => self.size_master = value as f64 / 255.0,
+                _ => {}
+            }
+        }
+
         let mut speeds: Vec<(u32, SpeedBase, f64)> = Vec::new();
         for fader in &mut self.console_faders {
             if fader.mode != ConsoleFaderMode::Speed || !fader.speed_dirty {
@@ -1265,13 +1478,12 @@ impl MasterTimer {
     }
 
     fn apply_speed_factor(&mut self, id: u32, base: SpeedBase, factor: f64) {
-        let scale = |value: u32| {
-            (value as f64 * factor)
-                .round()
-                .clamp(0.0, u32::MAX as f64) as u32
-        };
-        let (fade_in, fade_out, duration) =
-            (scale(base.fade_in), scale(base.fade_out), scale(base.duration));
+        let scale = |value: u32| (value as f64 * factor).round().clamp(0.0, u32::MAX as f64) as u32;
+        let (fade_in, fade_out, duration) = (
+            scale(base.fade_in),
+            scale(base.fade_out),
+            scale(base.duration),
+        );
         if let Some(scene) = self.scene_defs.get_mut(&id) {
             scene.fade_in = fade_in;
             scene.fade_out = fade_out;
@@ -1411,8 +1623,17 @@ impl MasterTimer {
         if !known {
             return false;
         }
+        // UPDATE rápido (E1): a última cena disparada pelo operador vira alvo.
+        if self.scene_defs.contains_key(&id) {
+            self.active_edit_target = Some(id);
+        }
         self.start_queue.push(id);
         true
+    }
+
+    /// Última cena disparada pelo operador (alvo do UPDATE rápido, E1).
+    pub fn active_edit_target(&self) -> Option<u32> {
+        self.active_edit_target
     }
 
     /// `Function::stop(master)`: tira da fila ou marca o stop — o `postRun`
@@ -1529,9 +1750,29 @@ impl MasterTimer {
                 let running = &mut self.running;
                 let doc = &mut self.doc;
                 let scene_defs = &self.scene_defs;
+                let matrix_defs = &self.matrix_defs;
                 let beat = self.beat;
+                let speed_master = self.speed_master;
+                let size_master = self.size_master;
                 for index in 0..running.len() {
                     let entry = &mut running[index];
+                    let id = entry.id;
+                    // Speed/Size Masters (E3): aplicados aos geradores dinâmicos.
+                    match &mut entry.function {
+                        RunningFunction::Efx(run) => {
+                            run.set_speed_multiplier(speed_master);
+                            run.set_size_multiplier(size_master);
+                        }
+                        RunningFunction::RgbMatrix(matrix) => {
+                            let base = matrix_defs
+                                .get(&id)
+                                .map(|template| template.speed_multiplier)
+                                .unwrap_or(1.0);
+                            matrix.speed_multiplier = base * speed_master;
+                            matrix.paused = speed_master <= 0.0;
+                        }
+                        _ => {}
+                    }
                     if entry.stopped {
                         remove.push(index);
                         stopped_a_function = true;
@@ -1963,11 +2204,21 @@ impl MasterTimer {
 
     // ── Edição (F2): o host aplica no `Workspace` e chama daqui ────────────
 
-    /// Recarrega o template de cena (valores/velocidades editados).
+    /// Recarrega o template de cena (valores/velocidades editados). Se a cena
+    /// está rodando, os valores novos entram nos faders existentes sem parar
+    /// (UPDATE rápido/E1 — a saída não pisca).
     pub fn reload_scene(&mut self, element: &crate::xml::Element) {
         if let Some(scene) = Scene::from_element(element) {
             self.remember_function(scene.id, scene.name.clone(), "Scene");
-            self.scene_defs.insert(scene.id, scene);
+            let id = scene.id;
+            let values = scene.values().to_vec();
+            self.scene_defs.insert(id, scene);
+            let doc = &mut self.doc;
+            if let Some(running) = self.running.iter_mut().find(|running| running.id == id) {
+                if let RunningFunction::Scene(scene) = &mut running.function {
+                    scene.update_values(doc, &values);
+                }
+            }
         }
     }
 
@@ -1990,6 +2241,14 @@ impl MasterTimer {
                 .map(crate::doc::fixture_group_from_element)
                 .collect(),
         );
+    }
+
+    /// Recarrega o template de Collection (E7).
+    pub fn reload_collection(&mut self, element: &crate::xml::Element) {
+        if let Some(collection) = Collection::from_element(element) {
+            self.remember_function(collection.id, collection.name.clone(), "Collection");
+            self.collection_defs.insert(collection.id, collection);
+        }
     }
 
     /// Recarrega o template de EFX (algoritmo/geometria/velocidades).
@@ -2154,7 +2413,11 @@ impl MasterTimer {
     pub fn output_for(&self, universe: usize) -> &[u8] {
         if self.blackout {
             self.doc.universes()[universe].blackout_output()
-        } else if let Some(buffer) = self.temp_output.get(universe).filter(|buffer| !buffer.is_empty()) {
+        } else if let Some(buffer) = self
+            .temp_output
+            .get(universe)
+            .filter(|buffer| !buffer.is_empty())
+        {
             buffer
         } else {
             self.doc.universes()[universe].output()
@@ -2476,12 +2739,18 @@ mod tests {
         timer.console_fader_value(0, 192); // 2×
         timer.tick(20);
         let scene = timer.scene_template(0).unwrap();
-        assert_eq!((scene.fade_in, scene.fade_out, scene.duration), (2000, 1000, 4000));
+        assert_eq!(
+            (scene.fade_in, scene.fade_out, scene.duration),
+            (2000, 1000, 4000)
+        );
 
         timer.console_fader_value(0, 64); // 0,5×
         timer.tick(20);
         let scene = timer.scene_template(0).unwrap();
-        assert_eq!((scene.fade_in, scene.fade_out, scene.duration), (500, 250, 1000));
+        assert_eq!(
+            (scene.fade_in, scene.fade_out, scene.duration),
+            (500, 250, 1000)
+        );
     }
 
     /// V7: slider GlobalTransition alimenta o Doc; a cena usa o tempo global.
@@ -3012,6 +3281,136 @@ mod tests {
         timer.set_group_master(0, 255); // 255 = sem master
         assert_eq!(timer.group_master(0), 255);
         timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 200);
+    }
+
+    /// E1: fader de playback em modo `group` é um Group Master.
+    #[test]
+    fn console_group_fader_controls_group_master() {
+        let xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine>\
+<InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>0</ID><Name>F</Name><Universe>0</Universe><Address>0</Address><Channels>6</Channels></Fixture>\
+<FixtureGroup ID=\"0\"><Name>G</Name><Size X=\"1\" Y=\"1\"/><Head X=\"0\" Y=\"0\" Fixture=\"0\">0</Head></FixtureGroup>\
+<Function ID=\"0\" Type=\"Scene\" Name=\"A\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,200</FixtureVal></Function>\
+<ConsoleFaders><Fader Slot=\"0\" Group=\"0\" Mode=\"group\"/></ConsoleFaders>\
+</Engine><VirtualConsole><Frame><Button ID=\"20\"><Function ID=\"0\"/><Action>Toggle</Action></Button></Frame></VirtualConsole></Workspace>";
+        let workspace = Workspace::load(xml).unwrap();
+        let mut timer = MasterTimer::new(&workspace, &defs(), &scripts());
+        timer.set_mode(Mode::Operate);
+        // O Group Master nasce em 100% (255 = sem master).
+        timer.vc_press(20);
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 200);
+
+        assert!(timer.console_fader_value(0, 128));
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 100); // 200 × 128/255
+
+        assert!(timer.console_fader_value(0, 0));
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 0);
+
+        assert!(timer.console_fader_value(0, 255));
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 200);
+    }
+
+    /// E3: Flash sobe a 255 e restaura o valor anterior no release.
+    #[test]
+    fn console_fader_flash_saves_and_restores() {
+        let xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine>\
+<InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>0</ID><Name>F</Name><Universe>0</Universe><Address>0</Address><Channels>6</Channels></Fixture>\
+<Function ID=\"0\" Type=\"Scene\" Name=\"A\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,200</FixtureVal></Function>\
+<ConsoleFaders><Fader Slot=\"0\" Function=\"0\" Mode=\"intensity\"/></ConsoleFaders>\
+</Engine><VirtualConsole></VirtualConsole></Workspace>";
+        let workspace = Workspace::load(xml).unwrap();
+        let mut timer = MasterTimer::new(&workspace, &defs(), &scripts());
+        assert!(timer.console_fader_value(0, 100));
+        assert_eq!(timer.console_fader_flash(0, true), Some(255));
+        assert_eq!(timer.console_faders()[0].value, 255);
+        assert_eq!(timer.console_fader_flash(0, false), Some(100));
+        assert_eq!(timer.console_faders()[0].value, 100);
+        assert_eq!(timer.console_fader_flash(9, true), None);
+    }
+
+    /// E1: o UPDATE rápido usa a última cena disparada e limpa os staged.
+    #[test]
+    fn programmer_update_active_uses_last_started_scene() {
+        let mut timer = make_timer(
+            "<Function ID=\"0\" Type=\"Scene\" Name=\"A\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,200</FixtureVal></Function>",
+            "",
+        );
+        assert!(timer.programmer_update_active(None, true).is_err());
+
+        timer.start_function(0);
+        timer.programmer_set_value(0, 0, 123).unwrap();
+        let (target, values) = timer.programmer_update_active(None, true).unwrap();
+        assert_eq!(target, 0);
+        assert_eq!(values, vec![(0, 0, 123)]);
+
+        timer.programmer_commit_active(0, &[(0, 0, 123)]);
+        assert!(timer.programmer_values().is_empty());
+        assert_eq!(timer.programmer().origin(), Some(0));
+        assert_eq!(timer.active_edit_target(), Some(0));
+    }
+
+    /// E1: recarregar uma cena rodando aplica os valores novos sem reiniciar
+    /// os faders (a saída não pisca quando o programmer é limpo).
+    #[test]
+    fn reload_scene_updates_running_scene_without_restart() {
+        let xml = format!(
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine><InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>{FIXTURE}<Function ID=\"0\" Type=\"Scene\" Name=\"A\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,200</FixtureVal></Function></Engine><VirtualConsole></VirtualConsole></Workspace>"
+        );
+        let workspace = Workspace::load(&xml).unwrap();
+        let mut timer = MasterTimer::new(&workspace, &defs(), &scripts());
+        timer.set_mode(Mode::Operate);
+        timer.start_function(0);
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 200);
+
+        let updated = Workspace::load(&xml.replace("0,200", "0,100")).unwrap();
+        let element = updated
+            .engine
+            .functions
+            .iter()
+            .find(|function| function.id() == 0)
+            .unwrap()
+            .element
+            .clone();
+        timer.reload_scene(&element);
+        timer.tick(20);
+        assert_eq!(timer.output_for(0)[0], 100);
+    }
+
+    /// E2: o busk de paleta interpola o fade a cada tick (50 Hz).
+    #[test]
+    fn palette_live_apply_fades_over_time() {
+        let xml = format!(
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine><InputOutputMap><Universe Name=\"U1\" ID=\"0\"/></InputOutputMap>{FIXTURE}<Palette ID=\"0\" Type=\"Dimmer\" Name=\"D\" Value=\"200\"/></Engine><VirtualConsole></VirtualConsole></Workspace>"
+        );
+        let workspace = Workspace::load(&xml).unwrap();
+        let mut timer = MasterTimer::new(&workspace, &defs(), &scripts());
+        timer.set_mode(Mode::Operate);
+        let palette = Palette::from_element(
+            workspace
+                .engine
+                .palettes
+                .iter()
+                .find(|palette| palette.attr("ID") == Some("0"))
+                .unwrap(),
+        )
+        .unwrap();
+        timer
+            .programmer_apply_palette_live(&palette, &[0], 1000)
+            .unwrap();
+        timer.tick(20);
+        let first = timer.output_for(0)[0];
+        assert!(first > 0 && first < 200, "primeiro tick = {first}");
+        timer.tick(500);
+        let mid = timer.output_for(0)[0];
+        assert!(mid > first && mid < 200, "meio do fade = {mid}");
+        timer.tick(600);
         assert_eq!(timer.output_for(0)[0], 200);
     }
 

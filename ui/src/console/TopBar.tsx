@@ -19,7 +19,7 @@ export function TopBar({
   client: EngineClient;
   onSetup: () => void;
 }) {
-  const { mode, setMode } = useConsole();
+  const { mode, setMode, walkActive, setWalkActive } = useConsole();
   // BPM: digitar não dispara por tecla (issue 38); commit no blur/Enter.
   const [bpm, setBpm] = useState(state.bpm ? String(state.bpm) : "");
   useEffect(() => setBpm(state.bpm ? String(state.bpm) : ""), [state.bpm]);
@@ -70,6 +70,18 @@ export function TopBar({
           Edit
         </ModePill>
       </div>
+      <button
+        onClick={() => setWalkActive(!walkActive)}
+        disabled={state.programmer.selection.length === 0}
+        title="Walk: acende um aparelho por vez para conferir o rig"
+        className={`h-[34px] cursor-pointer rounded-md border px-3 text-[10.5px] font-medium tracking-[0.08em] uppercase disabled:cursor-not-allowed disabled:opacity-40 ${
+          walkActive
+            ? "border-edit bg-edit/20 text-edit"
+            : "border-line bg-control text-ink-label hover:border-hover"
+        }`}
+      >
+        Walk
+      </button>
 
       <div className="flex flex-1 items-center justify-end gap-3">
         {!connected && (

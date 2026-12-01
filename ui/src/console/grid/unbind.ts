@@ -30,13 +30,14 @@ export function unbindFunctions(
     }
   }
   for (const fader of options.faders ?? []) {
-    if (!ids.has(fader.function)) continue;
+    if (fader.function === null || !ids.has(fader.function)) continue;
     // O `mode` é ignorado quando `function` é null.
     client.send({
       cmd: "console.set_fader",
       slot: fader.slot,
       function: null,
       mode: fader.mode,
+      group: null,
     });
   }
 }

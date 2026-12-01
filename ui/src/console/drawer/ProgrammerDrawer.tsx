@@ -193,6 +193,10 @@ export function ProgrammerDrawer({
         </div>
       </section>
 
+      {selection.length > 0 && (
+        <EffectSection store={store} client={client} />
+      )}
+
       <section className="flex w-[150px] shrink-0 flex-col gap-1">
         <SectionLabel>DMX OUT · UNIV 1</SectionLabel>
         <div className="grid grid-cols-2 gap-x-3 font-mono text-[10px] leading-4">
@@ -232,6 +236,144 @@ export function ProgrammerDrawer({
         </div>
       )}
     </div>
+  );
+}
+
+/// Efeito inline do programmer (E7): gera um EFX junto com a cena no STORE.
+const EFFECTS: { kind: string; label: string }[] = [
+  { kind: "circle", label: "Circle" },
+  { kind: "figure8", label: "Figure 8" },
+  { kind: "tilt_sine", label: "Tilt Sine" },
+  { kind: "pan_sweep", label: "Pan Sweep" },
+  { kind: "dimmer_sine", label: "Dimmer Sine" },
+  { kind: "random_sparkle", label: "Sparkle" },
+  { kind: "color_pulse", label: "Color Pulse" },
+];
+
+function EffectSection({ store, client }: { store: AppStore; client: EngineClient }) {
+  const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const effect = state.programmer.effect;
+  const [size, setSize] = useState(effect?.size ?? 100);
+  const [speed, setSpeed] = useState(effect?.speed ?? 1);
+  const [phase, setPhase] = useState(effect?.phase ?? 0);
+  const [direction, setDirection] = useState(effect?.direction ?? "Forward");
+
+  useEffect(() => {
+    if (!effect) return;
+    setSize(effect.size);
+    setSpeed(effect.speed);
+    setPhase(effect.phase);
+    setDirection(effect.direction);
+  }, [effect]);
+
+  const apply = (kind: string, overrides: Partial<{ size: number; speed: number; phase: number; direction: string }> = {}) =>
+    client.send({
+      cmd: "programmer.set_effect",
+      kind,
+      size,
+      speed,
+      phase,
+      direction,
+      ...overrides,
+    });
+
+  return (
+    <section className="flex w-[260px] shrink-0 flex-col gap-1">
+      <SectionLabel>+ MOVIMENTO / EFEITO</SectionLabel>
+      <div className="grid grid-cols-2 gap-1">
+        {EFFECTS.map((entry) => (
+          <button
+            key={entry.kind}
+            type="button"
+            aria-pressed={effect?.kind === entry.kind}
+            onClick={() => apply(entry.kind)}
+            className={`h-6 cursor-pointer rounded border px-1 text-[9px] tracking-[0.04em] uppercase ${
+              effect?.kind === entry.kind
+                ? "border-edit bg-edit/20 text-edit"
+                : "border-line bg-control text-ink-label hover:border-hover"
+            }`}
+          >
+            {entry.label}
+          </button>
+        ))}
+      </div>
+      <label className="flex items-center gap-1 text-[9px] text-dim uppercase">
+        Size
+        <input
+          type="range"
+          min={0}
+          max={100}
+          value={size}
+          aria-label="Tamanho do efeito"
+          onChange={(event) => {
+            const value = Number(event.target.value);
+            setSize(value);
+            if (effect) apply(effect.kind, { size: value });
+          }}
+          className="h-1 flex-1 accent-edit"
+        />
+        <span className="w-8 text-right font-mono text-[9px] text-ink">{size}%</span>
+      </label>
+      <label className="flex items-center gap-1 text-[9px] text-dim uppercase">
+        Speed
+        <input
+          type="number"
+          min={0.25}
+          max={4}
+          step={0.25}
+          value={speed}
+          aria-label="Velocidade do efeito"
+          onChange={(event) => {
+            const value = Number(event.target.value) || 1;
+            setSpeed(value);
+            if (effect) apply(effect.kind, { speed: value });
+          }}
+          className="h-6 w-14 rounded border border-line bg-control px-1 font-mono text-[10px] text-ink"
+        />
+        <span className="text-[9px] text-dim">×</span>
+      </label>
+      <div className="flex items-center gap-1">
+        <span className="text-[9px] text-dim uppercase">Phase</span>
+        {[0, 90, 180, 360].map((value) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={phase === value}
+            onClick={() => {
+              setPhase(value);
+              if (effect) apply(effect.kind, { phase: value });
+            }}
+            className={`h-5 cursor-pointer rounded px-1 text-[8px] ${
+              phase === value ? "bg-track text-ink" : "text-dim hover:text-muted"
+            }`}
+          >
+            {value}°
+          </button>
+        ))}
+      </div>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => {
+            const next = direction === "Forward" ? "Backward" : "Forward";
+            setDirection(next);
+            if (effect) apply(effect.kind, { direction: next });
+          }}
+          className="h-5 flex-1 cursor-pointer rounded border border-line bg-control text-[8px] tracking-[0.06em] text-ink-label uppercase"
+        >
+          {direction === "Forward" ? "→ Forward" : "← Backward"}
+        </button>
+        {effect && (
+          <button
+            type="button"
+            onClick={() => client.send({ cmd: "programmer.clear_effect" })}
+            className="h-5 cursor-pointer rounded border border-danger/60 px-1 text-[8px] tracking-[0.06em] text-danger uppercase"
+          >
+            Remover
+          </button>
+        )}
+      </div>
+    </section>
   );
 }
 

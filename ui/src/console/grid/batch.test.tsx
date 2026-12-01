@@ -507,7 +507,7 @@ describe("edição em lote (issue 15)", () => {
       store.apply({
         event: "console.list",
         pages: [{ id: 0, name: "", cells: [{ slot: 0, function: 1 }] }],
-        faders: [{ slot: 2, function: 1, mode: "intensity", value: 0 }],
+        faders: [{ slot: 2, function: 1, group: null, mode: "intensity", value: 0 }],
       }),
     );
     ctrlClick(cell(container, "Cena 01 Cena A"));
@@ -519,6 +519,7 @@ describe("edição em lote (issue 15)", () => {
       slot: 2,
       function: null,
       mode: "intensity",
+      group: null,
     });
   });
 
@@ -528,7 +529,7 @@ describe("edição em lote (issue 15)", () => {
       store.apply({
         event: "console.list",
         pages: [{ id: 0, name: "", cells: [{ slot: 0, function: 1 }] }],
-        faders: [{ slot: 2, function: 1, mode: "intensity", value: 0 }],
+        faders: [{ slot: 2, function: 1, group: null, mode: "intensity", value: 0 }],
       }),
     );
     act(() =>
@@ -543,6 +544,7 @@ describe("edição em lote (issue 15)", () => {
       slot: 2,
       function: null,
       mode: "intensity",
+      group: null,
     });
   });
 

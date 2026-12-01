@@ -15,6 +15,7 @@ import type {
   GroupInfo,
   PaletteInfo,
   AttributePageInfo,
+  ProgrammerEffectInfo,
   ProgrammerFixtureValues,
   ProgrammerValue,
   RgbMatrixMapEvent,
@@ -51,6 +52,8 @@ export interface AppState {
   frames: Record<number, number>; // página
   running: Set<number>;
   channels: { universe: number; from: number; values: number[] } | null;
+  /// Valores por universo (Stage View 2D, E8): `universe → 512 canais`.
+  universeValues: Record<number, number[]>;
   // F2 — editores.
   sceneStates: Record<number, SceneStateEvent>;
   /// Estado do EFX por id (editor).
@@ -97,6 +100,10 @@ export interface AppState {
     selection: number[];
     values: ProgrammerValue[];
     origin: number | null;
+    /// Última cena disparada pelo operador (alvo do UPDATE rápido, E1).
+    activeEditTarget: number | null;
+    /// Efeito inline ativo (E7).
+    effect: ProgrammerEffectInfo | null;
     blind: boolean;
     fixtureValues: ProgrammerFixtureValues[];
     attributePages: AttributePageInfo[];
@@ -128,6 +135,7 @@ export const initialState: AppState = {
   frames: {},
   running: new Set(),
   channels: null,
+  universeValues: {},
   sceneStates: {},
   efxStates: {},
   chaserStates: {},
@@ -148,7 +156,16 @@ export const initialState: AppState = {
   consoleShortcuts: [],
   consoleLoaded: false,
   sceneWizard: null,
-  programmer: { selection: [], values: [], origin: null, blind: false, fixtureValues: [], attributePages: [] },
+  programmer: {
+    selection: [],
+    values: [],
+    origin: null,
+    activeEditTarget: null,
+    effect: null,
+    blind: false,
+    fixtureValues: [],
+    attributePages: [],
+  },
   locate: [],
   outputStates: {},
   lastError: null,
@@ -279,11 +296,20 @@ export function reduce(state: AppState, event: Event): AppState {
       };
     case "widget.frame":
       return { ...state, frames: { ...state.frames, [event.id]: event.page } };
-    case "channels.values":
+    case "channels.values": {
+      const universeValues = { ...state.universeValues };
+      const current = universeValues[event.universe] ?? [];
+      const next = current.slice();
+      event.values.forEach((value, index) => {
+        next[event.from + index] = value;
+      });
+      universeValues[event.universe] = next;
       return {
         ...state,
         channels: { universe: event.universe, from: event.from, values: event.values },
+        universeValues,
       };
+    }
     case "project.state":
       return {
         ...state,
@@ -344,6 +370,8 @@ export function reduce(state: AppState, event: Event): AppState {
           selection: event.selection,
           values: event.values,
           origin: event.origin,
+          activeEditTarget: event.active_edit_target ?? null,
+          effect: event.effect ?? null,
           blind: event.blind,
           fixtureValues: event.fixture_values,
           attributePages: event.attribute_pages ?? [],

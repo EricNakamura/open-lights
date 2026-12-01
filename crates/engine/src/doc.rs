@@ -92,6 +92,9 @@ pub struct RuntimeFixture {
     pub exclude_fade: Vec<usize>,
     pub forced_htp: Vec<usize>,
     pub forced_ltp: Vec<usize>,
+    /// Override de Walk (E5): `(invert_pan, invert_tilt, swap_pan_tilt)`.
+    /// Só runtime — não grava no `.qxw`.
+    pub invert: (bool, bool, bool),
 }
 
 /// Atributo controlável de uma fixture, com MSB e LSB já pareados (uma
@@ -348,6 +351,21 @@ impl RuntimeFixture {
     /// existe). O curso vem do `<Physical><Focus PanMax/TiltMax>` do modo/def;
     /// `0` cai no default do fork (360° pan / 270° tilt).
     pub fn position_to_values(&self, group: Group, degrees: f32) -> Vec<SceneValue> {
+        // Walk (E5): swap troca os canais Pan↔Tilt; invert espelha o curso.
+        let (invert_pan, invert_tilt, swap) = self.invert;
+        let (group, invert) = if swap {
+            match group {
+                Group::Pan => (Group::Tilt, invert_pan),
+                Group::Tilt => (Group::Pan, invert_tilt),
+                _ => return Vec::new(),
+            }
+        } else {
+            match group {
+                Group::Pan => (Group::Pan, invert_pan),
+                Group::Tilt => (Group::Tilt, invert_tilt),
+                _ => return Vec::new(),
+            }
+        };
         let max = match group {
             Group::Pan => self.pan_max,
             Group::Tilt => self.tilt_max,
@@ -361,6 +379,7 @@ impl RuntimeFixture {
             270.0
         };
         let degrees = degrees.clamp(0.0, max);
+        let degrees = if invert { max - degrees } else { degrees };
         let dmx = (degrees * 65535.0 / max) as u16;
         let mut values: Vec<SceneValue> = Vec::new();
         for head in 0..self.heads.len() {
@@ -552,9 +571,9 @@ impl Doc {
             mode: spec.mode.to_string(),
             manufacturer: spec.manufacturer.to_string(),
             model: spec.model.to_string(),
-            has_def: spec.def.is_some_and(|def| {
-                def.modes.iter().any(|mode| mode.name == spec.mode)
-            }),
+            has_def: spec
+                .def
+                .is_some_and(|def| def.modes.iter().any(|mode| mode.name == spec.mode)),
             channel_info,
             heads,
             pan_max: focus_limits(spec.def, spec.mode).0,
@@ -562,6 +581,7 @@ impl Doc {
             exclude_fade: spec.exclude_fade,
             forced_htp: spec.forced_htp,
             forced_ltp: spec.forced_ltp,
+            invert: (false, false, false),
         });
     }
 
@@ -584,6 +604,17 @@ impl Doc {
 
     pub fn fixture(&self, id: u32) -> Option<&RuntimeFixture> {
         self.fixtures.iter().find(|fixture| fixture.id == id)
+    }
+
+    /// Override de Walk (E5): inverte Pan/Tilt e/ou troca os eixos em runtime.
+    pub fn set_fixture_invert(&mut self, id: u32, pan: bool, tilt: bool, swap: bool) -> bool {
+        match self.fixtures.iter_mut().find(|fixture| fixture.id == id) {
+            Some(fixture) => {
+                fixture.invert = (pan, tilt, swap);
+                true
+            }
+            None => false,
+        }
     }
 
     /// Posição do item base da fixture no `<Monitor>` (fanning de paletas);

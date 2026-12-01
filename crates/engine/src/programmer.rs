@@ -28,6 +28,17 @@ pub struct ProgrammerFixtureValues {
     pub tilt: Option<u16>,
 }
 
+/// Efeito inline do programmer (E7): o STORE empacota Scene + EFX numa
+/// Collection.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProgrammerEffect {
+    pub kind: String,
+    pub size: f64,
+    pub speed: f64,
+    pub phase: f64,
+    pub direction: String,
+}
+
 /// Seleção + valores staged. Puro (sem doc): a validação e o mapeamento para
 /// endereços absolutos ficam no `MasterTimer`.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -35,6 +46,7 @@ pub struct Programmer {
     selection: Vec<u32>,
     values: HashMap<(u32, u32), u8>,
     origin: Option<Origin>,
+    effect: Option<ProgrammerEffect>,
 }
 
 impl Programmer {
@@ -89,6 +101,26 @@ impl Programmer {
     pub fn clear(&mut self) {
         self.values.clear();
         self.origin = None;
+        self.effect = None;
+    }
+
+    /// Efeito inline ativo (E7).
+    pub fn effect(&self) -> Option<&ProgrammerEffect> {
+        self.effect.as_ref()
+    }
+
+    pub fn set_effect(&mut self, effect: ProgrammerEffect) {
+        self.effect = Some(effect);
+    }
+
+    pub fn clear_effect(&mut self) {
+        self.effect = None;
+    }
+
+    /// Limpa só os valores staged, mantendo a cena carregada como origem (o
+    /// UPDATE rápido grava e a cena continua rastreada).
+    pub fn clear_values(&mut self) {
+        self.values.clear();
     }
 
     /// Cena carregada no programmer (issue 13), se houver.

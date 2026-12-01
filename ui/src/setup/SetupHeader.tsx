@@ -21,6 +21,7 @@ export function SetupHeader({
   onOpen,
   onNew,
   onScenes,
+  onBootstrap,
 }: {
   projectName: string;
   dirty: boolean;
@@ -34,6 +35,7 @@ export function SetupHeader({
   onOpen: () => void;
   onNew: () => void;
   onScenes: () => void;
+  onBootstrap: () => void;
 }) {
   const [showMenu, setShowMenu] = useState<{ x: number; y: number } | null>(null);
   const showItems: MenuItem[] = [
@@ -41,6 +43,7 @@ export function SetupHeader({
     { label: "Abrir show…", onSelect: onOpen },
     { label: "Salvar", onSelect: onSave, disabled: !dirty },
     { label: "Cenas…", onSelect: onScenes, className: "text-accent" },
+    { label: "Base do show", onSelect: onBootstrap },
   ];
 
   return (

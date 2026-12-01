@@ -69,6 +69,12 @@ export interface FixtureInfo {
   model: string;
   /// `<ChannelModifier>` da definição por canal (issue 23).
   modifiers?: string[][];
+  /// Override de Walk (E5): `[invert_pan, invert_tilt, swap]`.
+  invert?: [boolean, boolean, boolean];
+  /// Posição no palco (`<Monitor><FxItem>`; origem quando ausente).
+  position?: [number, number, number];
+  /// Atributo → canal MSB (Stage View 2D, E8).
+  attributes?: { attribute: string; channel: number }[];
 }
 
 export interface GroupInfo {
@@ -93,15 +99,26 @@ export interface ConsolePageInfo {
   cells: { slot: number; function: number }[];
 }
 
-export type ConsoleFaderMode = "intensity" | "temp" | "speed";
+export type ConsoleFaderMode =
+  | "intensity"
+  | "temp"
+  | "speed"
+  | "group"
+  | "speed_master"
+  | "size_master";
 
-/// Fader de playback do console: slot/função/modo + valor de runtime (0–255).
+/// Fader de playback do console: slot/função (ou grupo)/modo + valor de
+/// runtime (0–255). Em Group Master `function` é `null` e `group` traz o id.
 export interface ConsoleFaderInfo {
   slot: number;
-  function: number;
+  function: number | null;
+  group: number | null;
   mode: ConsoleFaderMode;
   value: number;
 }
+
+/// Modo do Direct Store sobre o fader (E1).
+export type ConsoleStoreMode = "merge" | "overwrite" | "create_new";
 
 export type SceneWizardCategory = "dimmer" | "color" | "move" | "strobe" | "matrix";
 
@@ -133,6 +150,15 @@ export interface ProgrammerValue {
   fixture: number;
   channel: number;
   value: number;
+}
+
+/// Efeito inline do programmer (E7).
+export interface ProgrammerEffectInfo {
+  kind: string;
+  size: number;
+  speed: number;
+  phase: number;
+  direction: string;
 }
 
 /// Valores semânticos por fixture selecionada (issue 30): o drawer mostra
@@ -384,7 +410,7 @@ export type Event =
   | { event: "console.fader"; slot: number; value: number }
   | SceneWizardStateEvent
   | { event: "output.state"; outputs: { universe: number; transmitting: boolean; hz: number }[] }
-  | { event: "programmer.state"; selection: number[]; values: ProgrammerValue[]; origin: number | null; blind: boolean; fixture_values: ProgrammerFixtureValues[]; attribute_pages?: AttributePageInfo[] }
+  | { event: "programmer.state"; selection: number[]; values: ProgrammerValue[]; origin: number | null; active_edit_target?: number | null; effect?: ProgrammerEffectInfo | null; blind: boolean; fixture_values: ProgrammerFixtureValues[]; attribute_pages?: AttributePageInfo[] }
   | { event: "patch.list"; universes: UniversePatchInfo[] }
   | { event: "fixture_defs.list"; defs: FixtureDefInfo[] }
   | { event: "fixture_def.state"; def: FixtureDefEdit }
@@ -456,9 +482,13 @@ export type Command =
   | { cmd: "query.scene_wizard" }
   | { cmd: "console.set_cell"; page: number; slot: number; function: number | null }
   | { cmd: "console.add_page" }
+  | { cmd: "console.bootstrap" }
   | { cmd: "console.set_shortcuts"; shortcuts: ConsoleShortcutInfo[] }
-  | { cmd: "console.set_fader"; slot: number; function: number | null; mode: ConsoleFaderMode }
-  | { cmd: "console.fader_value"; slot: number; value: number }  | {
+  | { cmd: "console.set_fader"; slot: number; function: number | null; mode: ConsoleFaderMode; group?: number | null }
+  | { cmd: "console.fader_value"; slot: number; value: number }
+  | { cmd: "console.fader_flash"; slot: number; active: boolean }
+  | { cmd: "console.store_to_fader"; page_id?: number; fader_index: number; mode: ConsoleStoreMode; name_hint?: string }
+  | {
       cmd: "console.generate_scenes";
       groups: number[];
       categories: SceneWizardCategory[];
@@ -472,6 +502,7 @@ export type Command =
   | { cmd: "programmer.set_value"; fixture: number; channel: number; value: number }
   | { cmd: "programmer.reset_value"; fixture: number; channel?: number }
   | { cmd: "programmer.apply_palette"; id: number }
+  | { cmd: "palette.apply"; palette_id: number; fixture_ids?: number[]; fade_ms?: number }
   | { cmd: "palette.create"; palette_type: string; name: string; value: string }
   | { cmd: "palette.capture"; group: string; name: string }
   | { cmd: "palette.rename"; id: number; name: string }
@@ -481,9 +512,12 @@ export type Command =
   | { cmd: "programmer.set_color"; red: number; green: number; blue: number; white: number }
   | { cmd: "programmer.set_pan_tilt"; pan?: number; tilt?: number }
   | { cmd: "programmer.clear" }
+  | { cmd: "programmer.set_effect"; kind: string; size?: number; speed?: number; phase?: number; direction?: string }
+  | { cmd: "programmer.clear_effect" }
   | { cmd: "programmer.store"; name: string; page?: number; slot?: number }
   | { cmd: "programmer.load_scene"; id: number }
   | { cmd: "programmer.update" }
+  | { cmd: "programmer.update_active"; target_function_id?: number; merge?: boolean }
   | { cmd: "programmer.blind"; on: boolean }
   | { cmd: "group.create"; name: string; fixtures?: number[] }
   | { cmd: "group.set_fixtures"; id: number; fixtures: number[] }
@@ -497,6 +531,7 @@ export type Command =
   | { cmd: "fixture.delete"; id: number }
   | { cmd: "fixture.set_mode"; id: number; mode: string }
   | { cmd: "fixture.replace"; id: number; manufacturer: string; model: string; mode: string }
+  | { cmd: "fixture.set_invert"; id: number; pan?: boolean; tilt?: boolean; swap?: boolean }
   | { cmd: "patch.set_output"; universe: number; output_ip?: string; output_uni?: number; transmit_mode?: string }
   | { cmd: "patch.add_universe" }
   | { cmd: "patch.remove_universe"; universe: number }

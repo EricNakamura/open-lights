@@ -9,8 +9,8 @@
 //! `Relative` do fader do fork não existe no nosso `GenericFader`), e o fade-in
 //! do padrão usa o `FadeIn` do `<Speed>` (sem override de velocidade).
 
-use crate::chaser::{Direction, RunOrder};
 use crate::channel_preset::{Colour, Group};
+use crate::chaser::{Direction, RunOrder};
 use crate::doc::Doc;
 use crate::fadechannel;
 use crate::genericfader::FaderPriority;
@@ -156,7 +156,10 @@ impl Efx {
         };
         let axis_value = |name: &str, child: &str, default: f64| {
             axis(name)
-                .and_then(|axis| axis.child(child).map(|child| child.text().trim().to_string()))
+                .and_then(|axis| {
+                    axis.child(child)
+                        .map(|child| child.text().trim().to_string())
+                })
                 .and_then(|value| value.parse::<f64>().ok())
                 .unwrap_or(default)
         };
@@ -285,20 +288,11 @@ impl Efx {
                 if iterator < PI / 2.0 {
                     ((iterator * 2.0 / PI) * 2.0 - 1.0, 1.0)
                 } else if iterator < PI {
-                    (
-                        1.0,
-                        (1.0 - (iterator - PI / 2.0) * 2.0 / PI) * 2.0 - 1.0,
-                    )
+                    (1.0, (1.0 - (iterator - PI / 2.0) * 2.0 / PI) * 2.0 - 1.0)
                 } else if iterator < PI * 3.0 / 2.0 {
-                    (
-                        (1.0 - (iterator - PI) * 2.0 / PI) * 2.0 - 1.0,
-                        -1.0,
-                    )
+                    ((1.0 - (iterator - PI) * 2.0 / PI) * 2.0 - 1.0, -1.0)
                 } else {
-                    (
-                        -1.0,
-                        ((iterator - PI * 3.0 / 2.0) * 2.0 / PI) * 2.0 - 1.0,
-                    )
+                    (-1.0, ((iterator - PI * 3.0 / 2.0) * 2.0 / PI) * 2.0 - 1.0)
                 }
             }
             EfxAlgorithm::SquareChoppy => (f64::cos(iterator).round(), f64::sin(iterator).round()),
@@ -313,10 +307,7 @@ impl Efx {
                     (-1.0, 1.0)
                 }
             }
-            EfxAlgorithm::Leaf => (
-                f64::cos(iterator + PI / 2.0).powi(5),
-                f64::cos(iterator),
-            ),
+            EfxAlgorithm::Leaf => (f64::cos(iterator + PI / 2.0).powi(5), f64::cos(iterator)),
             EfxAlgorithm::Lissajous => (
                 self.lissajous(iterator, self.x_frequency, self.x_phase),
                 self.lissajous(iterator, self.y_frequency, self.y_phase),
@@ -381,6 +372,10 @@ pub struct EfxRun {
     /// Tempo total desde o start (para o fade-in do padrão).
     elapsed: u32,
     intensity: f64,
+    /// Speed Master (E3): 1.0 = nominal, 0 = congelado.
+    speed_multiplier: f64,
+    /// Size Master (E3): 1.0 = amplitude cheia, 0 = centro.
+    size_multiplier: f64,
 }
 
 impl EfxRun {
@@ -404,7 +399,19 @@ impl EfxRun {
             faders: Vec::new(),
             elapsed: 0,
             intensity: 1.0,
+            speed_multiplier: 1.0,
+            size_multiplier: 1.0,
         }
+    }
+
+    /// Speed Master (E3): escala o avanço do padrão (0 = freeze).
+    pub fn set_speed_multiplier(&mut self, multiplier: f64) {
+        self.speed_multiplier = multiplier.max(0.0);
+    }
+
+    /// Size Master (E3): escala a amplitude em torno do centro.
+    pub fn set_size_multiplier(&mut self, multiplier: f64) {
+        self.size_multiplier = multiplier.clamp(0.0, 1.0);
     }
 
     pub fn id(&self) -> u32 {
@@ -435,6 +442,12 @@ impl EfxRun {
         if self.efx.fixtures.is_empty() {
             return true;
         }
+        // Speed Master: 0 congela a fase (não avança o tempo).
+        let tick_ms = if self.speed_multiplier <= 0.0 {
+            0
+        } else {
+            (f64::from(tick_ms) * self.speed_multiplier).round() as u32
+        };
         self.elapsed = self.elapsed.saturating_add(tick_ms);
         let fade_scale = self.efx.fade_scale(self.elapsed);
         let mut values: Vec<(u32, u32, u8)> = Vec::new();
@@ -488,31 +501,50 @@ impl EfxRun {
     }
 
     /// `EFXFixture::nextStep` nos três modos, em DMX cru (0–255 + fração).
-    fn collect_values(&self, doc: &Doc, index: usize, x: f64, y: f64, out: &mut Vec<(u32, u32, u8)>) {
+    fn collect_values(
+        &self,
+        doc: &Doc,
+        index: usize,
+        x: f64,
+        y: f64,
+        out: &mut Vec<(u32, u32, u8)>,
+    ) {
         let run = &self.fixtures[index];
         let Some(fixture) = doc.fixture(run.spec.fixture) else {
             return;
         };
         let head = run.spec.head as usize;
+        // Size Master: Pan/Tilt encolhem em torno do centro (127,5); Dimmer e
+        // RGB encolhem para 0 (sem movimento).
+        let size = self.size_multiplier;
         match run.spec.mode {
             EfxMode::PanTilt => {
-                let pan = x.max(0.0);
-                let tilt = y.max(0.0);
+                let center = 127.5;
+                let pan = (center + (x - center) * size).max(0.0);
+                let tilt = (center + (y - center) * size).max(0.0);
                 push_dmx(out, fixture, head, Group::Pan, pan, self.relative());
                 push_dmx(out, fixture, head, Group::Tilt, tilt, self.relative());
             }
             EfxMode::Dimmer => {
-                let dimmer = y.max(0.0);
-                push_dmx(out, fixture, head, Group::Intensity, dimmer, self.relative());
+                let dimmer = (y * size).max(0.0);
+                push_dmx(
+                    out,
+                    fixture,
+                    head,
+                    Group::Intensity,
+                    dimmer,
+                    self.relative(),
+                );
             }
             EfxMode::Rgb => {
-                let (red, green, blue) = rgb_gradient(x, y);
+                let (red, green, blue) = rgb_gradient(x * size, y * size);
                 for (colour, value) in [
                     (Colour::Red, red),
                     (Colour::Green, green),
                     (Colour::Blue, blue),
                 ] {
-                    if let Some(channel) = fixture.head_channel_number(head, Group::Intensity, Some(colour))
+                    if let Some(channel) =
+                        fixture.head_channel_number(head, Group::Intensity, Some(colour))
                     {
                         out.push((fixture.id, channel, value));
                     }
@@ -543,8 +575,7 @@ impl EfxRun {
             {
                 Some((_, id)) => *id,
                 None => {
-                    let id = doc.universes_mut()[universe_index]
-                        .request_fader(FaderPriority::Auto);
+                    let id = doc.universes_mut()[universe_index].request_fader(FaderPriority::Auto);
                     self.faders.push((universe_index, id));
                     id
                 }
@@ -741,7 +772,10 @@ mod tests {
         // Backward espelha o iterador (2π - it).
         let forward = efx.point(Direction::Forward, 0, PI / 2.0);
         let backward = efx.point(Direction::Backward, 0, PI / 2.0);
-        assert!((forward.0 - backward.0).abs() > 100.0, "x {forward:?} {backward:?}");
+        assert!(
+            (forward.0 - backward.0).abs() > 100.0,
+            "x {forward:?} {backward:?}"
+        );
         // StartOffset de 90° desloca um quarto de volta.
         let shifted = efx.point(Direction::Forward, 90, 0.0);
         let quarter = efx.point(Direction::Forward, 0, PI / 2.0);
@@ -812,5 +846,54 @@ mod tests {
         // Iterador andou 20 ms de 20 s: pan ≈ 127, tilt perto de 254.
         assert!((output[0] as i32 - 127).abs() <= 2, "pan {output:?}");
         assert!(output[1] as i32 > 240, "tilt {output:?}");
+    }
+
+    /// E3: Size Master 0% centraliza o Pan/Tilt; Speed Master 0% congela a fase.
+    #[test]
+    fn size_master_centers_and_speed_master_freezes() {
+        let head_def = r#"<?xml version="1.0"?>
+<!DOCTYPE FixtureDefinition>
+<FixtureDefinition xmlns="x">
+<Manufacturer>Test</Manufacturer><Model>Head</Model><Type>Moving Head</Type>
+<Channel Name="Pan" Preset="PositionPan"/>
+<Channel Name="Tilt" Preset="PositionTilt"/>
+<Mode Name="2ch"><Channel Number="0">Pan</Channel><Channel Number="1">Tilt</Channel><Head><Channel>0</Channel><Channel>1</Channel></Head></Mode>
+</FixtureDefinition>"#;
+        let xml = r#"<?xml version="1.0"?>
+<!DOCTYPE Workspace>
+<Workspace xmlns="x"><Engine>
+<Fixture><Manufacturer>Test</Manufacturer><Model>Head</Model><Mode>2ch</Mode><ID>0</ID><Name>H</Name><Universe>0</Universe><Address>0</Address><Channels>2</Channels></Fixture>
+</Engine></Workspace>"#;
+        let workspace = Workspace::load(xml).unwrap();
+        let mut defs = FixtureDefCache::new();
+        defs.insert(
+            ("Test".into(), "Head".into()),
+            FixtureDef::load(head_def).unwrap(),
+        );
+        let fixture = "<Fixture><ID>0</ID><Head>0</Head><Mode>0</Mode><Direction>Forward</Direction><StartOffset>0</StartOffset></Fixture>";
+
+        // Size 0: pan e tilt no centro (127).
+        let mut doc = crate::doc::Doc::from_workspace(&workspace, &defs);
+        let efx = Efx::from_element(&element(&efx_xml(fixture))).unwrap();
+        let mut run = EfxRun::new(efx);
+        run.set_size_multiplier(0.0);
+        assert!(run.write(&mut doc, 20));
+        doc.universes_mut()[0].process_faders(20);
+        let output = doc.universes()[0].output();
+        assert!((output[0] as i32 - 127).abs() <= 2, "pan {output:?}");
+        assert!((output[1] as i32 - 127).abs() <= 2, "tilt {output:?}");
+
+        // Speed 0: a fase não avança entre ticks.
+        let mut doc = crate::doc::Doc::from_workspace(&workspace, &defs);
+        let efx = Efx::from_element(&element(&efx_xml(fixture))).unwrap();
+        let mut run = EfxRun::new(efx);
+        run.set_speed_multiplier(0.0);
+        run.write(&mut doc, 20);
+        doc.universes_mut()[0].process_faders(20);
+        let first = doc.universes()[0].output().to_vec();
+        run.write(&mut doc, 5000);
+        doc.universes_mut()[0].process_faders(5000);
+        let second = doc.universes()[0].output().to_vec();
+        assert_eq!(first, second);
     }
 }

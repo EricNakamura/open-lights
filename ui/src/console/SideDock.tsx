@@ -13,16 +13,31 @@ export function SideDock({
   blindProgrammer,
   origin,
   originName,
+  activeTarget,
+  activeTargetName,
 }: {
   client: EngineClient;
   blind: boolean;
   blindProgrammer: boolean;
   origin: number | null;
   originName?: string;
+  /// Última cena disparada (alvo do UPDATE rápido, E1).
+  activeTarget: number | null;
+  activeTargetName?: string;
 }) {
-  const { storeArmed, setStoreArmed, mode, shortcutMode, setShortcutMode } = useConsole();
+  const {
+    storeArmed,
+    setStoreArmed,
+    updateArmed,
+    setUpdateArmed,
+    mode,
+    shortcutMode,
+    setShortcutMode,
+  } = useConsole();
   const editing = mode === "edit";
   const blindOn = editing ? blindProgrammer : blind;
+  const updateTarget = origin ?? activeTarget;
+  const updateName = origin !== null ? originName : activeTargetName;
   return (
     <aside className="flex w-[80px] shrink-0 flex-col items-center gap-2 bg-surface pt-3">
       <DockButton
@@ -35,13 +50,21 @@ export function SideDock({
       </DockButton>
       <DockButton
         label="Update"
-        disabled={origin === null}
+        active={updateArmed}
+        tone="edit"
+        disabled={updateTarget === null}
         title={
-          origin === null
+          updateTarget === null
             ? "UPDATE: carregue uma cena no programmer (menu da célula)"
-            : `UPDATE: gravar as alterações em «${originName ?? `cena ${origin}`}»`
+            : `UPDATE: gravar as alterações em «${updateName ?? `cena ${updateTarget}`}»`
         }
-        onClick={() => client.send({ cmd: "programmer.update" })}
+        onClick={() => {
+          if (origin !== null) {
+            client.send({ cmd: "programmer.update" });
+          } else {
+            setUpdateArmed(!updateArmed);
+          }
+        }}
       >
         <UpdateIcon />
       </DockButton>
