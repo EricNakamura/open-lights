@@ -6,7 +6,7 @@
 ## Estado atual
 
 - **TODAS as 49 issues do esforço `console-redesign` fechadas** (29/nov/2026) e o tracker `construcao` fechado até a **F3** (chaser + **EFX** portado; Cue List/Simple Desk superseded pelo console — decisão do Eric). Fica aberto só o **F1.7 — aceite** (execução do Eric, runbook pronto).
-- Esforço **`console-ajustes`** aberto (pós-F3, pedidos pequenos): **#01 fechada** (novo show pelo SETUP), **#02 fechada** (dropdown Show no header do SETUP), **#03 fechada** (diálogo nativo de arquivo + show novo em memória até o primeiro save), **#04 fechada** (nomes legíveis na grade + faders PLAYBACK atribuíveis), **#05 fechada** (SETUP › Funções: cue lists e EFX configuráveis), **#06 fechada** (criar cue list vazio + gerador Matricks com preview e vínculo automático), **#07 fechada** (tipos do show sem `.qxf` no editor de fixtures), **#08 fechada** (Funções em grid, criar EFX e apagar cue/EFX), **#09 fechada** (paleta de cenas em grid + arrastar no cue list), **#10 fechada** (adicionar grupos no EFX), **#11 fechada** (testar canais no editor de fixtures), **#12 fechada** (biblioteca padrão do QLC+ carregada), **#13 fechada** (prioridade por uso no show) e **#14 fechada** (substituir fixture no técnico/simples).
+- Esforço **`console-ajustes`** aberto (pós-F3, pedidos pequenos): **#01 fechada** (novo show pelo SETUP), **#02 fechada** (dropdown Show no header do SETUP), **#03 fechada** (diálogo nativo de arquivo + show novo em memória até o primeiro save), **#04 fechada** (nomes legíveis na grade + faders PLAYBACK atribuíveis), **#05 fechada** (SETUP › Funções: cue lists e EFX configuráveis), **#06 fechada** (criar cue list vazio + gerador Matricks com preview e vínculo automático), **#07 fechada** (tipos do show sem `.qxf` no editor de fixtures), **#08 fechada** (Funções em grid, criar EFX e apagar cue/EFX), **#09 fechada** (paleta de cenas em grid + arrastar no cue list), **#10 fechada** (adicionar grupos no EFX), **#11 fechada** (testar canais no editor de fixtures), **#12 fechada** (biblioteca padrão do QLC+ carregada), **#13 fechada** (prioridade por uso no show), **#14 fechada** (substituir fixture no técnico/simples) e **#15 fechada** (edições em lote nas cenas).
 - Esforço **`gerador-cenas`** aberto: **#01 fechada** (wizard de cenas por atributos, páginas por categoria e RGBMatrix animadas).
 - Engine Rust + Art-Net + `.qxw` + UI React em shell Tauri; F0–F2 fechadas, **F3 fechada** (chaser + EFX).
 - Commit final da leva: `8a66cdc` (#23). Commits anteriores da rodada: `c56461e` (#17/#21), `3877694` (#38), `fc98cff` (#42), `56c53ac` (#45), `741f90a` (#48), `0a50115` (#47), `690ae03` (#43), `6d10743` (#41), `4679d2f` (#35), `b088411` (#34), `75bc375` (#40), `1bd0645` (#49), `c13b156` (#46).
@@ -16,6 +16,8 @@
 - Rodar: `./openlights` (build + app) · gates de conformidade em `.scratch/construcao/notes/gate-*/run-gate.sh`.
 
 ## Feito nesta sessão
+
+- **Edições em lote nas cenas (`console-ajustes` #15)**: seleção múltipla na grade PLAYBACK (Ctrl/Cmd+clique alterna, Shift+clique soma o intervalo, arrastar o rato desenha uma caixa; Esc e troca de página limpam) e barra **Lote** com **Tempos…** (FadeIn/FadeOut/Duração, campo em branco mantém), **Valores do programmer…** (grava os staged nas cenas selecionadas), **Renomear…** (prefixo/sufixo com prévia), **Mover para página…** (desvincula das outras e ocupa os primeiros slots livres), **Desvincular** e **Apagar** (2 toques). Só UI: um pedido por função selecionada em cima dos comandos existentes (`function.set_speed/rename/delete`, `scene.set_value`, `console.set_cell`). Shift+clique **soma** intervalos (dois intervalos coexistem) e o arraste em caixa seleciona as células tocadas (Ctrl/Cmd/Shift soma). Seleção em amarelo (`--color-select`: borda/tint/barra interna, sem `outline`). Testes: UI 120 (10 novos), tsc limpo.
 
 - **Substituir fixture (`console-ajustes` #14)**: `fixture.replace {id, manufacturer, model, mode}` troca a definição mantendo ID/nome/patch; o host remapeia os `<FixtureVal>` das cenas e os `<ChannelsGroup>` por grupo/cor (canais sem par caem) e recria o runtime. No **Técnico** a ação é por linha; no **Simples**, o card expandido troca todas as unidades. Testes: Rust workspace verde (engine 176, protocol 31, cli 27+2); UI 109; tsc/build limpos.
 
@@ -113,6 +115,8 @@
 - Apagar/apagar funções das telas clássicas usavam `confirm`/`prompt` — que o WebView2 não implementa; migrado para confirmação inline.
 
 ## Próximo passo exato
+
+- **Edições em lote (`console-ajustes` #15)**: no app real, selecionar 3 cenas (Ctrl/Cmd+clique e Shift+clique), aplicar **Tempos**, **Valores do programmer** (com fixtures selecionadas e dimmer/cor no programmer), **Renomear** com prefixo, **Mover para página** 2 e **Apagar**; conferir que a barra some com Esc e que a seleção não vaza entre páginas.
 
 - **Substituir fixture (`console-ajustes` #14)**: no app real, no SETUP **Técnico** trocar um Par por Dimmer numa linha e conferir cenas/salvar; no **Simples**, abrir um card com 4 unidades, **Substituir modelo…** e conferir que todas mantêm nome/patch e que o conflito de canais aparece se o novo modo for maior.
 

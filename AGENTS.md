@@ -26,6 +26,7 @@ Antes de alterar código, leia nesta ordem:
 
 - Antes de editar muitos arquivos, apresente um plano curto com os arquivos impactados (baseado no grafo).
 - Ambiguidade com impacto arquitetural: pergunte, ou explicite a suposição adotada.
+- Crie testes para o resultado esperado de funcionamento com maximo de cenários possiveis
 - Ao concluir: resuma o que mudou, os arquivos tocados e o que precisa ser verificado/testado — e grave o mini-relatório (skill `retomar`: issue + `map.md` + `HANDOFF.md`). É o que faz a próxima sessão começar sem re-pesquisar.
 - Nada fora do escopo.
 

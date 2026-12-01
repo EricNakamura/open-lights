@@ -123,6 +123,7 @@ export function ShowScreen({
             sceneStates={state.sceneStates}
             storeArmed={storeArmed}
             hasProgrammer={state.programmer.values.length > 0}
+            programmerValues={state.programmer.values}
             onStored={() => setStoreArmed(false)}
             client={client}
             onEditMatrix={setMatrixEditor}

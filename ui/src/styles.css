@@ -46,6 +46,7 @@
   --color-accent: #00e5a0; /* operação (verde) */
   --color-danger: #ff4d4d; /* alerta/blind/pisco (vermelho) */
   --color-edit: #ffb020; /* edição/store (âmbar) */
+  --color-select: #ffd23f; /* seleção em lote (amarelo; issue 15) */
 }
 
 :root {

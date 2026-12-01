@@ -18,8 +18,19 @@
 //! no WebView2): renomear é input inline e apagar pede um segundo toque.
 //! A definição do menu vive em `../menus/CellMenu.tsx`; o renderer vem da lib
 //! `@openlights/context-menu` (issue 29).
+//!
+//! Edições em lote (issue 15): Ctrl/Cmd+clique alterna a seleção, Shift+clique
+//! pega o intervalo; a barra `BatchBar` abre o menu de lote (tempos, valores do
+//! programmer, renomear, mover para página, desvincular e apagar). Tudo em cima
+//! dos comandos existentes — um pedido por função selecionada.
 
-import type { ConsolePageInfo, EngineClient, FunctionInfo, SceneStateEvent } from "../../protocol";
+import type {
+  ConsolePageInfo,
+  EngineClient,
+  FunctionInfo,
+  ProgrammerValue,
+  SceneStateEvent,
+} from "../../protocol";
 import { useEffect, useRef, useState } from "react";
 import { useContextMenu, ContextMenu } from "@openlights/context-menu";
 import { kindTone, toneColor } from "../../lib/kinds";
@@ -27,9 +38,8 @@ import { SectionHead } from "../SectionHead";
 import { CellMenu } from "../menus/CellMenu";
 import { useConsole } from "../ConsoleContext";
 import { displayShortcutKey } from "../shortcuts";
-
-const SLOTS = 33;
-const TOTAL = 48;
+import { BatchBar } from "./BatchBar";
+import { SLOTS, TOTAL } from "./constants";
 
 /// Slot → função da página. Sem página, é o sequencial de hoje. Com página, os
 /// vinculados ficam no slot; `fill` (primeira página) deixa as funções soltas
@@ -72,6 +82,7 @@ export function PlaybackGrid({
   sceneStates,
   storeArmed,
   hasProgrammer,
+  programmerValues,
   onStored,
   client,
   onEditMatrix,
@@ -83,6 +94,8 @@ export function PlaybackGrid({
   sceneStates: Record<number, SceneStateEvent>;
   storeArmed: boolean;
   hasProgrammer: boolean;
+  /// Valores staged do programmer (issue 15: "Valores do programmer" em lote).
+  programmerValues: ProgrammerValue[];
   /// Chamado depois de gravar (issue 31): o Shell desarma o STORE.
   onStored: () => void;
   client: EngineClient;
@@ -107,9 +120,107 @@ export function PlaybackGrid({
   const [moving, setMoving] = useState<number | null>(null);
   // "Vincular função…": slot esperando a escolha no modal.
   const [binding, setBinding] = useState<number | null>(null);
+  // Seleção múltipla (issue 15): Ctrl/Cmd+clique alterna, Shift+clique pega o
+  // intervalo a partir da âncora. Clique simples mantém o disparo/STORE.
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [anchor, setAnchor] = useState<number | null>(null);
+  // Seleção em caixa (issue 15): arrastar o rato desenha um retângulo e
+  // seleciona as células ocupadas que ele toca. Ctrl/Cmd/Shift soma à seleção.
+  const gridRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{
+    startX: number;
+    startY: number;
+    additive: boolean;
+    base: Set<number>;
+    active: boolean;
+  } | null>(null);
+  const suppressClick = useRef(false);
+  const [box, setBox] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const [dragging, setDragging] = useState(false);
   const slots = consoleSlots(functions, page, safeIndex === 0);
   const explicit = new Map((page?.cells ?? []).map((cell) => [cell.function, cell.slot]));
   const wantsNewPage = useRef(false);
+
+  // Seleção não sobrevive à troca de página nem a funções apagadas (issue 15).
+  useEffect(() => {
+    setSelected(new Set());
+    setAnchor(null);
+  }, [safeIndex]);
+  useEffect(() => {
+    setSelected((previous) => {
+      const ids = new Set(functions.map((fn) => fn.id));
+      const next = new Set([...previous].filter((id) => ids.has(id)));
+      return next.size === previous.size ? previous : next;
+    });
+  }, [functions]);
+
+  // Esc limpa a seleção (o modo mover tem o próprio Esc).
+  useEffect(() => {
+    if (selected.size === 0) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSelected(new Set());
+        setAnchor(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selected.size]);
+
+  // Arraste em caixa (issue 15): o retângulo é medido em coordenadas de tela e
+  // as células são testadas por interseção do `getBoundingClientRect`.
+  useEffect(() => {
+    if (!dragging) return;
+    const onMove = (event: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      const dx = event.clientX - drag.startX;
+      const dy = event.clientY - drag.startY;
+      if (!drag.active && Math.hypot(dx, dy) <= 4) return;
+      drag.active = true;
+      event.preventDefault();
+      const left = Math.min(drag.startX, event.clientX);
+      const top = Math.min(drag.startY, event.clientY);
+      const right = Math.max(drag.startX, event.clientX);
+      const bottom = Math.max(drag.startY, event.clientY);
+      setBox({ left, top, width: right - left, height: bottom - top });
+      const ids = new Set<number>();
+      for (const element of gridRef.current?.querySelectorAll<HTMLElement>(
+        "[data-function-id]",
+      ) ?? []) {
+        const rect = element.getBoundingClientRect();
+        if (
+          rect.right >= left &&
+          rect.left <= right &&
+          rect.bottom >= top &&
+          rect.top <= bottom
+        ) {
+          const id = Number(element.dataset.functionId);
+          if (Number.isFinite(id)) ids.add(id);
+        }
+      }
+      setSelected(drag.additive ? new Set([...drag.base, ...ids]) : ids);
+    };
+    const onUp = () => {
+      if (dragRef.current?.active) suppressClick.current = true;
+      dragRef.current = null;
+      setBox(null);
+      setDragging(false);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, [dragging]);
 
   // O host reemite console.list depois do add_page; a nova página é a última.
   useEffect(() => {
@@ -146,7 +257,49 @@ export function PlaybackGrid({
     }
   };
 
+  /// Seleção múltipla (issue 15): Ctrl/Cmd alterna; Shift pega o intervalo de
+  /// células ocupadas entre a âncora e o clique.
+  const selectCell = (event: React.MouseEvent, slot: number, fn: FunctionInfo) => {
+    const additive = event.metaKey || event.ctrlKey;
+    const range = event.shiftKey;
+    setSelected((previous) => {
+      // Shift soma o intervalo à seleção (dois intervalos coexistem).
+      const next = new Set(previous);
+      if (range && anchor !== null) {
+        const [from, to] = anchor <= slot ? [anchor, slot] : [slot, anchor];
+        for (let index = from; index <= to; index++) {
+          const cell = slots[index];
+          if (cell) next.add(cell.id);
+        }
+      } else if (additive && next.has(fn.id)) {
+        next.delete(fn.id);
+      } else {
+        next.add(fn.id);
+      }
+      return next;
+    });
+    setAnchor(slot);
+  };
+
+  const selectedFunctions = functions.filter((fn) => selected.has(fn.id));
   const moveArmed = moving !== null;
+
+  /// Inicia o arraste em caixa (issue 15). Modos de tecla/mover usam o clique;
+  /// inputs (renomear/nomear) ficam de fora para não roubar a seleção de texto.
+  const startBox = (event: React.PointerEvent) => {
+    if (event.button !== 0 || assigning || moveArmed) return;
+    if ((event.target as HTMLElement).closest("input, textarea, select")) return;
+    dragRef.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      additive: event.metaKey || event.ctrlKey || event.shiftKey,
+      base: new Set(selected),
+      active: false,
+    };
+    suppressClick.current = false;
+    setDragging(true);
+  };
+
   return (
     <div className="flex min-h-0 flex-col px-4 pt-4">
       <div className="flex items-center gap-3">
@@ -195,7 +348,33 @@ export function PlaybackGrid({
           +
         </button>
       </div>
-      <div className="mt-3 grid grid-cols-11 items-start gap-x-[7.6px] auto-rows-[190px]">
+      {selectedFunctions.length > 0 && (
+        <BatchBar
+          selected={selectedFunctions}
+          pages={pages}
+          currentPage={pageId}
+          programmerValues={programmerValues}
+          client={client}
+          onClear={() => {
+            setSelected(new Set());
+            setAnchor(null);
+          }}
+        />
+      )}
+      <div
+        ref={gridRef}
+        onPointerDown={startBox}
+        onClickCapture={(event) => {
+          // Um arraste em caixa não pode disparar o clique da célula.
+          if (!suppressClick.current) return;
+          suppressClick.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+        className={`mt-3 grid grid-cols-11 items-start gap-x-[7.6px] auto-rows-[190px] ${
+          dragging ? "select-none" : ""
+        }`}
+      >
         {slots.map((fn, index) =>
           fn ? (
             <SceneCell
@@ -213,8 +392,10 @@ export function PlaybackGrid({
               onMoveTo={completeMove}
               assigning={assigning}
               assigned={assignTarget === fn.id}
+              selected={selected.has(fn.id)}
               shortcut={shortcutByFunction.get(fn.id)}
               onAssign={() => setAssignTarget(fn.id)}
+              onSelect={(event) => selectCell(event, index, fn)}
               editing={editing?.id === fn.id ? editing.mode : null}
               onEdit={(mode) => setEditing(mode ? { id: fn.id, mode } : null)}
               onContext={(event) => openMenu(event, { fn, slot: index })}
@@ -236,6 +417,13 @@ export function PlaybackGrid({
           ),
         )}
       </div>
+      {box && (
+        <div
+          aria-hidden
+          className="pointer-events-none fixed z-40 border border-select bg-select/10"
+          style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
+        />
+      )}
       {menu && (
         <CellMenu
           x={menu.point.x}
@@ -306,8 +494,10 @@ function SceneCell({
   onMoveTo,
   assigning,
   assigned,
+  selected,
   shortcut,
   onAssign,
+  onSelect,
   editing,
   onEdit,
   onContext,
@@ -325,14 +515,19 @@ function SceneCell({
   onMoveTo: (slot: number) => void;
   assigning: boolean;
   assigned: boolean;
+  selected: boolean;
   shortcut?: string;
   onAssign: () => void;
+  onSelect: (event: React.MouseEvent) => void;
   editing: CellEdit | null;
   onEdit: (mode: CellEdit | null) => void;
   onContext: (event: React.MouseEvent) => void;
 }) {
   const tone = kindTone(fn.kind);
   const color = toneColor(tone);
+  // Seleção em amarelo (issue 15): borda + tint + barra interna, sem `outline`
+  // (não mexe no layout do grid).
+  const accent = selected ? "var(--color-select)" : color;
   const number = String(index + 1).padStart(2, "0");
   // STORE armado sobre uma cena ocupada reescreve a cena vinculada (issue 13).
   const storeIntoCell = storeArmed && hasProgrammer && fn.kind === "Scene";
@@ -348,11 +543,13 @@ function SceneCell({
       data-tone={tone}
       data-kind={fn.kind}
       data-running={running}
+      data-selected={selected}
+      data-function-id={fn.id}
       aria-label={`${fn.kind === "Scene" ? "Cena" : "Função"} ${number} ${fn.name}`}
       title={
         assigning
           ? `${fn.name} · clique e pressione a tecla`
-          : `${fn.name} · ${fn.kind} · ${storeIntoCell ? "STORE" : running ? "rodando" : "parada"} · clique direito/Shift+F10 para ações`
+          : `${fn.name} · ${fn.kind} · ${storeIntoCell ? "STORE" : running ? "rodando" : "parada"} · Ctrl/Cmd+clique seleciona · clique direito/Shift+F10 para ações`
       }
       onContextMenu={onContext}
       onKeyDown={(event) => {
@@ -368,7 +565,12 @@ function SceneCell({
           } as React.MouseEvent);
         }
       }}
-      onClick={() => {
+      onClick={(event) => {
+        // Seleção múltipla (issue 15): Ctrl/Cmd alterna, Shift pega o intervalo.
+        if (event.metaKey || event.ctrlKey || event.shiftKey) {
+          onSelect(event);
+          return;
+        }
         // Configurando teclas: o clique só escolhe a célula (não dispara).
         if (assigning) {
           onAssign();
@@ -395,8 +597,11 @@ function SceneCell({
         });
       }}
       style={{
-        borderColor: color,
-        backgroundColor: `color-mix(in srgb, ${color} ${running ? "20%" : "10%"}, transparent)`,
+        borderColor: accent,
+        backgroundColor: selected
+          ? "color-mix(in srgb, var(--color-select) 16%, transparent)"
+          : `color-mix(in srgb, ${color} ${running ? "20%" : "10%"}, transparent)`,
+        boxShadow: selected ? "inset 3px 0 0 var(--color-select)" : undefined,
       }}
       className={`flex h-20 w-full flex-col justify-between rounded-lg border p-1.5 text-left ${
         assigning
@@ -407,7 +612,7 @@ function SceneCell({
       } ${assigned ? "outline outline-edit" : ""}`}
     >
       <span className="flex items-center justify-between gap-1">
-        <span className="font-mono text-[9px]" style={{ color }}>
+        <span className="font-mono text-[9px]" style={{ color: accent }}>
           {number}
         </span>
         {shortcut && (
@@ -425,7 +630,7 @@ function SceneCell({
           {fn.name}
         </span>
         {fadeIn !== undefined && (
-          <span className="block font-mono text-[9px]" style={{ color }}>
+          <span className="block font-mono text-[9px]" style={{ color: accent }}>
             {(fadeIn / 1000).toFixed(1)}s
           </span>
         )}
