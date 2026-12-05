@@ -42,6 +42,7 @@ export function TopBar({
       <div className="flex flex-1 items-center gap-2">
         <button
           onClick={onSetup}
+          title="SETUP · instalação e funções (F9)"
           className="h-[34px] cursor-pointer rounded-md border border-line bg-control px-4 text-[10.5px] font-medium tracking-[0.08em] text-ink-label uppercase hover:border-hover"
         >
           Setup

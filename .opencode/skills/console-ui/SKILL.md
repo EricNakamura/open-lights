@@ -20,6 +20,27 @@ Trabalho na UI do console (redesenho): SHOW/SETUP, pools, grade, bancadas, progr
 5. **Teste** — vitest (`*.test.tsx` na área). Compare tela a tela com os renders da referência (sem pixel-diff).
 6. **Fora de escopo** — vira TODO desabilitado na UI (não some com o buraco).
 
+## Drag-and-drop (armadilhas)
+
+Duas coisas quebram o DnD nativo do console — as duas já morderam:
+
+1. **O Tauri engole o DnD HTML5.** O handler de drag-drop do Tauri (arquivos do
+   SO) substitui o do WKWebView/WebView2 e o `dragstart` interno nunca chega ao
+   conteúdo. A janela nasce com `.disable_drag_drop_handler()` em
+   `crates/app/src/main.rs`; não remova sem trocar o DnD por outra coisa (o app
+   não usa drop de arquivos — a Library usa o seletor nativo).
+2. **A caixa de seleção da grade rouba o gesto.** O `PlaybackGrid` arma a caixa
+   no `pointerdown`; num gesto que começa numa célula arrastável o
+   `pointermove` chamava `preventDefault` + `setPointerCapture`, o que suprime o
+   `mousemove` que inicia o drag no Chrome. `startBox` marca `dragSource` e o
+   `onPointerMove` não cancela/captura nesse caso; o grid também cancela a caixa
+   no `dragstart`. Não remova esses guards ao mexer na seleção em lote.
+
+Regra: fonte de arraste = `<button draggable>` (o `draggable` basta: o WebKit
+converte para `-webkit-user-drag: element`); alvo = `onDragOver` com
+`preventDefault` quando o MIME bate + `onDrop`. Valide no app real
+(`./openlights`), não só no `vite dev`.
+
 ## Regras
 
 - Semântica do console (pools/programmer/blind) não existe no C++ → testes próprios + comparação visual (sem oráculo).

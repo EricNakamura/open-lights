@@ -12,10 +12,10 @@ use crate::layout;
 use crate::schema::{
     AttributeInfo, AttributePageInfo, AttributeValueInfo, ChaserStepInfo, ColorInfo, Command,
     ConsoleCellInfo, ConsoleFaderInfo, ConsoleFaderMode, ConsolePageInfo, CueLook, DialValue,
-    EngineMode, Event, FixtureAttributeInfo, FixtureInfo, FrameValue, FunctionInfo, FunctionStatus,
-    GroupInfo, GroupSize, MatricksDirection, MatricksInfo, PaletteInfo, ProgrammerEffectInfo,
-    ProgrammerFixtureValues, ProgrammerValue, ProjectInfo, PropertyInfo, SceneValueInfo,
-    SpeeddialAction, UniversePatchInfo, WidgetValue,
+    EfxTrailMember, EngineMode, Event, FixtureAttributeInfo, FixtureInfo, FrameValue, FunctionInfo,
+    FunctionStatus, GroupInfo, GroupSize, MatricksDirection, MatricksInfo, PaletteInfo,
+    ProgrammerEffectInfo, ProgrammerFixtureValues, ProgrammerValue, ProjectInfo, PropertyInfo,
+    SceneValueInfo, SpeeddialAction, UniversePatchInfo, WidgetValue,
 };
 
 /// Contexto de projeto do despachante: os elementos crus (só a UI lê) e o caminho.
@@ -169,6 +169,19 @@ pub enum EditRequest {
         id: u32,
         fixture: u32,
         head: u32,
+    },
+    /// Adiciona membros ao EFX (seleção do programmer já expandida em heads).
+    EfxAddSelection {
+        id: u32,
+        members: Vec<(u32, u32)>,
+    },
+    /// Direção/offset de um membro do EFX (editor em painel).
+    EfxSetMember {
+        id: u32,
+        fixture: u32,
+        head: u32,
+        direction: String,
+        start_offset: i32,
     },
     EfxCreate {
         name: String,
@@ -1526,6 +1539,10 @@ pub fn apply_command_ctx(
             Some(efx) => events.push(efx_state(efx)),
             None => error(&mut events, format!("EFX {id} não existe")),
         },
+        Command::QueryEfxPreview { id } => match timer.efx_template(*id) {
+            Some(efx) => events.push(efx_trail(efx)),
+            None => error(&mut events, format!("EFX {id} não existe")),
+        },
         Command::QueryChaser { id } => match chaser_state_info(timer, *id) {
             Some(state) => events.push(state),
             None => error(&mut events, format!("cue list {id} não existe")),
@@ -1653,6 +1670,53 @@ pub fn apply_command_ctx(
                     id: *id,
                     fixture: *fixture,
                     head: *head,
+                }));
+            }
+        }
+        Command::EfxAddSelection { id } => {
+            if timer.efx_template(*id).is_none() {
+                error(&mut events, format!("EFX {id} não existe"));
+            } else {
+                // Seleção × heads do modo: o host não conhece as definições.
+                let mut members: Vec<(u32, u32)> = Vec::new();
+                for fixture in timer.programmer().selection() {
+                    let heads = timer
+                        .doc
+                        .fixture(*fixture)
+                        .map(|runtime| runtime.heads.len().max(1))
+                        .unwrap_or(1);
+                    for head in 0..heads {
+                        members.push((*fixture, head as u32));
+                    }
+                }
+                if members.is_empty() {
+                    error(&mut events, "seleção vazia: nada para adicionar".into());
+                } else {
+                    context.request = Some(ProjectRequest::Edit(EditRequest::EfxAddSelection {
+                        id: *id,
+                        members,
+                    }));
+                }
+            }
+        }
+        Command::EfxSetMember {
+            id,
+            fixture,
+            head,
+            direction,
+            start_offset,
+        } => {
+            if timer.efx_template(*id).is_none() {
+                error(&mut events, format!("EFX {id} não existe"));
+            } else if !matches!(direction.as_str(), "Forward" | "Backward") {
+                error(&mut events, format!("direção inválida: {direction}"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::EfxSetMember {
+                    id: *id,
+                    fixture: *fixture,
+                    head: *head,
+                    direction: direction.clone(),
+                    start_offset: *start_offset,
                 }));
             }
         }
@@ -1974,6 +2038,29 @@ fn scene_state(scene: &openlights_engine::scene::Scene) -> Event {
                 value: value.value,
             })
             .collect(),
+    }
+}
+
+/// Prévia da trajetória (issue 04): um ciclo completo do padrão por membro.
+pub fn efx_trail(efx: &openlights_engine::efx::Efx) -> Event {
+    const SAMPLES: usize = 64;
+    let members = efx
+        .fixtures
+        .iter()
+        .map(|member| EfxTrailMember {
+            fixture: member.fixture,
+            head: member.head,
+            points: (0..=SAMPLES)
+                .map(|index| {
+                    let iterator = std::f64::consts::TAU * index as f64 / SAMPLES as f64;
+                    efx.point(member.direction, member.start_offset, iterator)
+                })
+                .collect(),
+        })
+        .collect();
+    Event::EfxTrail {
+        id: efx.id,
+        members,
     }
 }
 
@@ -2538,6 +2625,128 @@ mod tests {
                 .iter()
                 .any(|event| matches!(event, Event::Error { .. }))
         );
+    }
+
+    #[test]
+    fn efx_add_selection_set_member_and_preview() {
+        let mut timer = make_timer(
+            "<Function ID=\"7\" Type=\"EFX\" Name=\"Mov\">\
+<Speed Duration=\"20000\" FadeIn=\"0\" FadeOut=\"0\"/>\
+<PropagationMode>Parallel</PropagationMode>\
+<Direction>Forward</Direction>\
+<RunOrder>Loop</RunOrder>\
+<Algorithm>Circle</Algorithm>\
+<Width>127</Width><Height>127</Height><Rotation>0</Rotation>\
+<StartOffset>0</StartOffset><IsRelative>0</IsRelative>\
+<Axis Name=\"X\"><Offset>127</Offset><Frequency>2</Frequency><Phase>1.57</Phase></Axis>\
+<Axis Name=\"Y\"><Offset>127</Offset><Frequency>3</Frequency><Phase>0</Phase></Axis>\
+<Fixture><ID>0</ID><Head>0</Head><Mode>0</Mode><Direction>Forward</Direction><StartOffset>0</StartOffset></Fixture>\
+</Function>",
+            "",
+        );
+        let mut context = DispatchContext::default();
+
+        // Sem seleção → erro e nenhum pedido.
+        let events = apply_command_ctx(
+            &Command::EfxAddSelection { id: 7 },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
+        assert_eq!(context.request, None);
+
+        // Seleção [0] → membros expandidos em heads (MiniLED tem 1 head).
+        apply_command_ctx(
+            &Command::ProgrammerSelect {
+                fixtures: vec![0],
+                groups: vec![],
+                toggle: false,
+            },
+            &mut timer,
+            &mut context,
+            1,
+        );
+        context.request = None;
+        apply_command_ctx(
+            &Command::EfxAddSelection { id: 7 },
+            &mut timer,
+            &mut context,
+            2,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::EfxAddSelection {
+                id: 7,
+                members: vec![(0, 0)],
+            }))
+        );
+
+        // set_member: direção inválida → erro; válida → pedido.
+        context.request = None;
+        let events = apply_command_ctx(
+            &Command::EfxSetMember {
+                id: 7,
+                fixture: 0,
+                head: 0,
+                direction: "Sideways".into(),
+                start_offset: 0,
+            },
+            &mut timer,
+            &mut context,
+            3,
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Error { .. }))
+        );
+        assert_eq!(context.request, None);
+        apply_command_ctx(
+            &Command::EfxSetMember {
+                id: 7,
+                fixture: 0,
+                head: 0,
+                direction: "Backward".into(),
+                start_offset: 90,
+            },
+            &mut timer,
+            &mut context,
+            4,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::EfxSetMember {
+                id: 7,
+                fixture: 0,
+                head: 0,
+                direction: "Backward".into(),
+                start_offset: 90,
+            }))
+        );
+
+        // Preview: um ciclo por membro (65 pontos) e consulta read-only.
+        let events = apply_command_ctx(
+            &Command::QueryEfxPreview { id: 7 },
+            &mut timer,
+            &mut context,
+            5,
+        );
+        let members = events
+            .iter()
+            .find_map(|event| match event {
+                Event::EfxTrail { members, .. } => Some(members.clone()),
+                _ => None,
+            })
+            .expect("efx.trail");
+        assert_eq!(members.len(), 1);
+        assert_eq!(members[0].fixture, 0);
+        assert_eq!(members[0].points.len(), 65);
+        assert!(Command::QueryEfxPreview { id: 7 }.is_read_only());
     }
 
     #[test]

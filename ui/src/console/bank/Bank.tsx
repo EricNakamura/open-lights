@@ -19,7 +19,7 @@ import type {
   GroupInfo,
 } from "../../protocol";
 import { SectionHead } from "../SectionHead";
-import { FUNCTION_MIME, GROUP_MIME, dragId, hasDragType } from "../grid/drag";
+import { FUNCTION_MIME, GROUP_MIME, PALETTE_MIME, dragId, hasDragType } from "../grid/drag";
 import { FaderConfigModal } from "./FaderConfigModal";
 import { ContextMenu, useContextMenu } from "@openlights/context-menu";
 import { useConsole } from "../ConsoleContext";
@@ -109,11 +109,24 @@ export function Bank({
         mode: "intensity",
         group: null,
       });
+      return;
+    }
+    // Paleta no fader (issue 03): aplica no programmer e grava como cena nova
+    // vinculada ao fader (o host nomeia). Sem seleção o engine recusa.
+    const palette = dragId(event, PALETTE_MIME);
+    if (palette !== null) {
+      event.preventDefault();
+      client.send({ cmd: "programmer.apply_palette", id: palette });
+      client.send({ cmd: "console.store_to_fader", fader_index: slot, mode: "create_new" });
     }
   };
 
   const allowDrop = (slot: number, event: React.DragEvent) => {
-    if (hasDragType(event, GROUP_MIME) || hasDragType(event, FUNCTION_MIME)) {
+    if (
+      hasDragType(event, GROUP_MIME) ||
+      hasDragType(event, FUNCTION_MIME) ||
+      hasDragType(event, PALETTE_MIME)
+    ) {
       event.preventDefault();
       event.dataTransfer.dropEffect = "copy";
       setDragOver(slot);

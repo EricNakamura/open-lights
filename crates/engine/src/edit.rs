@@ -1260,6 +1260,69 @@ pub fn efx_remove_fixture(
     Ok(())
 }
 
+/// Adiciona vários membros de uma vez (seleção do programmer × heads). Membros
+/// já presentes são ignorados; devolve quantos entraram (issue 04).
+pub fn efx_add_selection(
+    workspace: &mut Workspace,
+    id: u32,
+    members: &[(u32, u32)],
+) -> Result<usize, EditError> {
+    function_mut(workspace, id, FunctionKind::Efx, "EFX")?;
+    let mut added = 0;
+    for &(fixture, head) in members {
+        // Duplicado ou fixture inexistente: a seleção pode repetir heads.
+        if efx_add_fixture(workspace, id, fixture, head).is_ok() {
+            added += 1;
+        }
+    }
+    Ok(added)
+}
+
+/// Direção/offset de um membro do EFX (issue 04).
+pub fn efx_set_member(
+    workspace: &mut Workspace,
+    id: u32,
+    fixture: u32,
+    head: u32,
+    direction: &str,
+    start_offset: i32,
+) -> Result<(), EditError> {
+    if !matches!(direction, "Forward" | "Backward") {
+        return Err(EditError::Invalid(format!("direção inválida: {direction}")));
+    }
+    let function = function_mut(workspace, id, FunctionKind::Efx, "EFX")?;
+    let entry = function
+        .element
+        .children
+        .iter_mut()
+        .find_map(|node| match node {
+            Node::Element(entry)
+                if entry.name == "Fixture"
+                    && entry.attr("ID").and_then(|value| value.parse::<u32>().ok())
+                        == Some(fixture)
+                    && entry
+                        .attr("Head")
+                        .and_then(|value| value.parse::<u32>().ok())
+                        == Some(head) =>
+            {
+                Some(entry)
+            }
+            _ => None,
+        });
+    let Some(entry) = entry else {
+        return Err(EditError::Invalid(format!(
+            "fixture {fixture} head {head} não está no efeito"
+        )));
+    };
+    set_attr(entry, "Direction", direction);
+    set_attr(
+        entry,
+        "StartOffset",
+        &start_offset.clamp(0, 359).to_string(),
+    );
+    Ok(())
+}
+
 /// Propriedade do EFX (`<Function Type="EFX">`), validada pelo tipo (issue F3).
 /// `duration`/`fade_in`/`fade_out` vão pelo `function_set_speed` (mesmo `Speed`).
 pub fn efx_set_property(
@@ -2881,6 +2944,46 @@ mod tests {
         assert!(efx_set_property(&mut workspace, 7, "width", "abc").is_err());
         assert!(efx_set_property(&mut workspace, 7, "tempo", "Nope").is_err());
         assert!(efx_set_property(&mut workspace, 99, "width", "10").is_err());
+    }
+
+    #[test]
+    fn efx_members_add_selection_and_set_member_round_trip() {
+        let source = "<?xml version=\"1.0\"?>\n<!DOCTYPE Workspace>\n<Workspace xmlns=\"x\"><Engine>\
+<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>0</ID><Name>F</Name><Universe>0</Universe><Address>0</Address><Channels>6</Channels></Fixture>\
+<Function ID=\"7\" Name=\"Mov\" Type=\"EFX\">\
+<Speed Duration=\"20000\" FadeIn=\"0\" FadeOut=\"0\"/>\
+<PropagationMode>Parallel</PropagationMode>\
+<Direction>Forward</Direction>\
+<RunOrder>Loop</RunOrder>\
+<Algorithm>Circle</Algorithm>\
+<Width>127</Width><Height>127</Height><Rotation>0</Rotation>\
+<StartOffset>0</StartOffset><IsRelative>0</IsRelative>\
+</Function></Engine></Workspace>";
+        let mut workspace = Workspace::load(source).unwrap();
+
+        // Seleção com head repetido entra uma vez só.
+        assert_eq!(
+            efx_add_selection(&mut workspace, 7, &[(0, 0), (0, 0)]).unwrap(),
+            1
+        );
+        // Fixture inexistente é ignorada.
+        assert_eq!(efx_add_selection(&mut workspace, 7, &[(9, 0)]).unwrap(), 0);
+
+        efx_set_member(&mut workspace, 7, 0, 0, "Backward", 90).unwrap();
+        let element = function_element(&workspace, 7);
+        let member = element.children_named("Fixture").next().unwrap();
+        assert_eq!(member.attr("Direction"), Some("Backward"));
+        assert_eq!(member.attr("StartOffset"), Some("90"));
+
+        let saved = workspace.save();
+        assert!(saved.contains("Direction=\"Backward\""));
+        assert!(saved.contains("StartOffset=\"90\""));
+        assert_eq!(Workspace::load(&saved).unwrap().save(), saved); // R1
+
+        // Validações.
+        assert!(efx_set_member(&mut workspace, 7, 0, 0, "Sideways", 0).is_err());
+        assert!(efx_set_member(&mut workspace, 7, 3, 0, "Forward", 0).is_err());
+        assert!(efx_add_selection(&mut workspace, 99, &[(0, 0)]).is_err());
     }
 
     #[test]

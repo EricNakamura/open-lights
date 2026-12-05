@@ -51,6 +51,22 @@ export function ConsoleApp({
     }
   }, [state.projectPath, client]);
 
+  // F9 alterna SHOW ⇄ SETUP (issue 01): F1–F8 são Flash dos faders, então o
+  // F9 fica livre. Ignora digitação e modais abertos.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "F9") return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+      if (document.querySelector("[data-modal]")) return;
+      event.preventDefault();
+      setView((current) => (current === "setup" ? "show" : "setup"));
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   // Ctrl/Cmd+S salva o projeto (issue 44) — vale nas duas telas. Projeto novo
   // sem arquivo usa o diálogo nativo; sem shell (dev) o botão Salvar cobre.
   useEffect(() => {

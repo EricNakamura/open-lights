@@ -2,7 +2,7 @@
 //! os critérios da issue 03 (kind/estado das células, toggle, criação/storage,
 //! fader e metas).
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Command, EngineClient, WidgetInfo } from "../protocol";
@@ -304,8 +304,8 @@ describe("SHOW · LIVE (S1)", () => {
     expect(swatch).toBeTruthy();
     expect(swatch.style.backgroundColor).toBe("rgb(255, 233, 196)");
 
-    const position = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "DOWN CENTER",
+    const position = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("DOWN CENTER"),
     )!;
     expect(position).toBeTruthy();
     act(() => position.click());
@@ -320,8 +320,14 @@ describe("SHOW · LIVE (S1)", () => {
 
   it("capturar preset por grupo do programmer (M4)", () => {
     const { container, sent } = setup();
-    // "+" do pool de CORES abre o formulário; nome + Capturar → palette.capture.
+    // "+" do pool de CORES abre o menu; "Capturar do programmer…" abre o
+    // formulário; nome + Capturar → palette.capture.
+    const menuItem = (label: string): HTMLElement | undefined =>
+      [...container.querySelectorAll('[role="menuitem"]')].find(
+        (item) => item.textContent === label,
+      ) as HTMLElement | undefined;
     act(() => (container.querySelector('[aria-label="Adicionar cores"]') as HTMLElement).click());
+    act(() => menuItem("Capturar do programmer…")!.click());
     const form = container.querySelector('form[aria-label="Editar paleta"]')!;
     expect(form).toBeTruthy();
     const name = form.querySelector('input[aria-label="Nome da paleta"]') as HTMLInputElement;
@@ -346,6 +352,7 @@ describe("SHOW · LIVE (S1)", () => {
     act(() =>
       (container.querySelector('[aria-label="Adicionar posições & efeitos"]') as HTMLElement).click(),
     );
+    act(() => menuItem("Capturar do programmer…")!.click());
     const positionForm = container.querySelector('form[aria-label="Editar paleta"]')!;
     const positionGroup = positionForm.querySelector(
       'select[aria-label="Grupo do preset"]',
@@ -399,8 +406,8 @@ describe("SHOW · LIVE (S1)", () => {
     expect(sent).toContainEqual({ cmd: "palette.set_value", id: 0, value: "#FFFFFF" });
 
     // Apagar: 1º toque só arma; confirmar emite (a confirmação é nas posições).
-    const positionButton = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "DOWN CENTER",
+    const positionButton = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("DOWN CENTER"),
     )!;
     act(() =>
       positionButton.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
@@ -804,14 +811,14 @@ describe("SHOW · LIVE (S1)", () => {
     const handle = container.querySelector(
       '[aria-label="Redimensionar bancada"]',
     ) as HTMLElement;
-    expect(bank().style.height).toBe("380px"); // padrão do LIVE
+    expect(bank().style.height).toBe("300px"); // padrão do LIVE (issue 01)
 
     // Arrasta para cima 100px → bancada maior; grava no localStorage.
     act(() => handle.dispatchEvent(new MouseEvent("pointerdown", { clientY: 800, bubbles: true })));
     act(() => handle.dispatchEvent(new MouseEvent("pointermove", { clientY: 700, bubbles: true })));
     act(() => handle.dispatchEvent(new MouseEvent("pointerup", { bubbles: true })));
-    expect(bank().style.height).toBe("480px");
-    expect(localStorage.getItem("openlights.bankHeight.live")).toBe("480");
+    expect(bank().style.height).toBe("400px");
+    expect(localStorage.getItem("openlights.bankHeight.live")).toBe("400");
 
     // Clamp inferior (160) ao arrastar muito para baixo.
     act(() => handle.dispatchEvent(new MouseEvent("pointerdown", { clientY: 600, bubbles: true })));
@@ -834,6 +841,30 @@ describe("SHOW · LIVE (S1)", () => {
       [...container.querySelectorAll("button")].find((b) => b.textContent === "Live")!.click(),
     );
     expect(bank().style.height).toBe("176px");
+  });
+
+  it("F9 alterna SHOW ⇄ SETUP, inclusive no modo Atalhos (issue 01)", () => {
+    const { container } = setup();
+    const key = () =>
+      act(() =>
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "F9", bubbles: true, cancelable: true }),
+        ),
+      );
+    expect(container.textContent).toContain("PLAYBACK · PÁGINA 1");
+
+    // No modo Atalhos o F9 continua passando (F1–F8 são Flash dos faders).
+    act(() =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Atalhos")!
+        .click(),
+    );
+    key();
+    expect(container.textContent).toContain("← Voltar ao show");
+    expect(container.textContent).not.toContain("PLAYBACK · PÁGINA 1");
+
+    key();
+    expect(container.textContent).toContain("PLAYBACK · PÁGINA 1");
   });
 
   it("BLIND no EDIT manda programmer.blind; no LIVE congela (issue 20)", () => {
@@ -1252,8 +1283,73 @@ describe("SHOW · LIVE (S1)", () => {
       value: "8000",
     });
 
+    // Membros (issue 04): nome legível, direção/offset inline e "+ Seleção".
+    expect(container.textContent).toContain("Par 01");
+    expect(container.textContent).not.toContain("fixt 0");
+    const direction = container.querySelector(
+      'select[aria-label="Direção de Par 01"]',
+    ) as HTMLSelectElement;
+    act(() => {
+      direction.value = "Backward";
+      direction.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(sent).toContainEqual({
+      cmd: "efx.set_member",
+      id: 9,
+      fixture: 0,
+      head: 0,
+      direction: "Backward",
+      start_offset: 0,
+    });
+
+    const offset = container.querySelector(
+      'input[aria-label="Offset de Par 01"]',
+    ) as HTMLInputElement;
+    act(() => {
+      setter.call(offset, "90");
+      offset.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => offset.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    expect(sent).toContainEqual({
+      cmd: "efx.set_member",
+      id: 9,
+      fixture: 0,
+      head: 0,
+      direction: "Forward",
+      start_offset: 90,
+    });
+
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [0],
+        values: [],
+        origin: null,
+        blind: false,
+        fixture_values: [],
+      }),
+    );
+    act(() =>
+      ([...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "+ Seleção",
+      ) as HTMLElement).click(),
+    );
+    expect(sent).toContainEqual({ cmd: "efx.add_selection", id: 9 });
+
+    // Trajetória: `efx.trail` desenha a polilinha do membro.
+    act(() =>
+      store.apply({
+        event: "efx.trail",
+        id: 9,
+        members: [{ fixture: 0, head: 0, points: [[0, 0], [10, 10], [20, 0]] }],
+      }),
+    );
+    expect(container.querySelector('[aria-label="Trajetória do efeito"]')).toBeTruthy();
+
     // Tempo → efx.set_property "tempo"; em Batidas a Duração vira batidas.
-    const tempo = container.querySelector('select[aria-label="Tempo"]') as HTMLSelectElement;
+    const tempo = container.querySelector(
+      'select[aria-label="Tempo do efeito"]',
+    ) as HTMLSelectElement;
     act(() => {
       tempo.value = "Beats";
       tempo.dispatchEvent(new Event("change", { bubbles: true }));
@@ -1591,19 +1687,6 @@ describe("SHOW · LIVE (S1)", () => {
     });
   });
 
-  it("E8: Stage View abre, assina universos e fecha com V", () => {
-    const { container, sent } = setup();
-    const stage = [...container.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("Stage"),
-    )!;
-    act(() => stage.click());
-    expect(sent).toContainEqual({ cmd: "subscribe", channels: [0], channels_hz: 25 });
-    expect(container.querySelector('[aria-label="Stage View"]')).toBeTruthy();
-    act(() =>
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "v", bubbles: true })),
-    );
-    expect(container.querySelector('[aria-label="Stage View"]')).toBeNull();
-  });
 
   it("E7: efeito inline no programmer", () => {
     const { container, sent, store } = setup();
@@ -1848,5 +1931,537 @@ describe("SHOW · LIVE (S1)", () => {
     const bpm = container.querySelector('input[aria-label="BPM"]') as HTMLInputElement;
     key("s", bpm);
     expect(sent).toEqual([]);
+  });
+});
+
+describe("SHOW · drag-and-drop × seleção em caixa", () => {
+  it("o gesto numa célula não cancela o pointermove (drag nativo vence)", () => {
+    const { container } = setup();
+    const grid = container.querySelector(".grid-cols-11") as HTMLElement;
+    const cell = container.querySelector('[aria-label="Cena 01 ABERTURA"]') as HTMLElement;
+
+    // Célula é fonte de arraste: a caixa pode até começar, mas o pointermove
+    // não é cancelado nem capturado — o `dragstart` nativo segue.
+    act(() =>
+      cell.dispatchEvent(
+        new MouseEvent("pointerdown", { clientX: 10, clientY: 10, bubbles: true }),
+      ),
+    );
+    const move = new MouseEvent("pointermove", {
+      clientX: 60,
+      clientY: 60,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => grid.dispatchEvent(move));
+    expect(move.defaultPrevented).toBe(false);
+
+    // O dragstart nativo cancela a caixa em andamento.
+    act(() => grid.dispatchEvent(new Event("dragstart", { bubbles: true })));
+    expect(grid.className).not.toContain("select-none");
+
+    // Fundo da grade: a caixa cancela o pointermove (seleção em curso).
+    act(() =>
+      grid.dispatchEvent(
+        new MouseEvent("pointerdown", { clientX: 10, clientY: 10, bubbles: true }),
+      ),
+    );
+    const backgroundMove = new MouseEvent("pointermove", {
+      clientX: 60,
+      clientY: 60,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => grid.dispatchEvent(backgroundMove));
+    expect(backgroundMove.defaultPrevented).toBe(true);
+  });
+});
+
+describe("SHOW · Pools (issue 03)", () => {
+  function dragEvent(type: string, mime: string, id: number) {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", {
+      value: {
+        types: [mime],
+        getData: (key: string) => (key === mime ? String(id) : ""),
+        setData: () => {},
+        dropEffect: "copy",
+        effectAllowed: "copy",
+      },
+    });
+    return event;
+  }
+
+  it("GRUPOS com orçamento fixo mantém CORES na tela", () => {
+    const { container, store } = setup();
+    act(() =>
+      store.apply({
+        event: "groups.list",
+        groups: Array.from({ length: 20 }, (_, index) => ({
+          id: index,
+          name: `G${index + 1}`,
+          fixtures: [0],
+          size: { x: 1, y: 1 },
+          master: 255,
+        })),
+      }),
+    );
+    const region = container.querySelector('[aria-label="Grupos do show"]') as HTMLElement;
+    expect(region).toBeTruthy();
+    expect(region.className).toContain("max-h-[158px]");
+    expect(region.className).toContain("overflow-y-auto");
+    // CORES continua na mesma posição, com o swatch e o nome.
+    expect(container.textContent).toContain("CORES");
+    expect(container.textContent).toContain("Branco Quente");
+  });
+
+  it("chips por tipo filtram POSIÇÕES & EFEITOS e o badge desambigua", () => {
+    const { container, store } = setup();
+    act(() =>
+      store.apply({
+        event: "palettes.list",
+        palettes: [
+          { id: 0, type: "Color", name: "Branco Quente", value: "#FFE9C4" },
+          { id: 1, type: "PanTilt", name: "DOWN CENTER", value: "128,96" },
+          { id: 2, type: "Dimmer", name: "Full", value: "255" },
+        ],
+      }),
+    );
+    const chip = (label: string) =>
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === label,
+      ) as HTMLElement;
+    expect(chip("POSIÇÕES")).toBeTruthy();
+    expect(chip("DIM")).toBeTruthy();
+    // Em TODAS as duas paletas aparecem (com o badge do tipo na linha).
+    expect(container.textContent).toContain("DOWN CENTER");
+    expect(container.textContent).toContain("Full");
+
+    act(() => chip("DIM").click());
+    expect(container.textContent).toContain("Full");
+    expect(container.textContent).not.toContain("DOWN CENTER");
+
+    act(() => chip("DIM").click());
+    expect(container.textContent).toContain("DOWN CENTER");
+  });
+
+  it("swatch de 40 px com nome embaixo e anel interno nos pretos", () => {
+    const { container, store } = setup();
+    act(() =>
+      store.apply({
+        event: "palettes.list",
+        palettes: [
+          { id: 0, type: "Color", name: "Preto", value: "#000000" },
+          { id: 1, type: "Color", name: "Branco Quente", value: "#FFE9C4" },
+        ],
+      }),
+    );
+    const black = container.querySelector('[aria-label="Cor Preto"]') as HTMLElement;
+    expect(black.className).toContain("h-10");
+    expect(black.className).toContain("w-10");
+    expect(black.querySelector('[aria-hidden]')).toBeTruthy(); // anel interno
+    const white = container.querySelector('[aria-label="Cor Branco Quente"]') as HTMLElement;
+    expect(white.querySelector('[aria-hidden]')).toBeNull();
+    expect(container.textContent).toContain("Preto");
+  });
+
+  it("a última paleta aplicada fica com anel e some ao limpar o programmer", () => {
+    const { container, store } = setup();
+    const swatch = () =>
+      container.querySelector('[aria-label="Cor Branco Quente"]') as HTMLElement;
+    expect(swatch().getAttribute("aria-pressed")).toBe("false");
+
+    act(() => swatch().click());
+    expect(swatch().getAttribute("aria-pressed")).toBe("true");
+    expect(swatch().className).toContain("ring-select");
+
+    // O engine responde com os valores staged: o anel continua.
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [],
+        values: [{ fixture: 0, channel: 1, value: 200 }],
+        origin: null,
+        blind: false,
+        fixture_values: [],
+      }),
+    );
+    expect(swatch().getAttribute("aria-pressed")).toBe("true");
+
+    // CLEAR (programmer vazio) → o anel some.
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [],
+        values: [],
+        origin: null,
+        blind: false,
+        fixture_values: [],
+      }),
+    );
+    expect(swatch().getAttribute("aria-pressed")).toBe("false");
+
+    // Trocar a seleção também limpa.
+    act(() => swatch().click());
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [1],
+        values: [{ fixture: 1, channel: 1, value: 200 }],
+        origin: null,
+        blind: false,
+        fixture_values: [],
+      }),
+    );
+    expect(swatch().getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("o + das paletas abre menu e não cria Dimmer 0", () => {
+    const { container, sent } = setup();
+    act(() =>
+      (container.querySelector('[aria-label="Adicionar posições & efeitos"]') as HTMLElement).click(),
+    );
+    const item = (label: string) =>
+      [...container.querySelectorAll('[role="menuitem"]')].find(
+        (entry) => entry.textContent === label,
+      ) as HTMLElement;
+    expect(item("Nova paleta…")).toBeTruthy();
+    expect(item("Capturar do programmer…")).toBeTruthy();
+    act(() => item("Nova paleta…").click());
+
+    const form = container.querySelector('form[aria-label="Editar paleta"]')!;
+    const name = form.querySelector('input[aria-label="Nome da paleta"]') as HTMLInputElement;
+    const value = form.querySelector('input[aria-label="Valor da paleta"]') as HTMLInputElement;
+    expect(value.value).toBe("");
+    const submit = () =>
+      [...form.querySelectorAll("button")].find(
+        (button) => button.textContent === "Salvar",
+      ) as HTMLButtonElement;
+    expect(submit().disabled).toBe(true);
+    expect(sent.some((command) => command.cmd === "palette.create")).toBe(false);
+
+    // Nome + valor + tipo escolhido → palette.create com o tipo do seletor.
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(name, "Meio");
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+      setter.call(value, "128");
+      value.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    expect(sent).toContainEqual({
+      cmd: "palette.create",
+      palette_type: "Dimmer",
+      name: "Meio",
+      value: "128",
+    });
+  });
+
+  it("arrastar paleta para o fader aplica e grava como cena nova", () => {
+    const { container, sent } = setup();
+    act(() =>
+      ([...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Playback",
+      ) as HTMLElement).click(),
+    );
+    const fader = container.querySelector('[aria-label="Adicionar fader 1"]') as HTMLElement;
+    act(() => fader.dispatchEvent(dragEvent("drop", "application/x-openlights-palette", 0)));
+    expect(sent).toContainEqual({ cmd: "programmer.apply_palette", id: 0 });
+    expect(sent).toContainEqual({
+      cmd: "console.store_to_fader",
+      fader_index: 0,
+      mode: "create_new",
+    });
+  });
+
+  it("arrastar paleta para a célula vazia cria a cena no slot", () => {
+    const { container, sent } = setup();
+    const cell = container.querySelector('[aria-label="Célula 03 vazia"]') as HTMLElement;
+    act(() => cell.dispatchEvent(dragEvent("drop", "application/x-openlights-palette", 0)));
+    expect(sent).toContainEqual({ cmd: "programmer.apply_palette", id: 0 });
+    expect(sent).toContainEqual({
+      cmd: "programmer.store",
+      name: "Branco Quente",
+      page: 0,
+      slot: 2,
+    });
+  });
+});
+
+describe("SHOW · Stage View (PiP)", () => {
+  // O PiP médio tem 520×200; o corpo (sem o cabeçalho de 22px) mede 520×178.
+  const originalRect = SVGSVGElement.prototype.getBoundingClientRect;
+  afterEach(() => {
+    SVGSVGElement.prototype.getBoundingClientRect = originalRect;
+  });
+
+  /// Abre o palco pela BuskBar com a caixa do svg fixada em 520×178.
+  function openStage() {
+    SVGSVGElement.prototype.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        right: 520,
+        bottom: 178,
+        width: 520,
+        height: 178,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    const result = setup();
+    const palco = [...result.container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("PALCO"),
+    )!;
+    act(() => palco.click());
+    return result;
+  }
+
+  function pointer(
+    svg: SVGSVGElement,
+    type: string,
+    x: number,
+    y: number,
+    init: MouseEventInit = {},
+  ) {
+    act(() =>
+      svg.dispatchEvent(
+        new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, ...init }),
+      ),
+    );
+  }
+
+  it("E8: PALCO abre, assina os universos a 15 Hz e fecha com V", () => {
+    const { container, sent } = setup();
+    const palco = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("PALCO"),
+    )!;
+    expect(palco.getAttribute("aria-expanded")).toBe("false");
+    act(() => palco.click());
+    expect(sent).toContainEqual({ cmd: "subscribe", channels: [0], channels_hz: 15 });
+    expect(container.querySelector('[aria-label="Stage View"]')).toBeTruthy();
+    expect(palco.getAttribute("aria-expanded")).toBe("true");
+
+    act(() =>
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "v", bubbles: true })),
+    );
+    expect(container.querySelector('[aria-label="Stage View"]')).toBeNull();
+    expect(sent.filter((cmd) => cmd.cmd === "subscribe").at(-1)).toEqual({
+      cmd: "subscribe",
+      channels: [],
+      channels_hz: 15,
+    });
+  });
+
+  it("clique no aparelho seleciona; no vazio não mexe; Ctrl no vazio limpa", () => {
+    const { container, sent } = openStage();
+    const svg = container.querySelector('[aria-label="Stage View"] svg') as SVGSVGElement;
+
+    // Grid de 2 fixtures em 520×178: Par 01 em (24, 89), Par 02 em (496, 89).
+    pointer(svg, "pointerdown", 24, 89);
+    pointer(svg, "pointerup", 24, 89);
+    expect(sent).toContainEqual({ cmd: "programmer.select", fixtures: [0], toggle: false });
+
+    // Clique no vazio sem modificador: nenhum comando (não perde a seleção).
+    sent.length = 0;
+    pointer(svg, "pointerdown", 300, 40);
+    pointer(svg, "pointerup", 300, 40);
+    expect(sent.filter((cmd) => cmd.cmd === "programmer.select")).toEqual([]);
+
+    // Cmd/Ctrl no vazio limpa a seleção.
+    pointer(svg, "pointerdown", 300, 40, { ctrlKey: true });
+    pointer(svg, "pointerup", 300, 40, { ctrlKey: true });
+    expect(sent).toContainEqual({ cmd: "programmer.select", fixtures: [], toggle: false });
+  });
+
+  it("Shift/Cmd no aparelho soma ou tira da seleção", () => {
+    const { container, sent, store } = openStage();
+    const svg = container.querySelector('[aria-label="Stage View"] svg') as SVGSVGElement;
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [0],
+        values: [],
+        origin: null,
+        blind: false,
+        fixture_values: [],
+      }),
+    );
+
+    // Shift no Par 02 soma.
+    pointer(svg, "pointerdown", 496, 89, { shiftKey: true });
+    pointer(svg, "pointerup", 496, 89, { shiftKey: true });
+    expect(sent).toContainEqual({ cmd: "programmer.select", fixtures: [0, 1], toggle: false });
+
+    // Shift no Par 01 (já selecionado) tira.
+    pointer(svg, "pointerdown", 24, 89, { shiftKey: true });
+    pointer(svg, "pointerup", 24, 89, { shiftKey: true });
+    expect(sent).toContainEqual({ cmd: "programmer.select", fixtures: [], toggle: false });
+  });
+
+  it("arraste desenha o marquee e seleciona o que está dentro", () => {
+    const { container, sent } = openStage();
+    const svg = container.querySelector('[aria-label="Stage View"] svg') as SVGSVGElement;
+    pointer(svg, "pointerdown", 10, 10);
+    pointer(svg, "pointermove", 510, 170);
+    pointer(svg, "pointerup", 510, 170);
+    expect(sent).toContainEqual({ cmd: "programmer.select", fixtures: [0, 1], toggle: false });
+  });
+
+  it("lembra aberto, tamanho e posição por modo", () => {
+    const { container } = setup();
+    const palco = () =>
+      [...container.querySelectorAll("button")].find((button) =>
+        button.textContent?.includes("PALCO"),
+      )!;
+    const panel = () => container.querySelector('[aria-label="Palco"]') as HTMLElement;
+    const mode = (label: string) =>
+      act(() =>
+        [...container.querySelectorAll("button")]
+          .find((button) => button.textContent === label)!
+          .click(),
+      );
+
+    act(() => palco().click());
+    // Tamanho G pelo cabeçalho → 760×300 (+22 do cabeçalho).
+    act(() => (container.querySelector('button[title="Palco grande"]') as HTMLElement).click());
+    expect(localStorage.getItem("openlights.stage.size.live")).toBe("large");
+    expect(panel().style.width).toBe("760px");
+    expect(panel().style.height).toBe("322px");
+
+    // Arrastar o cabeçalho: dx = -40 → right 52; dy = -30 → bottom 42.
+    const header = panel().firstElementChild as HTMLElement;
+    act(() =>
+      header.dispatchEvent(new MouseEvent("pointerdown", { clientX: 100, clientY: 100, bubbles: true })),
+    );
+    act(() =>
+      header.dispatchEvent(new MouseEvent("pointermove", { clientX: 60, clientY: 70, bubbles: true })),
+    );
+    act(() => header.dispatchEvent(new MouseEvent("pointerup", { bubbles: true })));
+    expect(panel().style.right).toBe("52px");
+    expect(panel().style.bottom).toBe("42px");
+    expect(localStorage.getItem("openlights.stage.pos.live")).toBe(
+      '{"right":52,"bottom":42}',
+    );
+
+    // O EDIT tem memória própria: fechado e médio.
+    mode("Edit");
+    expect(container.querySelector('[aria-label="Stage View"]')).toBeNull();
+    act(() => palco().click());
+    expect(panel().style.width).toBe("520px");
+    expect(panel().style.right).toBe("12px");
+
+    // O LIVE volta aberto, grande e na posição arrastada.
+    mode("Live");
+    expect(container.querySelector('[aria-label="Stage View"]')).toBeTruthy();
+    expect(panel().style.width).toBe("760px");
+    expect(panel().style.right).toBe("52px");
+  });
+});
+
+describe("SHOW · Playback em faixas (issue 07)", () => {
+  function withPages() {
+    const result = setup();
+    act(() =>
+      result.store.apply({
+        event: "console.list",
+        pages: [
+          { id: 0, name: "Dimmer", cells: [{ slot: 0, function: 0 }] },
+          { id: 1, name: "Cores", cells: [{ slot: 0, function: 4 }] },
+          { id: 2, name: "Moves", cells: [] },
+        ],
+      }),
+    );
+    return result;
+  }
+
+  function toggleLanes(container: HTMLElement) {
+    const faixas = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Faixas",
+    ) as HTMLElement;
+    act(() => faixas.click());
+  }
+
+  it("mostra 3 páginas na mesma tela e dispara a função de cada faixa", () => {
+    const { container, sent } = withPages();
+    toggleLanes(container);
+    expect(container.textContent).toContain("PLAYBACK · FAIXAS");
+    const lane1 = container.querySelector('[aria-label="Faixa 1"]') as HTMLElement;
+    const lane2 = container.querySelector('[aria-label="Faixa 2"]') as HTMLElement;
+    const lane3 = container.querySelector('[aria-label="Faixa 3"]') as HTMLElement;
+    expect(lane1.textContent).toContain("Dimmer");
+    expect(lane1.textContent).toContain("ABERTURA");
+    expect(lane2.textContent).toContain("Cores");
+    expect(lane2.textContent).toContain("PISCO A");
+    expect(lane3.textContent).toContain("Moves");
+
+    // Clicar na célula da faixa 2 dispara a função da página dela.
+    act(() =>
+      (lane2.querySelector('[aria-label="Função 01 PISCO A"]') as HTMLElement).click(),
+    );
+    expect(sent).toContainEqual({ cmd: "function.set_status", id: 4, status: "stopped" });
+
+    // A visão persiste por projeto.
+    expect(localStorage.getItem("openlights.view:default")).toContain('"lanes"');
+  });
+
+  it("menu da faixa troca a página da linha", () => {
+    const { container } = withPages();
+    toggleLanes(container);
+    act(() =>
+      (container.querySelector('[aria-label="Página da faixa 1"]') as HTMLElement).dispatchEvent(
+        new MouseEvent("click", { bubbles: true }),
+      ),
+    );
+    const moves = [...container.querySelectorAll('[role="menuitem"]')].find(
+      (item) => item.textContent === "Moves",
+    ) as HTMLElement;
+    act(() => moves.click());
+    const lane1 = container.querySelector('[aria-label="Faixa 1"]') as HTMLElement;
+    expect(lane1.textContent).toContain("Moves");
+    expect(lane1.textContent).not.toContain("ABERTURA");
+  });
+
+  it("‹/› deslocam a janela de páginas", () => {
+    const { container } = withPages();
+    toggleLanes(container);
+    act(() =>
+      (container.querySelector('[aria-label="Próxima página"]') as HTMLElement).click(),
+    );
+    expect(container.querySelector('[aria-label="Faixa 1"]')!.textContent).toContain("Cores");
+    expect(container.querySelector('[aria-label="Faixa 2"]')!.textContent).toContain("Moves");
+    act(() =>
+      (container.querySelector('[aria-label="Página anterior"]') as HTMLElement).click(),
+    );
+    expect(container.querySelector('[aria-label="Faixa 1"]')!.textContent).toContain("Dimmer");
+  });
+
+  it("STORE numa faixa grava na página daquela linha", () => {
+    const { container, sent, store } = withPages();
+    toggleLanes(container);
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [0],
+        values: [{ fixture: 0, channel: 1, value: 200 }],
+        origin: null,
+        blind: false,
+        fixture_values: [],
+      }),
+    );
+    const storeButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Store",
+    ) as HTMLElement;
+    act(() => storeButton.click());
+
+    // Célula vazia da faixa 2 (Cores) → slot 1 da página 1.
+    const lane2 = container.querySelector('[aria-label="Faixa 2"]') as HTMLElement;
+    nameScene(lane2, "Célula 02 vazia", "Cena na faixa");
+    expect(sent).toContainEqual({
+      cmd: "programmer.store",
+      name: "Cena na faixa",
+      page: 1,
+      slot: 1,
+    });
   });
 });

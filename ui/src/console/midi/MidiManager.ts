@@ -44,6 +44,9 @@ function targetKey(target: MidiTarget): string {
 export class MidiManager {
   available = false;
   devices: string[] = [];
+  /// Contador de mudanças (Learn/limpar/carregar): a UI usa como snapshot do
+  /// `useSyncExternalStore` para redesenhar os badges de MIDI.
+  version = 0;
   private access: MIDIAccess | null = null;
   private bindings: MidiBinding[] = [];
   private deviceName = "";
@@ -62,6 +65,7 @@ export class MidiManager {
   };
 
   private notify() {
+    this.version += 1;
     for (const listener of this.listeners) listener();
   }
 

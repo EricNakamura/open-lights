@@ -1,7 +1,16 @@
 //! Cabeçalho de seção da referência: rótulo uppercase 10px à esquerda e meta
 //! (contagem) em mono à direita. `onAdd` mostra um `+` que cria o item da seção.
 
-export function SectionHead({ label, meta, onAdd }: { label: string; meta?: string, onAdd?: () => (void) }) {
+export function SectionHead({
+  label,
+  meta,
+  onAdd,
+}: {
+  label: string;
+  meta?: string;
+  /// Recebe o clique para o `+` abrir um menu ancorado (issue 03).
+  onAdd?: (event: React.MouseEvent) => void;
+}) {
   return (
     <div className="flex h-3 items-center justify-between">
       <span className="text-[10px] tracking-[0.1em] text-muted uppercase">{label}</span>

@@ -262,6 +262,19 @@ export type EfxStateEvent = {
   fixtures: EfxFixtureInfo[];
 };
 
+/// Trajetória de um membro do EFX (issue 04): pontos `(x, y)` do padrão.
+export interface EfxTrailMember {
+  fixture: number;
+  head: number;
+  points: [number, number][];
+}
+
+export type EfxTrailEvent = {
+  event: "efx.trail";
+  id: number;
+  members: EfxTrailMember[];
+};
+
 export interface ChaserStepInfo {
   scene: number;
   name: string;
@@ -403,6 +416,7 @@ export type Event =
   | MatricksPreviewEvent
   | CueGeneratedEvent
   | EfxCreatedEvent
+  | EfxTrailEvent
   | { event: "fixtures.list"; fixtures: FixtureInfo[] }
   | { event: "groups.list"; groups: GroupInfo[] }
   | { event: "group.master"; id: number; value: number }
@@ -460,6 +474,16 @@ export type Command =
   | { cmd: "efx.set_property"; id: number; property: string; value: string }
   | { cmd: "efx.add_fixture"; id: number; fixture: number; head: number }
   | { cmd: "efx.remove_fixture"; id: number; fixture: number; head: number }
+  | { cmd: "efx.add_selection"; id: number }
+  | {
+      cmd: "efx.set_member";
+      id: number;
+      fixture: number;
+      head: number;
+      direction: string;
+      start_offset: number;
+    }
+  | { cmd: "query.efx_preview"; id: number }
   | { cmd: "efx.create"; name: string }
   | { cmd: "query.chaser"; id: number }
   | { cmd: "chaser.set_property"; id: number; property: string; value: string }

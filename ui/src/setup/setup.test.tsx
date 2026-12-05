@@ -352,8 +352,9 @@ describe("SETUP · SIMPLES (S3)", () => {
     expect(sent).toContainEqual({ cmd: "efx.create", name: "Novo EFX" });
     act(() => store.apply({ event: "efx.created", id: 9, name: "Novo EFX" }));
     expect(sent).toContainEqual({ cmd: "query.efx", id: 9 });
+    // O EFX agora é painel lateral (issue 04), com o próprio botão de fechar.
     act(() =>
-      (container.querySelector('[aria-label="Fechar"]') as HTMLElement).click(),
+      (container.querySelector('[aria-label="Fechar painel do EFX"]') as HTMLElement).click(),
     );
 
     // EFX: abre o editor existente e adiciona um membro.
@@ -400,6 +401,24 @@ describe("SETUP · SIMPLES (S3)", () => {
     act(() => button(container, "Adicionar").click());
     expect(sent).toContainEqual({ cmd: "efx.add_fixture", id: 1, fixture: 10, head: 0 });
     expect(sent).toContainEqual({ cmd: "efx.add_fixture", id: 1, fixture: 11, head: 0 });
+  });
+
+  it("SETUP › Funções: EFX novo já puxa a seleção do programmer (issue 04)", () => {
+    const { container, sent, store } = setup({ functions: [] });
+    act(() => button(container, "Funções").click());
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [0, 1],
+        values: [],
+        origin: null,
+        blind: false,
+        fixture_values: [],
+      }),
+    );
+    act(() => button(container, "+ EFX").click());
+    act(() => store.apply({ event: "efx.created", id: 9, name: "Novo EFX" }));
+    expect(sent).toContainEqual({ cmd: "efx.add_selection", id: 9 });
   });
 
   it("SETUP › Funções apaga cue list e EFX em dois toques", () => {

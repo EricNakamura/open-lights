@@ -543,6 +543,21 @@ pub enum Command {
         property: String,
         value: String,
     },
+    /// Adiciona a seleção do programmer ao EFX (o host expande fixture × heads).
+    #[serde(rename = "efx.add_selection")]
+    EfxAddSelection { id: u32 },
+    /// Direção/offset de um membro do EFX (editor em painel).
+    #[serde(rename = "efx.set_member")]
+    EfxSetMember {
+        id: u32,
+        fixture: u32,
+        head: u32,
+        direction: String,
+        start_offset: i32,
+    },
+    /// Prévia da trajetória do EFX (um ciclo por membro) → `efx.trail`.
+    #[serde(rename = "query.efx_preview")]
+    QueryEfxPreview { id: u32 },
     #[serde(rename = "query.fixtures")]
     QueryFixtures,
     #[serde(rename = "query.patch")]
@@ -565,6 +580,7 @@ impl Command {
                 | Command::QueryScene { .. }
                 | Command::QueryRgbMatrix { .. }
                 | Command::QueryEfx { .. }
+                | Command::QueryEfxPreview { .. }
                 | Command::QueryChaser { .. }
                 | Command::ConsolePreviewMatricks { .. }
                 | Command::QueryFixtures
@@ -654,6 +670,9 @@ impl Command {
             Command::ConsolePreviewMatricks { .. } => "console.preview_matricks",
             Command::ConsoleGenerateCueList { .. } => "console.generate_cue_list",
             Command::EfxSetProperty { .. } => "efx.set_property",
+            Command::EfxAddSelection { .. } => "efx.add_selection",
+            Command::EfxSetMember { .. } => "efx.set_member",
+            Command::QueryEfxPreview { .. } => "query.efx_preview",
             Command::QueryFixtures => "query.fixtures",
             Command::QueryPatch => "query.patch",
             Command::QuerySceneWizard => "query.scene_wizard",
@@ -844,6 +863,12 @@ pub enum Event {
         x_phase: f64,
         y_phase: f64,
         fixtures: Vec<EfxFixtureInfo>,
+    },
+    /// Trajetória do EFX (editor em painel): um ciclo completo por membro.
+    #[serde(rename = "efx.trail")]
+    EfxTrail {
+        id: u32,
+        members: Vec<EfxTrailMember>,
     },
     /// Estado do cue list (Chaser) para o editor.
     #[serde(rename = "chaser.state")]
@@ -1104,6 +1129,14 @@ pub struct EfxFixtureInfo {
     pub mode: String,
     pub direction: String,
     pub start_offset: i32,
+}
+
+/// Trajetória de um membro do EFX: pontos `(x, y)` no espaço do padrão.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EfxTrailMember {
+    pub fixture: u32,
+    pub head: u32,
+    pub points: Vec<(f64, f64)>,
 }
 
 /// Passo do cue list: a cena alvo e os tempos (0 = usa o comum/default).

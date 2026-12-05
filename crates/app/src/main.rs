@@ -235,6 +235,11 @@ fn main() {
             .title("Open Lights")
             .inner_size(1440.0, 900.0)
             .min_inner_size(1024.0, 640.0)
+            // O handler de drag-drop do Tauri (arquivos do SO) substitui o do
+            // WKWebView/WebView2 e **engole o drag-and-drop HTML5** do console
+            // (célula/grupo/paleta → fader). O app não usa drop de arquivos
+            // (a Library usa o seletor nativo), então o handler sai de cena.
+            .disable_drag_drop_handler()
             .initialization_script(&init_script)
             .build()?;
             Ok(())

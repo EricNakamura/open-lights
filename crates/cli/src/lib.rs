@@ -1555,6 +1555,34 @@ fn apply_edit_with_dirs(
                 Err(edit_error) => error(edit_error.to_string()),
             }
         }
+        EditRequest::EfxAddSelection { id, members } => {
+            match edit::efx_add_selection(workspace, id, &members) {
+                Ok(_) => {
+                    timer.reload_efx(&function_element(workspace, id));
+                    timer.set_project_dirty(true);
+                    vec![openlights_protocol::dispatch::efx_state(
+                        timer.efx_template(id).expect("EFX recém-carregado"),
+                    )]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
+        EditRequest::EfxSetMember {
+            id,
+            fixture,
+            head,
+            direction,
+            start_offset,
+        } => match edit::efx_set_member(workspace, id, fixture, head, &direction, start_offset) {
+            Ok(()) => {
+                timer.reload_efx(&function_element(workspace, id));
+                timer.set_project_dirty(true);
+                vec![openlights_protocol::dispatch::efx_state(
+                    timer.efx_template(id).expect("EFX recém-carregado"),
+                )]
+            }
+            Err(edit_error) => error(edit_error.to_string()),
+        },
         EditRequest::EfxCreate { name } => {
             let id = edit::efx_create(workspace, &name);
             timer.reload_efx(&function_element(workspace, id));

@@ -29,6 +29,7 @@ import type {
   ConsolePageInfo,
   EngineClient,
   FunctionInfo,
+  PaletteInfo,
   ProgrammerValue,
   SceneStateEvent,
 } from "../../protocol";
@@ -43,7 +44,8 @@ import { BatchBar } from "./BatchBar";
 import { consoleSlots } from "./slots";
 import { unbindFunctions } from "./unbind";
 import { TOTAL } from "./constants";
-import { FUNCTION_MIME } from "./drag";
+import { LANES, LANE_SLOTS, lanePages, type ConsoleView } from "./view";
+import { FUNCTION_MIME, PALETTE_MIME, dragId, hasDragType, isDragSource } from "./drag";
 
 export function PlaybackGrid({
   functions,
@@ -54,6 +56,9 @@ export function PlaybackGrid({
   storeArmed,
   hasProgrammer,
   programmerValues,
+  palettes,
+  view,
+  onView,
   onStored,
   client,
   onEditMatrix,
@@ -69,6 +74,11 @@ export function PlaybackGrid({
   hasProgrammer: boolean;
   /// Valores staged do programmer (issue 15: "Valores do programmer" em lote).
   programmerValues: ProgrammerValue[];
+  /// Paletas do show (issue 03: arrastar para a célula vazia cria a cena).
+  palettes: PaletteInfo[];
+  /// Visão da grade (issue 07): página única ou faixas (3 páginas).
+  view: ConsoleView;
+  onView: (view: ConsoleView) => void;
   /// Chamado depois de gravar (issue 31): o Shell desarma o STORE.
   onStored: () => void;
   client: EngineClient;
@@ -81,18 +91,27 @@ export function PlaybackGrid({
   for (const [key, id] of Object.entries(shortcuts)) {
     if (!shortcutByFunction.has(id)) shortcutByFunction.set(id, key);
   }
-  const [menu, openMenu, closeMenu] = useContextMenu<{ fn: FunctionInfo; slot: number }>();
-  const [emptyMenu, openEmptyMenu, closeEmptyMenu] = useContextMenu<number>();
+  const [menu, openMenu, closeMenu] = useContextMenu<{
+    fn: FunctionInfo;
+    page: number;
+    slot: number;
+  }>();
+  const [emptyMenu, openEmptyMenu, closeEmptyMenu] = useContextMenu<{
+    page: number;
+    slot: number;
+  }>();
+  const [laneMenu, openLaneMenu, closeLaneMenu] = useContextMenu<number>();
   const [editing, setEditing] = useState<{ id: number; mode: CellEdit } | null>(null);
   // Páginas (issue 34): navegação local sobre as páginas do `.qxw`.
   const [pageIndex, setPageIndex] = useState(0);
   const safeIndex = Math.min(pageIndex, Math.max(pages.length - 1, 0));
   const page = pages[safeIndex];
   const pageId = page?.id ?? 0;
-  // Mover (issue 34): slot de origem armado; o próximo clique na grade completa.
-  const [moving, setMoving] = useState<number | null>(null);
-  // "Vincular função…": slot esperando a escolha no modal.
-  const [binding, setBinding] = useState<number | null>(null);
+  // Mover (issue 34): página+slot de origem armados; o próximo clique na grade
+  // completa (no modo faixas o destino pode estar em outra página).
+  const [moving, setMoving] = useState<{ page: number; slot: number } | null>(null);
+  // "Vincular função…": célula esperando a escolha no modal.
+  const [binding, setBinding] = useState<{ page: number; slot: number } | null>(null);
   // Seleção múltipla (issue 15): Ctrl/Cmd+clique alterna, Shift+clique pega o
   // intervalo a partir da âncora. Clique simples mantém o disparo/STORE.
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -106,6 +125,9 @@ export function PlaybackGrid({
     additive: boolean;
     base: Set<number>;
     active: boolean;
+    /// O gesto começou numa fonte de arraste (célula): não capturar o ponteiro
+    /// nem cancelar o `pointermove`, senão o drag-and-drop nativo não começa.
+    dragSource: boolean;
   } | null>(null);
   const suppressClick = useRef(false);
   const [box, setBox] = useState<{
@@ -116,8 +138,16 @@ export function PlaybackGrid({
   } | null>(null);
   const [dragging, setDragging] = useState(false);
   const slots = consoleSlots(functions, pages, safeIndex);
-  const explicit = new Map((page?.cells ?? []).map((cell) => [cell.function, cell.slot]));
   const wantsNewPage = useRef(false);
+  // Faixas (issue 07): 3 páginas, uma por linha.
+  const lanes = view.mode === "lanes";
+  const laneRows = lanePages(view, pages);
+  const lanePageIndex = (pageId: number | null) =>
+    pageId === null ? -1 : pages.findIndex((entry) => entry.id === pageId);
+  const explicitFor = (pageId: number) => {
+    const entry = pages.find((candidate) => candidate.id === pageId);
+    return new Map((entry?.cells ?? []).map((cell) => [cell.function, cell.slot]));
+  };
 
   // Seleção não sobrevive à troca de página nem a funções apagadas (issue 15).
   useEffect(() => {
@@ -159,13 +189,16 @@ export function PlaybackGrid({
       drag.active = true;
       // Captura só quando o arraste começa: capturar no pointerdown faria o
       // `click` da célula mirar a grade (Chrome) e quebraria o disparo da cena.
-      try {
-        event.currentTarget.setPointerCapture(event.pointerId);
-      } catch {
-        /* jsdom não implementa */
+      // Numa fonte de arraste a captura fica de fora: o gesto pertence ao DnD.
+      if (!drag.dragSource) {
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          /* jsdom não implementa */
+        }
       }
     }
-    event.preventDefault();
+    if (!drag.dragSource) event.preventDefault();
     const left = Math.min(drag.startX, event.clientX);
     const top = Math.min(drag.startY, event.clientY);
     const right = Math.max(drag.startX, event.clientX);
@@ -209,11 +242,19 @@ export function PlaybackGrid({
   };
 
   // O host reemite console.list depois do add_page; a nova página é a última.
+  // No modo faixas ela entra na primeira faixa vazia (ou na última).
   useEffect(() => {
-    if (wantsNewPage.current && pages.length > 0) {
-      wantsNewPage.current = false;
+    if (!wantsNewPage.current || pages.length === 0) return;
+    wantsNewPage.current = false;
+    if (lanes) {
+      const rows = [...laneRows];
+      const empty = rows.findIndex((id) => id === null);
+      rows[empty >= 0 ? empty : LANES - 1] = pages[pages.length - 1].id;
+      onView({ ...view, rows });
+    } else {
       setPageIndex(pages.length - 1);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pages.length]);
 
   // Esc cancela o modo mover.
@@ -226,20 +267,39 @@ export function PlaybackGrid({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [moving]);
 
-  const completeMove = (target: number) => {
+  const completeMove = (targetPage: number, targetSlot: number) => {
     const source = moving;
     setMoving(null);
-    if (source === null || target === source) return;
-    const origin = slots[source];
+    if (!source) return;
+    if (source.page === targetPage && source.slot === targetSlot) return;
+    const originIndex = lanePageIndex(source.page);
+    const targetIndex = lanePageIndex(targetPage);
+    if (originIndex < 0 || targetIndex < 0) return;
+    const origin = consoleSlots(functions, pages, originIndex)[source.slot];
     if (!origin) return;
-    const destination = slots[target];
-    client.send({ cmd: "console.set_cell", page: pageId, slot: target, function: origin.id });
-    if (destination && explicit.get(destination.id) === target) {
+    const destination = consoleSlots(functions, pages, targetIndex)[targetSlot];
+    client.send({
+      cmd: "console.set_cell",
+      page: targetPage,
+      slot: targetSlot,
+      function: origin.id,
+    });
+    if (destination && explicitFor(targetPage).get(destination.id) === targetSlot) {
       // Troca: a função do destino assume a célula de origem.
-      client.send({ cmd: "console.set_cell", page: pageId, slot: source, function: destination.id });
-    } else if (explicit.get(origin.id) === source) {
+      client.send({
+        cmd: "console.set_cell",
+        page: source.page,
+        slot: source.slot,
+        function: destination.id,
+      });
+    } else if (explicitFor(source.page).get(origin.id) === source.slot) {
       // Origem vinculada e destino sem vínculo: solta a origem (o fill reflow).
-      client.send({ cmd: "console.set_cell", page: pageId, slot: source, function: null });
+      client.send({
+        cmd: "console.set_cell",
+        page: source.page,
+        slot: source.slot,
+        function: null,
+      });
     }
   };
 
@@ -247,7 +307,9 @@ export function PlaybackGrid({
   /// células ocupadas entre a âncora e o clique.
   const selectCell = (event: React.MouseEvent, slot: number, fn: FunctionInfo) => {
     const additive = event.metaKey || event.ctrlKey;
-    const range = event.shiftKey;
+    // Faixas (issue 07): o slot é por página, então o intervalo não faz sentido
+    // entre linhas — Shift vira soma simples.
+    const range = event.shiftKey && !lanes;
     setSelected((previous) => {
       // Shift soma o intervalo à seleção (dois intervalos coexistem).
       const next = new Set(previous);
@@ -269,31 +331,101 @@ export function PlaybackGrid({
 
   const selectedFunctions = functions.filter((fn) => selected.has(fn.id));
   const moveArmed = moving !== null;
+  const laneIndexes = laneRows.map(lanePageIndex).filter((index) => index >= 0);
+  const laneCanPrev = laneIndexes.some((index) => index > 0);
+  const laneCanNext = laneIndexes.some((index) => index < pages.length - 1);
+  const shiftLanes = (delta: number) => {
+    const rows = laneRows.map((pageId) => {
+      const index = lanePageIndex(pageId);
+      if (index < 0) return null;
+      const next = Math.min(Math.max(index + delta, 0), pages.length - 1);
+      return pages[next]?.id ?? null;
+    });
+    onView({ ...view, rows });
+  };
+  const setLane = (row: number, pageId: number | null) => {
+    const rows = [...laneRows];
+    rows[row] = pageId;
+    onView({ ...view, rows });
+  };
 
   /// Inicia o arraste em caixa (issue 15). Modos de tecla/mover usam o clique;
   /// inputs (renomear/nomear) ficam de fora para não roubar a seleção de texto.
   const startBox = (event: React.PointerEvent) => {
     if (event.button !== 0 || assigning || moveArmed) return;
     if ((event.target as HTMLElement).closest("input, textarea, select")) return;
+    // Cabeçalho de faixa (issue 07): o clique é do menu, não da caixa.
+    if ((event.target as HTMLElement).closest("[data-no-marquee]")) return;
     dragRef.current = {
       startX: event.clientX,
       startY: event.clientY,
       additive: event.metaKey || event.ctrlKey || event.shiftKey,
       base: new Set(selected),
       active: false,
+      // Célula arrastável (E1/issue 03): o gesto também pode virar drag-and-drop
+      // nativo; a caixa não pode capturar o ponteiro nem cancelar o movimento.
+      dragSource: isDragSource(event.target),
     };
     suppressClick.current = false;
     setDragging(true);
   };
+
+  /// Célula da grade (página única ou faixa): o `page` é o da linha, então
+  /// STORE/mover/vincular gravam na página certa (issue 07).
+  const renderCell = (fn: FunctionInfo | undefined, slot: number, cellPage: number) =>
+    fn ? (
+      <SceneCell
+        key={fn.id}
+        index={slot}
+        fn={fn}
+        running={running.has(fn.id)}
+        fadeIn={fn.kind === "Scene" ? sceneStates[fn.id]?.fade_in : undefined}
+        page={cellPage}
+        storeArmed={storeArmed}
+        hasProgrammer={hasProgrammer}
+        onStored={onStored}
+        client={client}
+        moveArmed={moveArmed}
+        onMoveTo={completeMove}
+        assigning={assigning}
+        assigned={assignTarget === fn.id}
+        selected={selected.has(fn.id)}
+        shortcut={shortcutByFunction.get(fn.id)}
+        onAssign={() => setAssignTarget(fn.id)}
+        onSelect={(event) => selectCell(event, slot, fn)}
+        editing={editing?.id === fn.id ? editing.mode : null}
+        onEdit={(mode) => setEditing(mode ? { id: fn.id, mode } : null)}
+        onContext={(event) => openMenu(event, { fn, page: cellPage, slot })}
+      />
+    ) : (
+      <EmptyCell
+        key={`empty-${slot}`}
+        index={slot}
+        page={cellPage}
+        storeArmed={storeArmed}
+        hasProgrammer={hasProgrammer}
+        palettes={palettes}
+        onStored={onStored}
+        client={client}
+        moveArmed={moveArmed}
+        onMoveTo={completeMove}
+        assigning={assigning}
+        onContext={(event) => openEmptyMenu(event, { page: cellPage, slot })}
+      />
+    );
 
   return (
     <div className="flex min-h-0 flex-col px-4 pt-4">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <SectionHead
-            label={`PLAYBACK · ${
-              page?.name ? page.name.toUpperCase() : `PÁGINA ${(page?.id ?? 0) + 1}`
-            }`}
+            label={
+              lanes
+                ? "PLAYBACK · FAIXAS"
+                : `PLAYBACK · ${
+                    page?.name ? page.name.toUpperCase() : `PÁGINA ${(page?.id ?? 0) + 1}`
+                  }`
+            }
             meta={
               assigning
                 ? "TECLAS: CLIQUE NA CENA E PRESSIONE A TECLA · ESC CANCELA"
@@ -303,11 +435,19 @@ export function PlaybackGrid({
             }
           />
         </div>
+        <div className="flex items-center gap-[3px] rounded-lg border border-line bg-field p-[3px]">
+          <ViewPill active={!lanes} onClick={() => onView({ ...view, mode: "page" })}>
+            Páginas
+          </ViewPill>
+          <ViewPill active={lanes} onClick={() => onView({ ...view, mode: "lanes" })}>
+            Faixas
+          </ViewPill>
+        </div>
         <button
           type="button"
           aria-label="Página anterior"
-          disabled={safeIndex === 0}
-          onClick={() => setPageIndex(safeIndex - 1)}
+          disabled={lanes ? !laneCanPrev : safeIndex === 0}
+          onClick={() => (lanes ? shiftLanes(-1) : setPageIndex(safeIndex - 1))}
           className="cursor-pointer font-mono text-[10px] text-dim hover:text-ink-label disabled:cursor-not-allowed disabled:opacity-40"
         >
           ‹
@@ -315,8 +455,8 @@ export function PlaybackGrid({
         <button
           type="button"
           aria-label="Próxima página"
-          disabled={safeIndex >= pages.length - 1}
-          onClick={() => setPageIndex(safeIndex + 1)}
+          disabled={lanes ? !laneCanNext : safeIndex >= pages.length - 1}
+          onClick={() => (lanes ? shiftLanes(1) : setPageIndex(safeIndex + 1))}
           className="cursor-pointer font-mono text-[10px] text-dim hover:text-ink-label disabled:cursor-not-allowed disabled:opacity-40"
         >
           ›
@@ -340,6 +480,13 @@ export function PlaybackGrid({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
+        onDragStart={() => {
+          // Um drag nativo começou (célula → fader): a caixa não pode ficar
+          // presa nem suprimir o clique seguinte.
+          dragRef.current = null;
+          setBox(null);
+          setDragging(false);
+        }}
         onClickCapture={(event) => {
           // Um arraste em caixa não pode disparar o clique da célula.
           if (!suppressClick.current) return;
@@ -347,50 +494,52 @@ export function PlaybackGrid({
           event.preventDefault();
           event.stopPropagation();
         }}
-        className={`mt-3 grid grid-cols-11 items-start gap-x-[7.6px] gap-4 ${
-          dragging ? "select-none" : ""
-        }`}
+        className={`mt-3 ${dragging ? "select-none" : ""}`}
       >
-        {slots.map((fn, index) =>
-          fn ? (
-            <SceneCell
-              key={fn.id}
-              index={index}
-              fn={fn}
-              running={running.has(fn.id)}
-              fadeIn={fn.kind === "Scene" ? sceneStates[fn.id]?.fade_in : undefined}
-              page={pageId}
-              storeArmed={storeArmed}
-              hasProgrammer={hasProgrammer}
-              onStored={onStored}
-              client={client}
-              moveArmed={moveArmed}
-              onMoveTo={completeMove}
-              assigning={assigning}
-              assigned={assignTarget === fn.id}
-              selected={selected.has(fn.id)}
-              shortcut={shortcutByFunction.get(fn.id)}
-              onAssign={() => setAssignTarget(fn.id)}
-              onSelect={(event) => selectCell(event, index, fn)}
-              editing={editing?.id === fn.id ? editing.mode : null}
-              onEdit={(mode) => setEditing(mode ? { id: fn.id, mode } : null)}
-              onContext={(event) => openMenu(event, { fn, slot: index })}
-            />
-          ) : (
-            <EmptyCell
-              key={`empty-${index}`}
-              index={index}
-              page={pageId}
-              storeArmed={storeArmed}
-              hasProgrammer={hasProgrammer}
-              onStored={onStored}
-              client={client}
-              moveArmed={moveArmed}
-              onMoveTo={completeMove}
-              assigning={assigning}
-              onContext={(event) => openEmptyMenu(event, index)}
-            />
-          ),
+        {lanes ? (
+          <div className="flex flex-col gap-3">
+            {laneRows.map((pageId, row) => {
+              const index = lanePageIndex(pageId);
+              const lanePage = index >= 0 ? pages[index] : undefined;
+              const laneSlots = lanePage
+                ? consoleSlots(functions, pages, index).slice(0, LANE_SLOTS)
+                : [];
+              return (
+                <section
+                  key={row}
+                  aria-label={`Faixa ${row + 1}`}
+                  className="flex flex-col gap-1"
+                >
+                  <div data-no-marquee className="flex items-center gap-2">
+                    <span className="text-[9px] tracking-[0.1em] text-dim uppercase">
+                      Faixa {row + 1}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Página da faixa ${row + 1}`}
+                      onClick={(event) => openLaneMenu(event, row)}
+                      className="h-5 cursor-pointer rounded border border-line bg-control px-1.5 text-[9px] tracking-[0.06em] text-ink-label uppercase hover:border-hover"
+                    >
+                      {lanePage ? lanePage.name || `Página ${lanePage.id + 1}` : "sem página"} ▾
+                    </button>
+                  </div>
+                  {lanePage ? (
+                    <div className="grid grid-cols-11 items-start gap-x-[7.6px] gap-4">
+                      {laneSlots.map((fn, slot) => renderCell(fn, slot, lanePage.id))}
+                    </div>
+                  ) : (
+                    <p className="rounded-lg border border-dashed border-track px-3 py-2 text-[10px] text-dim">
+                      sem página — escolha uma no menu da faixa
+                    </p>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="grid grid-cols-11 items-start gap-x-[7.6px] gap-4">
+            {slots.map((fn, index) => renderCell(fn, index, pageId))}
+          </div>
         )}
       </div>
       {/* Depois da grade (issue 22): aparecer/sumir não desloca as células. */}
@@ -400,7 +549,7 @@ export function PlaybackGrid({
           functions={functions}
           pages={pages}
           faders={faders}
-          currentPage={pageId}
+          currentPage={lanes ? (laneRows.find((id) => id !== null) ?? pageId) : pageId}
           programmerValues={programmerValues}
           client={client}
           onClear={() => {
@@ -426,9 +575,9 @@ export function PlaybackGrid({
           onEditEfx={() => onEditEfx(menu.payload.fn.id)}
           onRename={() => setEditing({ id: menu.payload.fn.id, mode: "rename" })}
           onDelete={() => setEditing({ id: menu.payload.fn.id, mode: "delete" })}
-          onMove={() => setMoving(menu.payload.slot)}
+          onMove={() => setMoving({ page: menu.payload.page, slot: menu.payload.slot })}
           onUnbind={
-            explicit.get(menu.payload.fn.id) === menu.payload.slot
+            explicitFor(menu.payload.page).get(menu.payload.fn.id) === menu.payload.slot
               ? () => unbindFunctions([menu.payload.fn], pages, client, { faders })
               : undefined
           }
@@ -439,7 +588,7 @@ export function PlaybackGrid({
         <ContextMenu
           x={emptyMenu.point.x}
           y={emptyMenu.point.y}
-          label={`Célula ${emptyMenu.payload + 1}`}
+          label={`Célula ${emptyMenu.payload.slot + 1}`}
           items={[
             {
               label: "Vincular função…",
@@ -449,18 +598,62 @@ export function PlaybackGrid({
           onClose={closeEmptyMenu}
         />
       )}
+      {laneMenu && (
+        <ContextMenu
+          x={laneMenu.point.x}
+          y={laneMenu.point.y}
+          label={`Página da faixa ${laneMenu.payload + 1}`}
+          items={[
+            ...pages.map((entry) => ({
+              label: entry.name || `Página ${entry.id + 1}`,
+              onSelect: () => setLane(laneMenu.payload, entry.id),
+            })),
+            { label: "Sem página", onSelect: () => setLane(laneMenu.payload, null) },
+          ]}
+          onClose={closeLaneMenu}
+        />
+      )}
       {binding !== null && (
         <BindFunctionModal
-          slot={binding}
+          slot={binding.slot}
           functions={functions}
           onPick={(id) => {
-            client.send({ cmd: "console.set_cell", page: pageId, slot: binding, function: id });
+            client.send({
+              cmd: "console.set_cell",
+              page: binding.page,
+              slot: binding.slot,
+              function: id,
+            });
             setBinding(null);
           }}
           onClose={() => setBinding(null)}
         />
       )}
     </div>
+  );
+}
+
+/// Pílula do seletor Páginas/Faixas (issue 07).
+function ViewPill({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`h-[22px] cursor-pointer rounded-md px-2.5 text-[9px] font-medium tracking-[0.06em] uppercase ${
+        active ? "bg-track text-ink" : "text-dim hover:text-muted"
+      }`}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -498,7 +691,7 @@ function SceneCell({
   onStored: () => void;
   client: EngineClient;
   moveArmed: boolean;
-  onMoveTo: (slot: number) => void;
+  onMoveTo: (page: number, slot: number) => void;
   assigning: boolean;
   assigned: boolean;
   selected: boolean;
@@ -578,7 +771,7 @@ function SceneCell({
         }
         // Mover armado (issue 34): o clique completa a troca de vínculos.
         if (moveArmed) {
-          onMoveTo(index);
+          onMoveTo(page, index);
           return;
         }
         // Com STORE armado o clique não liga a função (issue 31): grava quando
@@ -745,6 +938,7 @@ function EmptyCell({
   page,
   storeArmed,
   hasProgrammer,
+  palettes,
   onStored,
   client,
   moveArmed,
@@ -756,16 +950,35 @@ function EmptyCell({
   page: number;
   storeArmed: boolean;
   hasProgrammer: boolean;
+  palettes: PaletteInfo[];
   onStored: () => void;
   client: EngineClient;
   moveArmed: boolean;
-  onMoveTo: (slot: number) => void;
+  onMoveTo: (page: number, slot: number) => void;
   assigning: boolean;
   onContext: (event: React.MouseEvent) => void;
 }) {
   const number = String(index + 1).padStart(2, "0");
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState(`Cena ${number}`);
+  const [paletteOver, setPaletteOver] = useState(false);
+
+  // Paleta arrastada do pool (issue 03): aplica no programmer e grava a cena
+  // nesta célula. Sem seleção o engine recusa (o toast explica).
+  const dropPalette = (event: React.DragEvent) => {
+    const id = dragId(event, PALETTE_MIME);
+    if (id === null) return;
+    event.preventDefault();
+    setPaletteOver(false);
+    const palette = palettes.find((candidate) => candidate.id === id);
+    client.send({ cmd: "programmer.apply_palette", id });
+    client.send({
+      cmd: "programmer.store",
+      name: palette?.name || `Paleta ${id + 1}`,
+      page,
+      slot: index,
+    });
+  };
 
   const submit = () => {
     const trimmed = name.trim();
@@ -832,7 +1045,21 @@ function EmptyCell({
   return (
     <button
       aria-label={`Célula ${number} vazia`}
-      title={moveArmed ? "Mover para cá" : storeArmed ? "Gravar cena aqui" : "Criar cena"}
+      title={
+        moveArmed
+          ? "Mover para cá"
+          : storeArmed
+            ? "Gravar cena aqui"
+            : "Criar cena (ou solte uma paleta)"
+      }
+      onDragOver={(event) => {
+        if (!hasDragType(event, PALETTE_MIME)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+        setPaletteOver(true);
+      }}
+      onDragLeave={() => setPaletteOver(false)}
+      onDrop={dropPalette}
       onContextMenu={onContext}
       onKeyDown={(event) => {
         // Teclado: Shift+F10 ou a tecla de menu abre as ações (item 7, issue 38).
@@ -853,20 +1080,26 @@ function EmptyCell({
         if (event.metaKey || event.ctrlKey || event.shiftKey) return;
         if (assigning) return;
         if (moveArmed) {
-          onMoveTo(index);
+          onMoveTo(page, index);
           return;
         }
         setNaming(true);
       }}
       className={`group flex h-20 w-full items-center justify-center rounded-lg border border-dashed ${
-        moveArmed
-          ? "cursor-crosshair border-accent/60 hover:outline hover:outline-accent"
-          : storeArmed
-            ? "border-edit/60"
-            : "border-track hover:border-hover"
+        paletteOver
+          ? "border-select bg-select/10"
+          : moveArmed
+            ? "cursor-crosshair border-accent/60 hover:outline hover:outline-accent"
+            : storeArmed
+              ? "border-edit/60"
+              : "border-track hover:border-hover"
       }`}
     >
-      {storeArmed ? (
+      {paletteOver ? (
+        <span className="text-[9px] font-medium tracking-[0.08em] text-select uppercase">
+          Soltar paleta
+        </span>
+      ) : storeArmed ? (
         <span className="text-[9px] font-medium tracking-[0.08em] text-edit uppercase">
           Gravar aqui
         </span>

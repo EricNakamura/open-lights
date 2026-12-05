@@ -21,6 +21,7 @@ import type {
   RgbMatrixMapEvent,
   RgbMatrixStateEvent,
   EfxStateEvent,
+  EfxTrailEvent,
   ChaserStateEvent,
   CueGeneratedEvent,
   EfxCreatedEvent,
@@ -58,6 +59,8 @@ export interface AppState {
   sceneStates: Record<number, SceneStateEvent>;
   /// Estado do EFX por id (editor).
   efxStates: Record<number, EfxStateEvent>;
+  /// Trajetória do EFX por id (painel do editor, issue 04).
+  efxTrails: Record<number, EfxTrailEvent>;
   /// Estado do cue list por id (editor).
   chaserStates: Record<number, ChaserStateEvent>;
   /// Preview do gerador Matricks (níveis por fixture/passo).
@@ -138,6 +141,7 @@ export const initialState: AppState = {
   universeValues: {},
   sceneStates: {},
   efxStates: {},
+  efxTrails: {},
   chaserStates: {},
   matricksPreview: null,
   cueGenerated: null,
@@ -243,6 +247,7 @@ export function reduce(state: AppState, event: Event): AppState {
               sceneWizard: null,
               chaserStates: {},
               efxStates: {},
+              efxTrails: {},
               cueGenerated: null,
               efxCreated: null,
             }
@@ -323,6 +328,8 @@ export function reduce(state: AppState, event: Event): AppState {
       return { ...state, matrixStates: { ...state.matrixStates, [event.id]: event } };
     case "efx.state":
       return { ...state, efxStates: { ...state.efxStates, [event.id]: event } };
+    case "efx.trail":
+      return { ...state, efxTrails: { ...state.efxTrails, [event.id]: event } };
     case "chaser.state":
       return { ...state, chaserStates: { ...state.chaserStates, [event.id]: event } };
     case "matricks.preview":

@@ -121,6 +121,8 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `rgbmatrix.set_property` | `id, name, value` | Propriedade da matriz (ex.: `M1`, `Angle`); `name: "tempo"` grava `Time`/`Beats` (BPM) |
 | `efx.set_property` | `id, property, value` | Altera algoritmo/geometria/velocidades do EFX (F3); `property: "tempo"` = `Time`/`Beats` (BPM) |
 | `efx.add_fixture` / `efx.remove_fixture` | `id, fixture, head` | Membro (fixture/head) do EFX; reemite `efx.state` |
+| `efx.add_selection` | `id` | Adiciona a seleção do programmer ao EFX (o host expande fixture × heads); reemite `efx.state` |
+| `efx.set_member` | `id, fixture, head, direction, start_offset` | Direção/offset de um membro do EFX; reemite `efx.state` |
 | `efx.create` | `name` | Cria um EFX vazio (Circle, sem fixtures); reemite `functions.list`, `efx.state` e `efx.created` |
 | `chaser.set_property` | `id, property, value` | Tempos/direção/run order/tempo/modos de velocidade do cue list |
 | `chaser.add_step` | `id, scene, index?` | Adiciona uma cena como passo (fim ou posição); reemite `chaser.state` |
@@ -159,6 +161,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `query.widgets` | — | `widgets.list` |
 | `query.functions` | — | `functions.list` |
 | `query.scene` / `query.rgbmatrix` / `query.efx` | `id` | `scene.state` / `rgbmatrix.state` / `efx.state` |
+| `query.efx_preview` | `id` | `efx.trail` (um ciclo da trajetória por membro) |
 | `query.chaser` | `id` | `chaser.state` (cue list: tempos e passos) |
 | `query.channels` | `universe, from, count` | `channels.values` (pós-GM, uma vez) |
 | `query.fixtures` / `query.patch` / `query.fixture_defs` | — | `fixtures.list` / `patch.list` / `fixture_defs.list` |
@@ -201,6 +204,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `matricks.preview` | `steps[levels[fixture]]` (0–255 por fixture original, um vetor por passo) |
 | `cue.generated` | `chaser, name, bound?, generated` (slot da célula vinculada; `null` = não vinculado; `generated` = veio do Matricks) |
 | `efx.created` | `id, name` (EFX vazio criado; a UI abre o editor) |
+| `efx.trail` | `id, members[{fixture, head, points[[x, y]]}]` (trajetória do padrão, um ciclo) |
 | `rgbmatrix.map` | `id, phase, width, height, pixels[]` (ARGB em ordem de leitura) |
 | `widgets.list` | `width, height, widgets[]` (layout da VC clássica) |
 | `widget.button` / `widget.slider` | `id, state\|value` (0/127/255) |

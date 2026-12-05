@@ -4,8 +4,10 @@
 //!
 //! A bancada tem uma alça de resize (arraste ou setas) com altura lembrada
 //! **por modo** — no EDIT ela começa menor para as 3 linhas de playback caberem.
+//! O palco 2D é um PiP sobre a grade (issue 02), aberto pela BuskBar ou pela
+//! tecla V, com aberto/tamanho/posição lembrados por modo.
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { EngineClient, FixtureInfo } from "../protocol";
 import { AppStore } from "../store";
 import { BUSK_TIMINGS, buskFadeMs, type BuskTiming } from "../lib/music";
@@ -13,16 +15,25 @@ import { Bank } from "./bank/Bank";
 import { useConsole, type ConsoleMode } from "./ConsoleContext";
 import { ProgrammerDrawer } from "./drawer/ProgrammerDrawer";
 import { PlaybackGrid } from "./grid/PlaybackGrid";
+import { loadView, saveView, type ConsoleView } from "./grid/view";
 import { EfxEditor } from "./modals/EfxEditor";
 import { MatrixEditor } from "./modals/MatrixEditor";
 import { Pools } from "./pools/Pools";
-import { StageView } from "./stage/StageView";
+import {
+  STAGE_MARGIN,
+  STAGE_SIZES,
+  StagePanel,
+  type StagePosition,
+  type StageSize,
+} from "./stage/StagePanel";
 import { StatusBar } from "./StatusBar";
 
 const BANK_MIN = 160;
 const BANK_MAX = 620;
 /// Altura padrão da bancada por modo (a referência tem a bancada menor no EDIT).
-const BANK_DEFAULT: Record<ConsoleMode, number> = { live: 380, edit: 200 };
+const BANK_DEFAULT: Record<ConsoleMode, number> = { live: 300, edit: 200 };
+/// Taxa do palco (issue 02): só com o PiP montado, mais barato que o drawer.
+const STAGE_HZ = 15;
 
 function bankKey(mode: ConsoleMode) {
   return `openlights.bankHeight.${mode}`;
@@ -34,6 +45,32 @@ function storedBankHeight(mode: ConsoleMode): number {
     return Math.min(stored, BANK_MAX);
   }
   return BANK_DEFAULT[mode];
+}
+
+function stageKey(mode: ConsoleMode, field: "open" | "size" | "pos") {
+  return `openlights.stage.${field}.${mode}`;
+}
+
+/// Palco fechado por padrão (issue 02).
+function storedStageOpen(mode: ConsoleMode): boolean {
+  return localStorage.getItem(stageKey(mode, "open")) === "1";
+}
+
+function storedStageSize(mode: ConsoleMode): StageSize {
+  const stored = localStorage.getItem(stageKey(mode, "size"));
+  return stored !== null && stored in STAGE_SIZES ? (stored as StageSize) : "medium";
+}
+
+function storedStagePos(mode: ConsoleMode): StagePosition {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(stageKey(mode, "pos")) ?? "");
+    if (Number.isFinite(parsed?.right) && Number.isFinite(parsed?.bottom)) {
+      return { right: parsed.right, bottom: parsed.bottom };
+    }
+  } catch {
+    /* sem memória: canto inferior direito */
+  }
+  return { right: STAGE_MARGIN, bottom: STAGE_MARGIN };
 }
 
 export function ShowScreen({
@@ -63,15 +100,34 @@ export function ShowScreen({
   const buskMs = buskFadeMs(buskTiming, state.bpm, buskManualMs);
   const [walkList, setWalkList] = useState<number[]>([]);
   const [walkIndex, setWalkIndex] = useState(0);
-  const [stageOpen, setStageOpen] = useState(false);
-  const [stageHeight, setStageHeight] = useState(200);
+  const [stageOpen, setStageOpen] = useState(() => storedStageOpen(mode));
+  const [stageSize, setStageSize] = useState<StageSize>(() => storedStageSize(mode));
+  const [stagePos, setStagePos] = useState<StagePosition>(() => storedStagePos(mode));
+  // Paleta que originou os valores da seleção (issue 03): a UI guarda a última
+  // aplicada e limpa quando o programmer esvazia ou a seleção muda.
+  const [activePalette, setActivePalette] = useState<number | null>(null);
+  // Visão da grade (issue 07): página única ou faixas (3 páginas), por projeto.
+  const [view, setView] = useState<ConsoleView>(() => loadView(state.projectPath));
   const rootRef = useRef<HTMLDivElement>(null);
   const walkFixture =
     state.fixtures.find((fixture) => fixture.id === walkList[walkIndex]) ?? null;
   const drag = useRef<{ y: number; start: number } | null>(null);
 
-  // Cada modo lembra a própria altura (o EDIT começa menor).
-  useEffect(() => setBankHeight(storedBankHeight(mode)), [mode]);
+  // Trocar de projeto recarrega a visão da grade (issue 07).
+  useEffect(() => setView(loadView(state.projectPath)), [state.projectPath]);
+
+  const updateView = (next: ConsoleView) => {
+    setView(next);
+    saveView(state.projectPath, next);
+  };
+
+  // Cada modo lembra a própria altura e o próprio palco (o EDIT começa menor).
+  useEffect(() => {
+    setBankHeight(storedBankHeight(mode));
+    setStageOpen(storedStageOpen(mode));
+    setStageSize(storedStageSize(mode));
+    setStagePos(storedStagePos(mode));
+  }, [mode]);
 
   // `fade_in` das cenas da grade (o `scene.state` fica cacheado no store).
   // Só quando a lista de funções muda: depender de `sceneStates` aqui faria
@@ -133,15 +189,33 @@ export function ShowScreen({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [walkActive, walkList.length, setWalkActive]);
 
-  // Stage View (E8): assina todos os universos com a gaveta aberta.
+  // Palco (E8/issue 02): assina os universos só com o PiP montado, a 15 Hz.
   useEffect(() => {
     if (!stageOpen) return;
     const channels = Array.from({ length: Math.max(1, state.universes) }, (_, index) => index);
-    client.send({ cmd: "subscribe", channels, channels_hz: 25 });
-    return () => client.send({ cmd: "subscribe", channels: [], channels_hz: 25 });
+    client.send({ cmd: "subscribe", channels, channels_hz: STAGE_HZ });
+    return () => client.send({ cmd: "subscribe", channels: [], channels_hz: STAGE_HZ });
   }, [stageOpen, state.universes, client]);
 
-  // Tecla V abre/fecha a gaveta (fora de inputs/modais).
+  // Abre/fecha o palco e grava a preferência do modo.
+  const toggleStage = useCallback(() => {
+    setStageOpen((open) => {
+      const next = !open;
+      localStorage.setItem(stageKey(mode, "open"), next ? "1" : "0");
+      return next;
+    });
+  }, [mode]);
+
+  const changeStageSize = (size: StageSize) => {
+    setStageSize(size);
+    localStorage.setItem(stageKey(mode, "size"), size);
+  };
+
+  const commitStagePos = (position: StagePosition) => {
+    localStorage.setItem(stageKey(mode, "pos"), JSON.stringify(position));
+  };
+
+  // Tecla V abre/fecha o palco (fora de inputs/modais).
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -150,11 +224,11 @@ export function ShowScreen({
       if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
       if (rootRef.current?.querySelector("[data-modal]")) return;
       event.preventDefault();
-      setStageOpen((open) => !open);
+      toggleStage();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [toggleStage]);
 
   const clampBank = (value: number) => Math.max(BANK_MIN, Math.min(BANK_MAX, value));
   const commitBank = (value: number) => {
@@ -170,6 +244,7 @@ export function ShowScreen({
   // E2: no LIVE (STORE desarmado, sem BLIND e sem Shift) a paleta aplica ao
   // vivo com o fade musical; no EDIT/STORE/BLIND/Shift carrega na edição.
   const applyPalette = (id: number, shift: boolean) => {
+    setActivePalette(id);
     const live = mode === "live" && !storeArmed && !blind && !shift;
     if (live) {
       client.send({
@@ -182,6 +257,15 @@ export function ShowScreen({
       client.send({ cmd: "programmer.apply_palette", id });
     }
   };
+  // A paleta ativa some quando o programmer é limpo ou a seleção troca.
+  const selectionKey = state.programmer.selection.join(",");
+  useEffect(() => {
+    setActivePalette(null);
+  }, [selectionKey]);
+  useEffect(() => {
+    if (state.programmer.values.length === 0) setActivePalette(null);
+  }, [state.programmer.values.length]);
+
   const selected = state.programmer.selection.length;
   const addGroup = (name: string, fixtures: number[]) =>
     client.send({ cmd: "group.create", name, fixtures });
@@ -207,6 +291,7 @@ export function ShowScreen({
           client.send({ cmd: "group.set_fixtures", id, fixtures })
         }
         palettes={state.palettes}
+        activePalette={activePalette}
         onApplyPalette={applyPalette}
         onCreatePalette={(palette_type, name, value) =>
           client.send({ cmd: "palette.create", palette_type, name, value })
@@ -221,44 +306,6 @@ export function ShowScreen({
           blind ? "border-danger" : mode === "edit" ? "border-edit" : "border-transparent"
         }`}
       >
-        <div className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-4 py-1">
-          <button
-            type="button"
-            onClick={() => setStageOpen((open) => !open)}
-            aria-expanded={stageOpen}
-            title="Stage View 2D (tecla V)"
-            className={`h-[22px] cursor-pointer rounded border px-2 text-[9px] font-medium tracking-[0.08em] uppercase ${
-              stageOpen
-                ? "border-edit bg-edit/20 text-edit"
-                : "border-line bg-control text-ink-label hover:border-hover"
-            }`}
-          >
-            {stageOpen ? "▾ Stage" : "▸ Stage"}
-          </button>
-          {stageOpen && (
-            <input
-              type="range"
-              min={160}
-              max={320}
-              value={stageHeight}
-              aria-label="Altura do Stage View"
-              onChange={(event) => setStageHeight(Number(event.target.value))}
-              className="h-1 w-24 accent-edit"
-            />
-          )}
-        </div>
-        {stageOpen && (
-          <StageView
-            fixtures={state.fixtures}
-            universeValues={state.universeValues}
-            selection={state.programmer.selection}
-            onSelect={(ids) =>
-              client.send({ cmd: "programmer.select", fixtures: ids, toggle: false })
-            }
-            blind={blind}
-            height={stageHeight}
-          />
-        )}
         {walkActive && walkFixture && (
           <WalkBar
             fixture={walkFixture}
@@ -289,6 +336,8 @@ export function ShowScreen({
           fadeMs={buskMs}
           bpm={state.bpm}
           live={mode === "live" && !storeArmed && !blind}
+          stageOpen={stageOpen}
+          onToggleStage={toggleStage}
         />
         {updateArmed && (
           <UpdateBanner
@@ -306,21 +355,43 @@ export function ShowScreen({
             onCancel={() => setUpdateArmed(false)}
           />
         )}
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <PlaybackGrid
-            functions={state.functions}
-            pages={state.consolePages}
-            faders={state.consoleFaders}
-            running={state.running}
-            sceneStates={state.sceneStates}
-            storeArmed={storeArmed}
-            hasProgrammer={state.programmer.values.length > 0}
-            programmerValues={state.programmer.values}
-            onStored={() => setStoreArmed(false)}
-            client={client}
-            onEditMatrix={setMatrixEditor}
-            onEditEfx={setEfxEditor}
-          />
+        <div className="relative min-h-0 flex-1">
+          <div className="h-full overflow-y-auto">
+            <PlaybackGrid
+              functions={state.functions}
+              pages={state.consolePages}
+              faders={state.consoleFaders}
+              running={state.running}
+              sceneStates={state.sceneStates}
+              storeArmed={storeArmed}
+              hasProgrammer={state.programmer.values.length > 0}
+              programmerValues={state.programmer.values}
+              palettes={state.palettes}
+              view={view}
+              onView={updateView}
+              onStored={() => setStoreArmed(false)}
+              client={client}
+              onEditMatrix={setMatrixEditor}
+              onEditEfx={setEfxEditor}
+            />
+          </div>
+          {stageOpen && (
+            <StagePanel
+              fixtures={state.fixtures}
+              universeValues={state.universeValues}
+              selection={state.programmer.selection}
+              onSelect={(ids) =>
+                client.send({ cmd: "programmer.select", fixtures: ids, toggle: false })
+              }
+              blind={blind}
+              size={stageSize}
+              position={stagePos}
+              onSize={changeStageSize}
+              onPosition={setStagePos}
+              onPositionCommit={commitStagePos}
+              onClose={toggleStage}
+            />
+          )}
         </div>
         <div
           role="separator"
@@ -513,7 +584,8 @@ function WalkBar({
 }
 
 /// Barra compacta de busk (E2): presets de tempo musical + modo Manual. Fica
-/// no topo da área de trabalho, sem criar painel novo.
+/// no topo da área de trabalho, sem criar painel novo. No fim mora o gatilho do
+/// palco (issue 01) — a barra própria do Stage saiu.
 function BuskBar({
   timing,
   onTiming,
@@ -522,6 +594,8 @@ function BuskBar({
   fadeMs,
   bpm,
   live,
+  stageOpen,
+  onToggleStage,
 }: {
   timing: BuskTiming;
   onTiming: (timing: BuskTiming) => void;
@@ -530,6 +604,8 @@ function BuskBar({
   fadeMs: number;
   bpm: number;
   live: boolean;
+  stageOpen: boolean;
+  onToggleStage: () => void;
 }) {
   return (
     <div
@@ -568,6 +644,21 @@ function BuskBar({
         {live ? "LIVE · clique aplica com fade" : "EDIT · clique carrega no programmer"}
         {bpm > 0 ? ` · ${bpm} BPM` : " · BPM 0 (120)"}
       </span>
+      <span className="flex-1" />
+      <button
+        type="button"
+        onClick={onToggleStage}
+        aria-pressed={stageOpen}
+        aria-expanded={stageOpen}
+        title="Palco 2D (tecla V)"
+        className={`h-[22px] cursor-pointer rounded border px-2 text-[9px] font-medium tracking-[0.08em] uppercase ${
+          stageOpen
+            ? "border-edit bg-edit/20 text-edit"
+            : "border-line bg-control text-ink-label hover:border-hover"
+        }`}
+      >
+        {stageOpen ? "▾ PALCO" : "▸ PALCO"}
+      </button>
     </div>
   );
 }
