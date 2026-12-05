@@ -1194,6 +1194,44 @@ pub fn collection_create(workspace: &mut Workspace, name: &str, children: &[u32]
     id
 }
 
+/// Filhos de uma Collection, na ordem dos `<Step>` (vazio se não for Collection).
+pub fn collection_children(workspace: &Workspace, id: u32) -> Vec<u32> {
+    workspace
+        .engine
+        .functions
+        .iter()
+        .find(|function| function.id() == id && function.kind == FunctionKind::Collection)
+        .map(|function| {
+            function
+                .element
+                .children_named("Step")
+                .filter_map(|step| step.text().trim().parse().ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Substitui os filhos de uma Collection (issue 12: o STORE reusa o EFX e a
+/// Collection existentes em vez de criar órfãs).
+pub fn collection_set_children(
+    workspace: &mut Workspace,
+    id: u32,
+    children: &[u32],
+) -> Result<(), EditError> {
+    let function = function_mut(workspace, id, FunctionKind::Collection, "Collection")?;
+    function
+        .element
+        .children
+        .retain(|node| !matches!(node, Node::Element(entry) if entry.name == "Step"));
+    for (index, child) in children.iter().enumerate() {
+        let mut step = Element::new("Step");
+        step.attrs.push(("Number".into(), index.to_string()));
+        step.children.push(Node::Text(child.to_string()));
+        function.element.children.push(Node::Element(step));
+    }
+    Ok(())
+}
+
 // ── EFX: membros do efeito ─────────────────────────────────────────────────
 
 pub fn efx_add_fixture(
@@ -1235,6 +1273,17 @@ pub fn efx_add_fixture(
         entry.attrs.push((name.into(), value));
     }
     element.children.push(Node::Element(entry));
+    Ok(())
+}
+
+/// Remove todos os membros de um EFX (issue 12: o STORE reusa o EFX e
+/// reescreve a seleção em vez de deixar membros antigos).
+pub fn efx_clear_fixtures(workspace: &mut Workspace, id: u32) -> Result<(), EditError> {
+    let function = function_mut(workspace, id, FunctionKind::Efx, "EFX")?;
+    function
+        .element
+        .children
+        .retain(|node| !matches!(node, Node::Element(entry) if entry.name == "Fixture"));
     Ok(())
 }
 
@@ -1829,10 +1878,8 @@ fn fader_slot(element: &Element) -> Option<u32> {
     element.attr("Slot").and_then(|value| value.parse().ok())
 }
 
-/// Cena vinculada a um fader de playback (E1): o Direct Store com `Merge`/
-/// `Overwrite` reescreve essa cena. `None` se o slot está vazio, é Group
-/// Master ou a função não é cena.
-pub fn console_fader_scene(workspace: &Workspace, slot: u32) -> Option<u32> {
+/// Função vinculada a um fader de playback (qualquer tipo), se houver.
+pub fn console_fader_function(workspace: &Workspace, slot: u32) -> Option<u32> {
     let block = workspace.engine.console_faders.as_ref()?;
     let fader = block
         .children_named("Fader")
@@ -1840,7 +1887,14 @@ pub fn console_fader_scene(workspace: &Workspace, slot: u32) -> Option<u32> {
     if fader.attr("Mode") == Some("group") {
         return None;
     }
-    let function: u32 = fader.attr("Function")?.parse().ok()?;
+    fader.attr("Function")?.parse().ok()
+}
+
+/// Cena vinculada a um fader de playback (E1): o Direct Store com `Merge`/
+/// `Overwrite` reescreve essa cena. `None` se o slot está vazio, é Group
+/// Master ou a função não é cena.
+pub fn console_fader_scene(workspace: &Workspace, slot: u32) -> Option<u32> {
+    let function = console_fader_function(workspace, slot)?;
     workspace
         .engine
         .functions

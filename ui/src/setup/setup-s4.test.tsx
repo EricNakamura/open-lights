@@ -343,10 +343,10 @@ describe("SETUP · TÉCNICO + modais (S4)", () => {
     ]);
   });
 
-  it("trocar modo DMX em lote com seletor (issue 23)", () => {
+  it("trocar modo DMX em lote usa os modos da definição (issue 09)", () => {
     const fixtures = [
-      fixture({ id: 0, name: "A", address: 0, channels: 3, mode: "3ch" }),
-      fixture({ id: 1, name: "B", address: 3, channels: 7, mode: "7ch" }),
+      fixture({ id: 0, name: "A", address: 0, channels: 7, mode: "7ch", model: "Par LED RGBW" }),
+      fixture({ id: 1, name: "B", address: 7, channels: 7, mode: "7ch", model: "Par LED RGBW" }),
     ];
     const { container, sent } = setup({ fixtures, groups: [] });
     openTechnical(container);
@@ -357,17 +357,56 @@ describe("SETUP · TÉCNICO + modais (S4)", () => {
 
     const dialog = container.querySelector('[aria-label="Trocar modo DMX em lote"]')!;
     const select = dialog.querySelector('select[aria-label="Modo destino"]') as HTMLSelectElement;
-    expect([...select.options].map((option) => option.value)).toEqual(["3ch", "7ch"]);
+    // Mesmo modo atual (7ch) nas duas: a lista vem da definição (4ch/7ch).
+    expect([...select.options].map((option) => option.value)).toEqual(["4ch", "7ch"]);
     act(() => {
-      select.value = "7ch";
+      select.value = "4ch";
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     act(() => button(dialog as HTMLElement, "Aplicar").click());
 
-    expect(sent).toContainEqual({ cmd: "fixture.set_mode", id: 0, mode: "7ch" });
-    // B já está em 7ch: não recebe comando redundante.
-    expect(sent).not.toContainEqual({ cmd: "fixture.set_mode", id: 1, mode: "7ch" });
+    expect(sent).toContainEqual({ cmd: "fixture.set_mode", id: 0, mode: "4ch" });
+    expect(sent).toContainEqual({ cmd: "fixture.set_mode", id: 1, mode: "4ch" });
     expect(sent).toContainEqual({ cmd: "query.fixtures" });
+  });
+
+  it("modelos mistos só oferecem os modos em comum (issue 09)", () => {
+    const defs: FixtureDefInfo[] = [
+      {
+        manufacturer: "Genérico",
+        model: "A",
+        modes: [
+          { name: "3ch", channels: 3 },
+          { name: "4ch", channels: 4 },
+        ],
+      },
+      {
+        manufacturer: "Genérico",
+        model: "B",
+        modes: [
+          { name: "4ch", channels: 4 },
+          { name: "7ch", channels: 7 },
+        ],
+      },
+    ];
+    const fixtures = [
+      fixture({ id: 0, name: "A", address: 0, channels: 3, mode: "3ch", model: "A" }),
+      fixture({ id: 1, name: "B", address: 3, channels: 7, mode: "7ch", model: "B" }),
+    ];
+    const { container, sent } = setup({ fixtures, defs, groups: [] });
+    openTechnical(container);
+
+    act(() => (container.querySelector('[aria-label="Selecionar A"]') as HTMLElement).click());
+    act(() => (container.querySelector('[aria-label="Selecionar B"]') as HTMLElement).click());
+    act(() => button(container, "Trocar modo DMX").click());
+
+    const dialog = container.querySelector('[aria-label="Trocar modo DMX em lote"]')!;
+    const select = dialog.querySelector('select[aria-label="Modo destino"]') as HTMLSelectElement;
+    expect([...select.options].map((option) => option.value)).toEqual(["4ch"]);
+    act(() => button(dialog as HTMLElement, "Aplicar").click());
+
+    expect(sent).toContainEqual({ cmd: "fixture.set_mode", id: 0, mode: "4ch" });
+    expect(sent).toContainEqual({ cmd: "fixture.set_mode", id: 1, mode: "4ch" });
   });
 
   it("conflito aparece na tabela e reusa o alerta da S3", () => {

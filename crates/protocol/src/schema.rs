@@ -422,6 +422,10 @@ pub enum Command {
         page: Option<u32>,
         #[serde(default)]
         slot: Option<u32>,
+        /// Destino ocupado: Merge mantém os canais fora do programmer;
+        /// Overwrite (padrão) limpa a cena antes (issue 12).
+        #[serde(default)]
+        mode: Option<ConsoleStoreMode>,
     },
     /// Carrega a cena no programmer para edição (issue 13): valores staged,
     /// seleção = fixtures da cena e a origem fica rastreada para o UPDATE.

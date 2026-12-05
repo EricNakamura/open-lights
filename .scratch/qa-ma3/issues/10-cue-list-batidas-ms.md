@@ -1,7 +1,7 @@
 # 10 · Cue list em Batidas continua rotulado e convertido como ms
 
 Type: task
-Status: needs-triage
+Status: resolved
 Severity: ergonomia
 Effort: S
 
@@ -85,3 +85,7 @@ tempo da música.
 - [ ] Trocar Tempo preserva o tempo musical (não multiplica/divide sozinho).
 - [ ] EM Tempo, os valores e o sufixo `ms` continuam como hoje.
 - [ ] Teste: `chaser.set_step` recebe `hold: 2000` para “2 batidas”.
+
+## Answer
+
+UI: em `tempo === "Beats"` o `ChaserEditor` mostra e envia os seis campos em batidas (`value / 1000`, sufixo “batidas”, step 0,25) — FadeIn/FadeOut/Duração comuns e FadeIn/Hold/FadeOut dos passos; em Tempo seguem ms. Trocar o Tempo só muda a unidade exibida, sem converter o valor gravado. Teste verifica `hold: 2000` para “2 batidas”, além dos demais campos.

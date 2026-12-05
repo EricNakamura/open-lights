@@ -1,7 +1,7 @@
 # 12 · STORE com efeito inline perde o efeito na célula ocupada e acumula EFX/Collection órfãs
 
 Type: task
-Status: needs-triage
+Status: resolved
 Severity: ergonomia
 Effort: M
 
@@ -96,3 +96,7 @@ sem uso na tela de Funções.
   Collection/EFX; não cresce o número de funções em Funções.
 - [ ] Célula que virou Collection aceita novo STORE (com Merge/Overwrite).
 - [ ] Teste no host: 2 STOREs com efeito → 1 EFX + 1 Collection no workspace.
+
+## Answer
+
+Host: o STORE resolve a função de destino; se for Collection, reusa a Collection e o EFX existentes (atualizando propriedades/membros) em vez de criar órfãs, e a célula ocupada por Scene passa a apontar para a nova Collection (`bind_console_cell` roda mesmo com destino ocupado). UI: `storeIntoCell` aceita Scene e Collection e abre a confirmação Merge/Overwrite (`programmer.store` ganhou `mode` opcional). Testes no host provam 2 STOREs com efeito = 1 EFX + 1 Collection (célula e fader).

@@ -654,6 +654,40 @@ impl EfxRun {
     }
 }
 
+/// Valores DMX de um ponto do padrão para uma fixture/head (issue 07: o efeito
+/// inline do programmer reusa o mesmo mapeamento do EFX).
+pub(crate) fn point_values(
+    fixture: &crate::doc::RuntimeFixture,
+    head: usize,
+    mode: EfxMode,
+    x: f64,
+    y: f64,
+) -> Vec<(u32, u32, u8)> {
+    let mut out = Vec::new();
+    match mode {
+        EfxMode::PanTilt => {
+            push_dmx(&mut out, fixture, head, Group::Pan, x, false);
+            push_dmx(&mut out, fixture, head, Group::Tilt, y, false);
+        }
+        EfxMode::Dimmer => push_dmx(&mut out, fixture, head, Group::Intensity, y, false),
+        EfxMode::Rgb => {
+            let (red, green, blue) = rgb_gradient(x, y);
+            for (colour, value) in [
+                (Colour::Red, red),
+                (Colour::Green, green),
+                (Colour::Blue, blue),
+            ] {
+                if let Some(channel) =
+                    fixture.head_channel_number(head, Group::Intensity, Some(colour))
+                {
+                    out.push((fixture.id, channel, value));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// `updateFaderValues` do fork para Pan/Tilt/Dimmer: MSB = parte inteira,
 /// LSB (quando existe) = fração × 255.
 fn push_dmx(

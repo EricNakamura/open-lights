@@ -6,6 +6,9 @@
 
 use std::collections::HashMap;
 
+use crate::chaser::{Direction, RunOrder, Tempo};
+use crate::efx::{Efx, EfxAlgorithm, EfxMode, Propagation};
+
 /// Cena carregada para edição: id + valores da cena no momento do load (base
 /// do "só alterados" do UPDATE).
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +40,64 @@ pub struct ProgrammerEffect {
     pub speed: f64,
     pub phase: f64,
     pub direction: String,
+}
+
+impl ProgrammerEffect {
+    /// EFX efêmero do efeito inline (issue 07): mesmas escalas do STORE
+    /// (Duração = 10000/speed ms, Width/Height = Size) para a camada do
+    /// programmer andar como o EFX gravado.
+    pub fn to_efx(&self, id: u32, name: &str) -> Efx {
+        let algorithm = match self.kind.as_str() {
+            "figure8" => "Eight",
+            "tilt_sine" => "Line2",
+            "pan_sweep" => "Line",
+            "random_sparkle" => "SquareChoppy",
+            _ => "Circle",
+        };
+        let size = (self.size.clamp(0.0, 100.0) / 100.0 * 127.0).round();
+        let duration = if self.speed > 0.0 {
+            (10000.0 / self.speed).round().max(100.0) as u32
+        } else {
+            10000
+        };
+        Efx {
+            id,
+            name: name.to_string(),
+            fade_in: 0,
+            fade_out: 0,
+            duration,
+            tempo: Tempo::Time,
+            direction: if self.direction == "Backward" {
+                Direction::Backward
+            } else {
+                Direction::Forward
+            },
+            run_order: RunOrder::Loop,
+            algorithm: EfxAlgorithm::from_name(algorithm),
+            width: size,
+            height: size,
+            rotation: 0,
+            start_offset: self.phase.round() as i32,
+            is_relative: false,
+            x_offset: 127.0,
+            y_offset: 127.0,
+            x_frequency: 2.0,
+            y_frequency: 3.0,
+            x_phase: std::f64::consts::FRAC_PI_2,
+            y_phase: 0.0,
+            propagation: Propagation::Parallel,
+            fixtures: Vec::new(),
+        }
+    }
+
+    /// Modo do efeito: movimento (Pan/Tilt), dimmer ou cor.
+    pub fn mode(&self) -> EfxMode {
+        match self.kind.as_str() {
+            "dimmer_sine" | "random_sparkle" => EfxMode::Dimmer,
+            "color_pulse" => EfxMode::Rgb,
+            _ => EfxMode::PanTilt,
+        }
+    }
 }
 
 /// Seleção + valores staged. Puro (sem doc): a validação e o mapeamento para

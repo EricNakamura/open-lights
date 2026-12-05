@@ -363,16 +363,23 @@ export function ChaserEditor({
                           <NumberField
                             label={`FadeIn do passo ${index + 1}`}
                             hideLabel
-                            value={step.fade_in}
+                            suffix={beats ? "batidas" : undefined}
+                            value={beats ? step.fade_in / 1000 : step.fade_in}
                             min={0}
-                            step={100}
+                            step={beats ? 0.25 : 100}
                             onCommit={(value) =>
-                              client.send({ cmd: "chaser.set_step", id, index, fade_in: value })
+                              client.send({
+                                cmd: "chaser.set_step",
+                                id,
+                                index,
+                                fade_in: beats ? Math.round(value * 1000) : value,
+                              })
                             }
                           />
                           <NumberField
                             label={`Hold do passo ${index + 1}`}
                             hideLabel
+                            suffix={beats ? "batidas" : undefined}
                             value={beats ? step.hold / 1000 : step.hold}
                             min={0}
                             step={beats ? 0.25 : 100}
@@ -388,11 +395,17 @@ export function ChaserEditor({
                           <NumberField
                             label={`FadeOut do passo ${index + 1}`}
                             hideLabel
-                            value={step.fade_out}
+                            suffix={beats ? "batidas" : undefined}
+                            value={beats ? step.fade_out / 1000 : step.fade_out}
                             min={0}
-                            step={100}
+                            step={beats ? 0.25 : 100}
                             onCommit={(value) =>
-                              client.send({ cmd: "chaser.set_step", id, index, fade_out: value })
+                              client.send({
+                                cmd: "chaser.set_step",
+                                id,
+                                index,
+                                fade_out: beats ? Math.round(value * 1000) : value,
+                              })
                             }
                           />
                         </div>
@@ -431,15 +444,17 @@ export function ChaserEditor({
               <div className="flex flex-wrap gap-x-3 gap-y-2">
                 <NumberField
                   label="FadeIn"
-                  suffix="ms"
-                  value={chaser.fade_in}
+                  suffix={beats ? "batidas" : "ms"}
+                  value={beats ? chaser.fade_in / 1000 : chaser.fade_in}
                   min={0}
-                  step={100}
-                  onCommit={(value) => set("fade_in", value)}
+                  step={beats ? 0.25 : 100}
+                  onCommit={(value) =>
+                    set("fade_in", beats ? Math.round(value * 1000) : value)
+                  }
                 />
                 <NumberField
                   label="Duração"
-                  suffix={beats ? "bt" : "ms"}
+                  suffix={beats ? "batidas" : "ms"}
                   value={beats ? chaser.duration / 1000 : chaser.duration}
                   min={0}
                   step={beats ? 0.25 : 100}
@@ -449,11 +464,13 @@ export function ChaserEditor({
                 />
                 <NumberField
                   label="FadeOut"
-                  suffix="ms"
-                  value={chaser.fade_out}
+                  suffix={beats ? "batidas" : "ms"}
+                  value={beats ? chaser.fade_out / 1000 : chaser.fade_out}
                   min={0}
-                  step={100}
-                  onCommit={(value) => set("fade_out", value)}
+                  step={beats ? 0.25 : 100}
+                  onCommit={(value) =>
+                    set("fade_out", beats ? Math.round(value * 1000) : value)
+                  }
                 />
               </div>
               {beats && (

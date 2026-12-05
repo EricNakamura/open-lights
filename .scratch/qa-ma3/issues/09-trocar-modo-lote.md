@@ -1,7 +1,7 @@
 # 09 · “Trocar modo DMX” em lote só oferece os modos que já estão em uso
 
 Type: task
-Status: needs-triage
+Status: resolved
 Severity: ergonomia
 Effort: S
 
@@ -76,3 +76,7 @@ linha):
 - [ ] Com modelos mistos, a UI não oferece um modo que alguma fixture não
   possui (ou avisa e desabilita).
 - [ ] Teste de regressão com todas as fixtures no **mesmo** modo.
+
+## Answer
+
+UI: a lista de modos do lote vem de `FixtureDefInfo.modes` das fixtures selecionadas (fallback ao modo atual quando a definição não está no catálogo). Com modelos mistos só a interseção aparece; sem modo em comum o botão desabilita e explica. O filtro `fixture.mode !== mode` continua. Testes cobrem todas as fixtures no mesmo modo e dois modelos com interseção.

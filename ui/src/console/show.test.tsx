@@ -40,6 +40,14 @@ function widget(partial: Partial<WidgetInfo> & { id: number; kind: string }): Wi
   };
 }
 
+function clickButton(container: HTMLElement, label: string) {
+  const button = [...container.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent === label,
+  );
+  if (!button) throw new Error(`não encontrado: ${label}`);
+  act(() => button.click());
+}
+
 function setup() {
   localStorage.clear();
   const sent: Command[] = [];
@@ -192,9 +200,55 @@ describe("SHOW · LIVE (S1)", () => {
     )!;
     act(() => storeButton.click());
     act(() => (container.querySelector('[aria-label="Cena 01 ABERTURA"]') as HTMLElement).click());
-    expect(sent).toContainEqual({ cmd: "programmer.store", name: "ABERTURA", page: 0, slot: 0 });
+    // Célula ocupada pede Merge/Overwrite (issue 11/12).
+    clickButton(container, "Merge");
+    expect(sent).toContainEqual({
+      cmd: "programmer.store",
+      name: "ABERTURA",
+      page: 0,
+      slot: 0,
+      mode: "merge",
+    });
     // Com o STORE armado o clique não liga/desliga a função.
     expect(sent).not.toContainEqual({ cmd: "function.set_status", id: 0, status: "running" });
+  });
+
+  it("STORE armado sobre Collection aceita novo STORE (issue 12)", () => {
+    const { container, sent, store } = setup();
+    act(() =>
+      store.apply({
+        event: "functions.list",
+        functions: [
+          { id: 0, name: "ABERTURA", kind: "Scene", running: false },
+          { id: 4, name: "PISCO A", kind: "RGBMatrix", running: true },
+          { id: 5, name: "COL", kind: "Collection", running: false },
+        ],
+      }),
+    );
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [0],
+        values: [{ fixture: 0, channel: 1, value: 200 }],
+        origin: null,
+        blind: false,
+        fixture_values: [],
+      }),
+    );
+    const storeButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Store",
+    )!;
+    act(() => storeButton.click());
+    act(() => (container.querySelector('[aria-label="Função 03 COL"]') as HTMLElement).click());
+    expect(container.querySelector('[aria-label="Gravar na célula 03"]')).not.toBeNull();
+    clickButton(container, "Overwrite");
+    expect(sent).toContainEqual({
+      cmd: "programmer.store",
+      name: "COL",
+      page: 0,
+      slot: 2,
+      mode: "overwrite",
+    });
   });
 
   it("página de console: slots estáveis com lacunas (issue 12)", () => {
@@ -1456,7 +1510,14 @@ describe("SHOW · LIVE (S1)", () => {
       ) as HTMLButtonElement;
     act(() => storeButton().click());
     act(() => (container.querySelector('[aria-label="Cena 01 ABERTURA"]') as HTMLElement).click());
-    expect(sent).toContainEqual({ cmd: "programmer.store", name: "ABERTURA", page: 0, slot: 0 });
+    clickButton(container, "Merge");
+    expect(sent).toContainEqual({
+      cmd: "programmer.store",
+      name: "ABERTURA",
+      page: 0,
+      slot: 0,
+      mode: "merge",
+    });
 
     // Desarmado: o clique na célula volta a ligar/desligar a função.
     sent.length = 0;

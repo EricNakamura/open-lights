@@ -5,13 +5,16 @@ import { useState } from "react";
 export function BulkBar({
   count,
   modes,
+  modeHint,
   onResequence,
   onDelete,
   onSetMode,
 }: {
   count: number;
-  /// Modos disponíveis nas fixtures selecionadas (união).
+  /// Modos disponíveis nas definições das fixtures selecionadas (interseção).
   modes: string[];
+  /// Explicação quando não há modo em comum (modelos mistos).
+  modeHint?: string;
   onResequence: () => void;
   onDelete: () => void;
   onSetMode: (mode: string) => void;
@@ -28,6 +31,7 @@ export function BulkBar({
       </span>
       <BulkButton
         disabled={disabled || modes.length === 0}
+        title={modes.length === 0 ? modeHint : undefined}
         onClick={() => {
           setTargetMode(modes[0] ?? "");
           setModeOpen(true);
@@ -35,6 +39,7 @@ export function BulkBar({
       >
         Trocar modo DMX
       </BulkButton>
+      {modeHint && <span className="text-[9px] text-dim">{modeHint}</span>}
       <BulkButton disabled={disabled} onClick={onResequence}>
         Reendereçar sequencial
       </BulkButton>

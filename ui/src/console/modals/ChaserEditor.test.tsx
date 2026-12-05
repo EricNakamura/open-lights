@@ -102,6 +102,18 @@ function drop(container: HTMLElement, label: string, types: string[], data: stri
   act(() => target.dispatchEvent(event));
 }
 
+function setNumber(container: HTMLElement, label: string, value: string) {
+  const input = container.querySelector(`[aria-label="${label}"]`) as HTMLInputElement | null;
+  if (!input) throw new Error(`não encontrado: ${label}`);
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  act(() => {
+    input.focus();
+    setter.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.blur();
+  });
+}
+
 describe("cue list em painel", () => {
   it("transporte usa o lead real e envia chaser.goto", () => {
     const { container, sent, root } = setup({ lead: 0, running: true });
@@ -154,6 +166,81 @@ describe("cue list em painel", () => {
     expect(container.textContent).toContain("Duração efetiva ≈ 500 ms");
     expect(container.textContent).toContain("Hold ≈ 250 ms");
 
+    root.unmount();
+  });
+
+  it("em Batidas os campos comuns e do passo mostram e enviam batidas (issue 10)", () => {
+    const { container, sent, root } = setup({
+      tempo: "Beats",
+      bpm: 120,
+      steps: [{ scene: 2, name: "Cena A", fade_in: 250, hold: 500, fade_out: 250 }],
+    });
+    expect(container.textContent).toContain("batidas");
+
+    setNumber(container, "FadeIn do passo 1", "2");
+    expect(sent).toContainEqual({
+      cmd: "chaser.set_step",
+      id: 10,
+      index: 0,
+      fade_in: 2000,
+    });
+    setNumber(container, "Hold do passo 1", "2");
+    expect(sent).toContainEqual({
+      cmd: "chaser.set_step",
+      id: 10,
+      index: 0,
+      hold: 2000,
+    });
+    setNumber(container, "FadeOut do passo 1", "0.5");
+    expect(sent).toContainEqual({
+      cmd: "chaser.set_step",
+      id: 10,
+      index: 0,
+      fade_out: 500,
+    });
+
+    setNumber(container, "FadeIn", "1");
+    expect(sent).toContainEqual({
+      cmd: "chaser.set_property",
+      id: 10,
+      property: "fade_in",
+      value: "1000",
+    });
+    setNumber(container, "Duração", "2");
+    expect(sent).toContainEqual({
+      cmd: "chaser.set_property",
+      id: 10,
+      property: "duration",
+      value: "2000",
+    });
+    setNumber(container, "FadeOut", "0.5");
+    expect(sent).toContainEqual({
+      cmd: "chaser.set_property",
+      id: 10,
+      property: "fade_out",
+      value: "500",
+    });
+
+    root.unmount();
+  });
+
+  it("em Tempo os campos continuam em ms (issue 10)", () => {
+    const { container, sent, root } = setup({ tempo: "Time" });
+    expect(container.textContent).toContain("ms");
+    setNumber(container, "FadeIn do passo 1", "300");
+    expect(sent).toContainEqual({
+      cmd: "chaser.set_step",
+      id: 10,
+      index: 0,
+      fade_in: 300,
+    });
+    setNumber(container, "FadeIn", "400");
+    expect(sent).toContainEqual({
+      cmd: "chaser.set_property",
+      id: 10,
+      property: "fade_in",
+      value: "400",
+    });
     root.unmount();
   });
 

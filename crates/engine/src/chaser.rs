@@ -223,6 +223,8 @@ pub struct ChaserRun {
     order: Vec<usize>,
     /// `m_roundTime`: ms desde o último `startNewStep` (para o tap).
     round_time: u32,
+    /// Speed Master global (issue 08): 1.0 = nominal, 0 = congelado.
+    speed_multiplier: f64,
 }
 
 impl ChaserRun {
@@ -236,6 +238,7 @@ impl ChaserRun {
             pending: Pending::None,
             order: Vec::new(),
             round_time: 0,
+            speed_multiplier: 1.0,
         };
         run.direction = run.template.direction;
         run.fill_order();
@@ -262,6 +265,12 @@ impl ChaserRun {
 
     pub fn set_step_index(&mut self, index: usize, fade: FadeControl) {
         self.pending = Pending::SetStep { index, fade };
+    }
+
+    /// Speed Master global (issue 08): escala o relógio dos passos e os fades
+    /// efetivos (0 = congela o passo atual, como a matriz).
+    pub fn set_speed_multiplier(&mut self, multiplier: f64) {
+        self.speed_multiplier = multiplier.max(0.0);
     }
 
     /// `Chaser::setPause` (v1: registra o pedido; o fader pause vem na v2).
@@ -294,6 +303,18 @@ impl ChaserRun {
         if self.template.steps.is_empty() {
             return false;
         }
+        // Speed Master (issue 08): o relógio do passo anda `× speed`; 0 congela.
+        let speed = self.speed_multiplier;
+        let tick = if speed <= 0.0 {
+            0
+        } else {
+            (f64::from(tick) * speed).round() as u32
+        };
+        let beat_step = if speed <= 0.0 {
+            0
+        } else {
+            (1000.0 * speed).round() as u32
+        };
         let global_transition = doc.global_transition_time();
 
         // 1. Ações pendentes (o `m_pendingAction` do runner).
@@ -339,7 +360,7 @@ impl ChaserRun {
         let mut finished: Vec<(usize, i32, u32)> = Vec::new();
         for (position, step) in self.steps.iter_mut().enumerate() {
             if tempo == Tempo::Beats && beat {
-                step.elapsed_beats += 1000;
+                step.elapsed_beats += beat_step;
             }
             let over = step.duration != INFINITE_SPEED
                 && ((tempo == Tempo::Time && step.elapsed >= step.duration)
@@ -401,7 +422,10 @@ impl ChaserRun {
     fn clear_running_list(&mut self, doc: &mut Doc, global_transition: u32) {
         let mut steps = std::mem::take(&mut self.steps);
         for step in &mut steps {
-            let fade_out = self.step_fade_out(step.index, global_transition);
+            let fade_out = rate_duration(
+                self.step_fade_out(step.index, global_transition),
+                self.speed_multiplier,
+            );
             if fade_out != DEFAULT_SPEED {
                 step.scene.fade_out = fade_out;
             }
@@ -428,8 +452,14 @@ impl ChaserRun {
             return; // membro não é cena (matriz/coleção: fora do v1)
         };
         let mut scene = template.clone();
-        let fade_in = self.step_fade_in(index, global_transition);
-        let fade_out = self.step_fade_out(index, global_transition);
+        let fade_in = rate_duration(
+            self.step_fade_in(index, global_transition),
+            self.speed_multiplier,
+        );
+        let fade_out = rate_duration(
+            self.step_fade_out(index, global_transition),
+            self.speed_multiplier,
+        );
         match fade {
             FadeControl::Crossfade | FadeControl::BlendedCrossfade => {
                 scene.fade_in = 0;
@@ -613,6 +643,15 @@ impl ChaserRun {
             self.order.swap(index, swap);
         }
     }
+}
+
+/// Duração efetiva com o Speed Master: `ms / multiplier` (sentinelas e 0
+/// passam intactos; o relógio é que congela quando o master é 0).
+fn rate_duration(value: u32, multiplier: f64) -> u32 {
+    if value >= 0x8000_0000 || multiplier <= 0.0 {
+        return value;
+    }
+    (f64::from(value) / multiplier).round() as u32
 }
 
 #[cfg(test)]
@@ -867,6 +906,82 @@ mod tests {
         assert_eq!(run.current_step_index(), 1, "2 batidas fecham o passo");
         run.write(&mut doc, &scenes, true, 20);
         assert_eq!(run.current_step_index(), 0, "1 batida fecha o passo 1");
+    }
+
+    #[test]
+    fn speed_master_scales_time_and_beats() {
+        let workspace = workspace_with(&format!(
+            "{}{}{}",
+            scene_function(0, "A", 0, 0, &[(0, 255)]),
+            scene_function(1, "B", 0, 0, &[(0, 100)]),
+            chaser_function(
+                &[(0, 0, 200, 0), (1, 0, 200, 0)],
+                "Loop",
+                "FadeIn=\"Common\" FadeOut=\"Common\" Duration=\"PerStep\""
+            )
+        ));
+        let defs_cache = defs();
+        let mut doc = Doc::from_workspace(&workspace, &defs_cache);
+        let scenes = scenes(&workspace);
+        let chaser = chaser_of(&workspace);
+
+        // Tempo Time: 200 ms. 1× fecha em 10 writes; 2× em 5; 0,5× em 20.
+        for (multiplier, writes) in [(1.0, 10), (2.0, 5), (0.5, 20)] {
+            let mut run = ChaserRun::new(chaser.clone());
+            run.set_speed_multiplier(multiplier);
+            for _ in 0..writes {
+                run.write(&mut doc, &scenes, false, 20);
+            }
+            assert_eq!(
+                run.current_step_index(),
+                0,
+                "{multiplier}× ainda no primeiro passo"
+            );
+            run.write(&mut doc, &scenes, false, 20);
+            assert_eq!(
+                run.current_step_index(),
+                1,
+                "{multiplier}× fecha o passo no write seguinte"
+            );
+        }
+        // 0 congela: nem 100 ticks avançam.
+        let mut frozen = ChaserRun::new(chaser.clone());
+        frozen.set_speed_multiplier(0.0);
+        for _ in 0..100 {
+            frozen.write(&mut doc, &scenes, false, 20);
+        }
+        assert_eq!(frozen.current_step_index(), 0);
+
+        // Tempo Beats: 2000 milésimos de batida = 2 batidas a 1×.
+        let mut beats = chaser;
+        beats.tempo = Tempo::Beats;
+        for step in &mut beats.steps {
+            step.hold = 2000;
+            step.duration = 2000;
+        }
+        for (multiplier, beat_writes) in [(1.0, 3), (2.0, 2), (0.5, 5)] {
+            let mut run = ChaserRun::new(beats.clone());
+            run.set_speed_multiplier(multiplier);
+            for _ in 0..beat_writes {
+                run.write(&mut doc, &scenes, true, 20);
+            }
+            assert_eq!(
+                run.current_step_index(),
+                1,
+                "{multiplier}× fecha o passo em {beat_writes} batidas"
+            );
+        }
+        let mut frozen = ChaserRun::new(beats);
+        frozen.set_speed_multiplier(0.0);
+        for _ in 0..100 {
+            frozen.write(&mut doc, &scenes, true, 20);
+        }
+        assert_eq!(frozen.current_step_index(), 0, "0× congela em Batidas");
+
+        // Fades efetivos acompanham o master (metade da velocidade = dobro).
+        assert_eq!(rate_duration(100, 0.5), 200);
+        assert_eq!(rate_duration(100, 2.0), 50);
+        assert_eq!(rate_duration(INFINITE_SPEED, 2.0), INFINITE_SPEED);
     }
 
     #[test]

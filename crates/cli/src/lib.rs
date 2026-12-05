@@ -2036,10 +2036,19 @@ fn apply_edit_with_dirs(
         } => {
             // Direct Store (E1): Merge/Overwrite reescrevem a cena já vinculada
             // ao fader; CreateNew (ou fader vazio) cria outra.
-            let existing = match mode {
+            let destination = match mode {
                 openlights_protocol::schema::ConsoleStoreMode::CreateNew => None,
-                _ => edit::console_fader_scene(workspace, fader_index),
+                _ => edit::console_fader_function(workspace, fader_index),
             };
+            // Fader já em Collection (STORE com efeito): a cena é o filho Scene
+            // (issue 12) — sem isso o efeito some e a Collection fica órfã.
+            let existing = destination.and_then(|id| match function_kind(workspace, id) {
+                Some(FunctionKind::Collection) => edit::collection_children(workspace, id)
+                    .into_iter()
+                    .find(|child| function_kind(workspace, *child) == Some(FunctionKind::Scene)),
+                Some(FunctionKind::Scene) => Some(id),
+                _ => None,
+            });
             let id = match existing {
                 Some(id) => {
                     if mode == openlights_protocol::schema::ConsoleStoreMode::Overwrite {
@@ -2062,48 +2071,15 @@ fn apply_edit_with_dirs(
             }
             timer.reload_scene(&function_element(workspace, id));
 
-            // E7: com efeito inline, o fader recebe a Collection (Scene + EFX).
+            // E7: com efeito inline, o fader recebe a Collection (Scene + EFX);
+            // se o destino já era uma Collection com EFX, reusa (issue 12).
             let mut bind_id = id;
             let mut efx_id = None;
             if let Some(effect) = &effect {
                 let name = function_name(workspace, id);
-                let efx = edit::efx_create(workspace, &format!("{name} · Efeito"));
-                let algorithm = match effect.kind.as_str() {
-                    "figure8" => "Eight",
-                    "tilt_sine" => "Line2",
-                    "pan_sweep" => "Line",
-                    _ => "Circle",
-                };
-                let _ = edit::efx_set_property(workspace, efx, "Algorithm", algorithm);
-                let size = (effect.size.clamp(0.0, 100.0) / 100.0 * 127.0).round();
-                let _ = edit::efx_set_property(workspace, efx, "Width", &size.to_string());
-                let _ = edit::efx_set_property(workspace, efx, "Height", &size.to_string());
-                let duration = if effect.speed > 0.0 {
-                    (10000.0 / effect.speed).round().max(100.0) as u32
-                } else {
-                    10000
-                };
-                let _ = edit::efx_set_property(workspace, efx, "Duration", &duration.to_string());
-                let _ = edit::efx_set_property(
-                    workspace,
-                    efx,
-                    "StartOffset",
-                    &effect.phase.round().to_string(),
-                );
-                if !effect.direction.is_empty() {
-                    let _ = edit::efx_set_property(workspace, efx, "Direction", &effect.direction);
-                }
-                let mut fixtures: Vec<u32> = Vec::new();
-                for (fixture, _, _) in &values {
-                    if !fixtures.contains(fixture) {
-                        fixtures.push(*fixture);
-                    }
-                }
-                for fixture in fixtures {
-                    let _ = edit::efx_add_fixture(workspace, efx, fixture, 0);
-                }
+                let (collection, efx) =
+                    store_effect(workspace, &name, id, &values, effect, destination);
                 timer.reload_efx(&function_element(workspace, efx));
-                let collection = edit::collection_create(workspace, &name, &[id, efx]);
                 timer.reload_collection(&function_element(workspace, collection));
                 bind_id = collection;
                 efx_id = Some(efx);
@@ -2144,15 +2120,30 @@ fn apply_edit_with_dirs(
             effect,
             page,
             slot,
+            mode,
         } => {
             // STORE sobre célula ocupada (issue 13): reescreve a cena vinculada em
             // vez de criar outra (sem órfãs). Célula vazia/outro tipo → cena nova.
-            let existing = page
-                .zip(slot)
-                .and_then(|(page, slot)| edit::console_cell_scene(workspace, page, slot));
+            let destination = match mode {
+                openlights_protocol::schema::ConsoleStoreMode::CreateNew => None,
+                _ => page
+                    .zip(slot)
+                    .and_then(|(page, slot)| edit::console_cell_function(workspace, page, slot)),
+            };
+            // Célula já em Collection com efeito (issue 12): a cena é o filho
+            // Scene; o STORE reusa a Collection/EFX em vez de criar órfãs.
+            let existing = destination.and_then(|id| match function_kind(workspace, id) {
+                Some(FunctionKind::Collection) => edit::collection_children(workspace, id)
+                    .into_iter()
+                    .find(|child| function_kind(workspace, *child) == Some(FunctionKind::Scene)),
+                Some(FunctionKind::Scene) => Some(id),
+                _ => None,
+            });
             let id = match existing {
                 Some(id) => {
-                    let _ = edit::scene_clear_values(workspace, id);
+                    if mode != openlights_protocol::schema::ConsoleStoreMode::Merge {
+                        let _ = edit::scene_clear_values(workspace, id);
+                    }
                     id
                 }
                 None => edit::scene_create(workspace, &name),
@@ -2166,49 +2157,21 @@ fn apply_edit_with_dirs(
             let mut bind_id = id;
             let mut efx_id = None;
             if let Some(effect) = &effect {
-                let efx = edit::efx_create(workspace, &format!("{name} · Efeito"));
-                let algorithm = match effect.kind.as_str() {
-                    "figure8" => "Eight",
-                    "tilt_sine" => "Line2",
-                    "pan_sweep" => "Line",
-                    _ => "Circle",
-                };
-                let _ = edit::efx_set_property(workspace, efx, "Algorithm", algorithm);
-                let size = (effect.size.clamp(0.0, 100.0) / 100.0 * 127.0).round();
-                let _ = edit::efx_set_property(workspace, efx, "Width", &size.to_string());
-                let _ = edit::efx_set_property(workspace, efx, "Height", &size.to_string());
-                let duration = if effect.speed > 0.0 {
-                    (10000.0 / effect.speed).round().max(100.0) as u32
-                } else {
-                    10000
-                };
-                let _ = edit::efx_set_property(workspace, efx, "Duration", &duration.to_string());
-                let _ = edit::efx_set_property(
-                    workspace,
-                    efx,
-                    "StartOffset",
-                    &effect.phase.round().to_string(),
-                );
-                if !effect.direction.is_empty() {
-                    let _ = edit::efx_set_property(workspace, efx, "Direction", &effect.direction);
-                }
-                let mut fixtures: Vec<u32> = Vec::new();
-                for (fixture, _, _) in &values {
-                    if !fixtures.contains(fixture) {
-                        fixtures.push(*fixture);
-                    }
-                }
-                for fixture in fixtures {
-                    let _ = edit::efx_add_fixture(workspace, efx, fixture, 0);
-                }
+                let (collection, efx) =
+                    store_effect(workspace, &name, id, &values, effect, destination);
                 timer.reload_efx(&function_element(workspace, efx));
-                let collection = edit::collection_create(workspace, &name, &[id, efx]);
                 timer.reload_collection(&function_element(workspace, collection));
                 bind_id = collection;
                 efx_id = Some(efx);
             }
 
-            let bound = existing.is_none() && bind_console_cell(workspace, page, slot, bind_id);
+            // A célula passa a apontar para a Collection quando o efeito entra
+            // (mesmo que já fosse uma Scene) — issue 12.
+            let current = page
+                .zip(slot)
+                .and_then(|(page, slot)| edit::console_cell_function(workspace, page, slot));
+            let bound =
+                current != Some(bind_id) && bind_console_cell(workspace, page, slot, bind_id);
             timer.programmer_clear_values();
             timer.set_project_dirty(true);
             let mut events = vec![functions_list(timer), scene_state(timer, id)];
@@ -3037,6 +3000,103 @@ fn fixture_def_import(
         },
         fixtures_list(timer),
     ]
+}
+
+/// Tipo da função (issue 12: o STORE reusa a Collection/EFX do destino).
+fn function_kind(workspace: &Workspace, id: u32) -> Option<FunctionKind> {
+    workspace
+        .engine
+        .functions
+        .iter()
+        .find(|function| function.id() == id)
+        .map(|function| function.kind)
+}
+
+/// Aplica o efeito inline num EFX (novo ou reusado) — issue 12.
+fn apply_programmer_effect(
+    workspace: &mut Workspace,
+    efx: u32,
+    effect: &openlights_engine::programmer::ProgrammerEffect,
+    values: &[(u32, u32, u8)],
+) {
+    let algorithm = match effect.kind.as_str() {
+        "figure8" => "Eight",
+        "tilt_sine" => "Line2",
+        "pan_sweep" => "Line",
+        _ => "Circle",
+    };
+    let _ = edit::efx_set_property(workspace, efx, "Algorithm", algorithm);
+    let size = (effect.size.clamp(0.0, 100.0) / 100.0 * 127.0).round();
+    let _ = edit::efx_set_property(workspace, efx, "Width", &size.to_string());
+    let _ = edit::efx_set_property(workspace, efx, "Height", &size.to_string());
+    let duration = if effect.speed > 0.0 {
+        (10000.0 / effect.speed).round().max(100.0) as u32
+    } else {
+        10000
+    };
+    let _ = edit::efx_set_property(workspace, efx, "Duration", &duration.to_string());
+    let _ = edit::efx_set_property(
+        workspace,
+        efx,
+        "StartOffset",
+        &effect.phase.round().to_string(),
+    );
+    if !effect.direction.is_empty() {
+        let _ = edit::efx_set_property(workspace, efx, "Direction", &effect.direction);
+    }
+    let _ = edit::efx_clear_fixtures(workspace, efx);
+    let mut fixtures: Vec<u32> = Vec::new();
+    for (fixture, _, _) in values {
+        if !fixtures.contains(fixture) {
+            fixtures.push(*fixture);
+        }
+    }
+    for fixture in fixtures {
+        let _ = edit::efx_add_fixture(workspace, efx, fixture, 0);
+    }
+}
+
+/// STORE com efeito (issue 12): reusa a Collection (e o EFX) quando o destino
+/// já é uma Collection; senão cria o par novo. Devolve `(collection, efx)`.
+fn store_effect(
+    workspace: &mut Workspace,
+    name: &str,
+    scene: u32,
+    values: &[(u32, u32, u8)],
+    effect: &openlights_engine::programmer::ProgrammerEffect,
+    destination: Option<u32>,
+) -> (u32, u32) {
+    let existing =
+        destination.filter(|id| function_kind(workspace, *id) == Some(FunctionKind::Collection));
+    let (collection, efx) = match existing {
+        Some(collection) => {
+            let mut children = edit::collection_children(workspace, collection);
+            if !children.contains(&scene) {
+                children.insert(0, scene);
+            }
+            let efx = children
+                .iter()
+                .copied()
+                .find(|id| function_kind(workspace, *id) == Some(FunctionKind::Efx));
+            let efx = match efx {
+                Some(efx) => efx,
+                None => {
+                    let efx = edit::efx_create(workspace, &format!("{name} · Efeito"));
+                    children.insert(1.min(children.len()), efx);
+                    let _ = edit::collection_set_children(workspace, collection, &children);
+                    efx
+                }
+            };
+            (collection, efx)
+        }
+        None => {
+            let efx = edit::efx_create(workspace, &format!("{name} · Efeito"));
+            let collection = edit::collection_create(workspace, name, &[scene, efx]);
+            (collection, efx)
+        }
+    };
+    apply_programmer_effect(workspace, efx, effect, values);
+    (collection, efx)
 }
 
 /// Vincula a cena recém-criada à célula do console, quando o comando trouxe
@@ -4071,6 +4131,7 @@ mod tests {
                 effect: None,
                 page: Some(0),
                 slot: Some(3),
+                mode: openlights_protocol::schema::ConsoleStoreMode::Overwrite,
             },
             &mut workspace,
             &mut timer,
@@ -4387,6 +4448,7 @@ mod tests {
                 }),
                 page: None,
                 slot: None,
+                mode: openlights_protocol::schema::ConsoleStoreMode::Overwrite,
             },
             &mut workspace,
             &mut timer,
@@ -4418,6 +4480,157 @@ mod tests {
             Some("Circle".into())
         );
         assert!(timer.start_function(collection.id()));
+    }
+
+    /// Issue 12: STORE com efeito numa célula ocupada por Scene vincula a
+    /// Collection; repetir reusa o mesmo EFX/Collection (sem órfãs).
+    #[test]
+    fn programmer_store_with_effect_over_scene_cell_reuses_collection() {
+        let mut workspace = legacy_workspace();
+        let mut defs = FixtureDefCache::new();
+        let scripts = ScriptCache::default();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+
+        let scene = edit::scene_create(&mut workspace, "Alvo");
+        edit::scene_set_value(&mut workspace, scene, 0, 1, 10).unwrap();
+        edit::console_set_cell(&mut workspace, 0, 3, Some(scene)).unwrap();
+        let efx_before = workspace
+            .engine
+            .functions
+            .iter()
+            .filter(|function| function.kind == FunctionKind::Efx)
+            .count();
+        let collections_before = workspace
+            .engine
+            .functions
+            .iter()
+            .filter(|function| function.kind == FunctionKind::Collection)
+            .count();
+        let effect = Some(openlights_engine::programmer::ProgrammerEffect {
+            kind: "circle".into(),
+            size: 100.0,
+            speed: 1.0,
+            phase: 0.0,
+            direction: "Forward".into(),
+        });
+
+        for _ in 0..2 {
+            apply_edit(
+                EditRequest::ProgrammerStore {
+                    name: "Alvo".into(),
+                    values: vec![(0, 1, 200)],
+                    effect: effect.clone(),
+                    page: Some(0),
+                    slot: Some(3),
+                    mode: openlights_protocol::schema::ConsoleStoreMode::Overwrite,
+                },
+                &mut workspace,
+                &mut timer,
+                &mut defs,
+                &scripts,
+                None,
+            );
+        }
+
+        let collection = edit::console_cell_function(&workspace, 0, 3).expect("célula vinculada");
+        assert_eq!(
+            function_kind(&workspace, collection),
+            Some(FunctionKind::Collection)
+        );
+        assert_eq!(
+            workspace
+                .engine
+                .functions
+                .iter()
+                .filter(|function| function.kind == FunctionKind::Efx)
+                .count(),
+            efx_before + 1
+        );
+        assert_eq!(
+            workspace
+                .engine
+                .functions
+                .iter()
+                .filter(|function| function.kind == FunctionKind::Collection)
+                .count(),
+            collections_before + 1
+        );
+        // A cena continua dentro da Collection com os valores do último STORE.
+        let scene_child = edit::collection_children(&workspace, collection)
+            .into_iter()
+            .find(|child| function_kind(&workspace, *child) == Some(FunctionKind::Scene))
+            .expect("cena da Collection");
+        assert_eq!(scene_child, scene);
+    }
+
+    /// Issue 12: STORE repetido no fader (Merge) reusa o EFX/Collection.
+    #[test]
+    fn console_store_with_effect_on_fader_reuses_collection() {
+        let mut workspace = legacy_workspace();
+        let mut defs = FixtureDefCache::new();
+        let scripts = ScriptCache::default();
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+        let effect = Some(openlights_engine::programmer::ProgrammerEffect {
+            kind: "figure8".into(),
+            size: 80.0,
+            speed: 2.0,
+            phase: 90.0,
+            direction: "Forward".into(),
+        });
+        let efx_before = workspace
+            .engine
+            .functions
+            .iter()
+            .filter(|function| function.kind == FunctionKind::Efx)
+            .count();
+        let collections_before = workspace
+            .engine
+            .functions
+            .iter()
+            .filter(|function| function.kind == FunctionKind::Collection)
+            .count();
+
+        for _ in 0..2 {
+            apply_edit(
+                EditRequest::ConsoleStoreToFader {
+                    page_id: None,
+                    fader_index: 0,
+                    mode: openlights_protocol::schema::ConsoleStoreMode::Merge,
+                    name_hint: Some("Fader Look".into()),
+                    values: vec![(0, 1, 200)],
+                    effect: effect.clone(),
+                },
+                &mut workspace,
+                &mut timer,
+                &mut defs,
+                &scripts,
+                None,
+            );
+        }
+
+        let collection = edit::console_fader_function(&workspace, 0).expect("fader vinculado");
+        assert_eq!(
+            function_kind(&workspace, collection),
+            Some(FunctionKind::Collection)
+        );
+        assert_eq!(
+            workspace
+                .engine
+                .functions
+                .iter()
+                .filter(|function| function.kind == FunctionKind::Efx)
+                .count(),
+            efx_before + 1
+        );
+        assert_eq!(
+            workspace
+                .engine
+                .functions
+                .iter()
+                .filter(|function| function.kind == FunctionKind::Collection)
+                .count(),
+            collections_before + 1
+        );
     }
 
     /// E1: UPDATE rápido grava na cena alvo e a cena rodando recebe os valores.
@@ -5022,6 +5235,7 @@ mod tests {
                 effect: None,
                 page: Some(0),
                 slot: Some(2),
+                mode: openlights_protocol::schema::ConsoleStoreMode::Overwrite,
             },
             &mut workspace,
             &mut timer,

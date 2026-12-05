@@ -27,6 +27,7 @@
 import type {
   ConsoleFaderInfo,
   ConsolePageInfo,
+  ConsoleStoreMode,
   EngineClient,
   FunctionInfo,
   PaletteInfo,
@@ -708,14 +709,60 @@ function SceneCell({
   // (não mexe no layout do grid).
   const accent = selected ? "var(--color-select)" : color;
   const number = String(index + 1).padStart(2, "0");
-  // STORE armado sobre uma cena ocupada reescreve a cena vinculada (issue 13).
-  const storeIntoCell = storeArmed && hasProgrammer && fn.kind === "Scene";
+  // STORE armado sobre uma cena/Collection ocupada reescreve o vínculo (issue 13)
+  // e, com efeito inline, a célula passa a apontar para a Collection (issue 12).
+  const storeIntoCell =
+    storeArmed && hasProgrammer && (fn.kind === "Scene" || fn.kind === "Collection");
+  const [storeConfirm, setStoreConfirm] = useState(false);
+  const store = (mode: ConsoleStoreMode) => {
+    client.send({ cmd: "programmer.store", name: fn.name, page, slot: index, mode });
+    setStoreConfirm(false);
+    onStored();
+  };
 
   if (editing === "rename") {
     return <RenameForm fn={fn} client={client} onClose={() => onEdit(null)} />;
   }
   if (editing === "delete") {
     return <DeleteConfirm fn={fn} client={client} onClose={() => onEdit(null)} />;
+  }
+  if (storeConfirm) {
+    return (
+      <div
+        role="dialog"
+        aria-label={`Gravar na célula ${number}`}
+        className="flex h-20 w-full flex-col justify-center gap-1 rounded-lg border border-edit bg-field p-1.5"
+      >
+        <span className="text-[9px] tracking-[0.08em] text-edit uppercase">
+          Célula {number} ocupada
+        </span>
+        <button
+          type="button"
+          autoFocus
+          onClick={() => store("merge")}
+          className="h-6 cursor-pointer rounded bg-edit text-[9px] font-medium tracking-[0.08em] text-app uppercase"
+        >
+          Merge
+        </button>
+        <div className="flex gap-1">
+          <button
+            type="button"
+            onClick={() => store("overwrite")}
+            className="h-6 flex-1 cursor-pointer rounded border border-danger/60 text-[9px] font-medium tracking-[0.08em] text-danger uppercase hover:bg-danger/10"
+          >
+            Overwrite
+          </button>
+          <button
+            type="button"
+            aria-label="Cancelar STORE"
+            onClick={() => setStoreConfirm(false)}
+            className="h-6 w-6 cursor-pointer rounded border border-line text-[9px] text-dim hover:border-hover"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+    );
   }
   return (
     <button
@@ -775,12 +822,9 @@ function SceneCell({
           return;
         }
         // Com STORE armado o clique não liga a função (issue 31): grava quando
-        // há programmer para gravar, senão é no-op.
+        // há programmer para gravar (Merge/Overwrite, issue 11/12), senão é no-op.
         if (storeArmed) {
-          if (storeIntoCell) {
-            client.send({ cmd: "programmer.store", name: fn.name, page, slot: index });
-            onStored();
-          }
+          if (storeIntoCell) setStoreConfirm(true);
           return;
         }
         client.send({

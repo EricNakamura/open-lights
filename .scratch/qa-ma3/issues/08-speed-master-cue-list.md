@@ -1,7 +1,7 @@
 # 08 · Speed Master promete EFX/Chaser/RGBMatrix e não mexe nos cue lists
 
 Type: task
-Status: needs-triage
+Status: resolved
 Severity: ergonomia
 Effort: M
 
@@ -87,3 +87,7 @@ a que fecha o recurso.
   a 100%, aceleram — ou o hint não promete cue list.
 - [ ] Teste de engine: chaser com 4 passos e Speed Master 0.5/0/1 tem durações
   proporcionais; `beats` e `time` cobertos.
+
+## Answer
+
+Opção engine: `ChaserRun::set_speed_multiplier` recebe o `speed_master` global no mesmo ponto dos EFX/matriz. O relógio do passo (ms no Tempo, milésimos de batida no Beats) anda `× master` e os FadeIn/FadeOut efetivos são divididos pelo master; 0 congela o passo atual. O hint do `FaderConfigModal` passa a ser verdadeiro. Teste cobre 0,5×/1×/2× e 0 nos dois tempos.

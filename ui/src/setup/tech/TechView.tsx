@@ -68,10 +68,28 @@ export function TechView({
     });
   };
 
-  // Trocar modo em lote (issue 23): união dos modos das fixtures selecionadas.
-  const modes = [
-    ...new Set(rows.filter((fixture) => selected.has(fixture.id)).map((fixture) => fixture.mode)),
-  ];
+  // Trocar modo em lote (issue 09): os modos vêm das **definições** (`.qxf`) das
+  // fixtures selecionadas; com modelos mistos só a interseção. O fallback para
+  // o modo atual cobre fixtures sem definição no catálogo.
+  const selectedFixtures = rows.filter((fixture) => selected.has(fixture.id));
+  const modes = (() => {
+    if (selectedFixtures.length === 0) return [];
+    const lists = selectedFixtures.map((fixture) => {
+      const def = defs.find(
+        (candidate) =>
+          candidate.manufacturer === fixture.manufacturer &&
+          candidate.model === fixture.model,
+      );
+      return def ? def.modes.map((mode) => mode.name) : [fixture.mode];
+    });
+    return lists
+      .slice(1)
+      .reduce((common, list) => common.filter((mode) => list.includes(mode)), lists[0]);
+  })();
+  const modeHint =
+    selectedFixtures.length > 0 && modes.length === 0
+      ? "nenhum modo em comum: selecione fixtures do mesmo modelo"
+      : undefined;
   const setModeForSelected = (mode: string) => {
     for (const fixture of rows) {
       if (selected.has(fixture.id) && fixture.mode !== mode) {
@@ -116,6 +134,7 @@ export function TechView({
       <BulkBar
         count={selected.size}
         modes={modes}
+        modeHint={modeHint}
         onResequence={resequenceSelected}
         onDelete={deleteSelected}
         onSetMode={setModeForSelected}

@@ -570,7 +570,7 @@ export type Command =
   | { cmd: "programmer.clear" }
   | { cmd: "programmer.set_effect"; kind: string; size?: number; speed?: number; phase?: number; direction?: string }
   | { cmd: "programmer.clear_effect" }
-  | { cmd: "programmer.store"; name: string; page?: number; slot?: number }
+  | { cmd: "programmer.store"; name: string; page?: number; slot?: number; mode?: ConsoleStoreMode }
   | { cmd: "programmer.load_scene"; id: number }
   | { cmd: "programmer.update" }
   | { cmd: "programmer.update_active"; target_function_id?: number; merge?: boolean }

@@ -1,7 +1,7 @@
 # 07 · Efeito inline do drawer aparece “ativo” mas não sai na saída
 
 Type: task
-Status: needs-triage
+Status: resolved
 Severity: ergonomia
 Effort: M
 
@@ -92,3 +92,7 @@ Se o painel quiser ser instrumento de busk, a primeira é a correta (M).
   não está aplicado.
 - [ ] Teste: aplicar efeito e verificar o canal Pan/Tilt na saída (engine) ou
   que não há controle de “ativo” (UI-only).
+
+## Answer
+
+Opção engine: o `ProgrammerEffect` agora vale na saída. `ProgrammerEffect::to_efx` monta o EFX efêmero com as mesmas escalas do STORE e `MasterTimer::programmer_tick` aplica um ponto de `Efx::point` por tick nas fixtures da seleção (Pan/Tilt; RGB quando o aparelho não tem posição; Dimmer nos efeitos de dimmer). `programmer_set_effect` marca `programmer_changed`. Teste de engine em `mastertimer.rs` verifica o canal RGB mudando na saída a cada tick.

@@ -77,7 +77,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `programmer.set_color` | `red, green, blue, white` | RGBW da seleção (W só onde existe) |
 | `programmer.set_pan_tilt` | `pan?, tilt?` (graus) | Pan/Tilt da seleção (degrees→DMX pela def) |
 | `programmer.clear` | — | Limpa os valores staged e abandona a cena carregada (mantém a seleção) |
-| `programmer.store` | `name, page?, slot?` | Cria uma `Scene` nova com os valores staged e limpa o programmer; `page`+`slot` vinculam à célula do console |
+| `programmer.store` | `name, page?, slot?, mode?` | Cria/atualiza uma `Scene` com os valores staged e limpa o programmer; `page`+`slot` vinculam à célula do console; em destino ocupado `mode` (`merge`/`overwrite`, padrão `overwrite`) escolhe entre preservar e limpar a cena |
 | `programmer.load_scene` | `id` | Carrega a cena no programmer para edição: valores staged, seleção = fixtures da cena e a origem fica rastreada (issue 13) |
 | `programmer.update` | — | UPDATE: grava na cena carregada só os canais alterados desde o load; a cena segue carregada |
 | `programmer.update_active` | `target_function_id?, merge?` | UPDATE rápido (E1): grava os valores staged na cena alvo (explícita → carregada → última cena disparada); `merge` (padrão `true`) mantém os canais fora do programmer e `false` limpa a cena antes |

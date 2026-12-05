@@ -339,6 +339,8 @@ pub struct MasterTimer {
     speed_master: f64,
     /// Size Master global (E3): 1.0 = amplitude cheia, 0 = centro.
     size_master: f64,
+    /// Relógio do efeito inline do programmer (issue 07), em ms.
+    programmer_effect_ms: u32,
     /// Saída com os faders Temp aplicados (vazia = usa a saída normal).
     temp_output: Vec<Vec<u8>>,
 }
@@ -447,6 +449,7 @@ impl MasterTimer {
             active_edit_target: None,
             speed_master: 1.0,
             size_master: 1.0,
+            programmer_effect_ms: 0,
             temp_output: Vec::new(),
         }
     }
@@ -1055,7 +1058,8 @@ impl MasterTimer {
     /// re-mapeada a cada mudança (o patch pode ter mudado) — e **não** entra no
     /// cálculo com o blind de edição ligado (issue 20).
     fn programmer_tick(&mut self) {
-        if !self.programmer_changed {
+        let effect = self.programmer.effect().cloned();
+        if !self.programmer_changed && effect.is_none() {
             return;
         }
         self.programmer_changed = false;
@@ -1065,12 +1069,20 @@ impl MasterTimer {
             }
         }
         if self.programmer_blind {
+            self.programmer_effect_ms = 0;
             return;
         }
         let fade_ms = self.programmer_fade_ms;
         self.programmer_fade_ms = 0;
+        let mut values = self.programmer.values();
+        if let Some(effect) = &effect {
+            // O efeito inline anda a cada tick (issue 07), mesmo sem mudança
+            // nos valores staged.
+            self.programmer_effect_ms = self.programmer_effect_ms.saturating_add(TICK_MS);
+            values.extend(self.programmer_effect_values(effect));
+        }
         let mut by_universe: HashMap<usize, Vec<(u32, u8)>> = HashMap::new();
-        for (fixture_id, channel, value) in self.programmer.values() {
+        for (fixture_id, channel, value) in values {
             let Some(fixture) = self.doc.fixture(fixture_id) else {
                 continue;
             };
@@ -1112,6 +1124,50 @@ impl MasterTimer {
                 fade.add_flag(fadechannel::OVERRIDE);
             }
         }
+    }
+
+    /// Canais do efeito inline (issue 07): um ponto do padrão por fixture da
+    /// seleção, no relógio do programmer. Reusa `Efx::point` e o mapeamento
+    /// Pan/Tilt/Dimmer/RGB do EFX.
+    fn programmer_effect_values(&self, effect: &ProgrammerEffect) -> Vec<(u32, u32, u8)> {
+        let efx = effect.to_efx(0, "programmer");
+        let duration = efx.duration.max(1);
+        let iterator = std::f64::consts::TAU * f64::from(self.programmer_effect_ms % duration)
+            / f64::from(duration);
+        let (x, y) = efx.point(efx.direction, 0, iterator);
+        let mut values = Vec::new();
+        for &fixture_id in self.programmer.selection() {
+            let Some(fixture) = self.doc.fixture(fixture_id) else {
+                continue;
+            };
+            let has_position = (0..fixture.heads.len()).any(|head| {
+                fixture
+                    .head_channel_number(head, Group::Pan, None)
+                    .is_some()
+                    || fixture
+                        .head_channel_number(head, Group::Tilt, None)
+                        .is_some()
+            });
+            let has_rgb = (0..fixture.heads.len()).any(|head| {
+                fixture
+                    .head_channel_number(head, Group::Intensity, Some(Colour::Red))
+                    .is_some()
+            });
+            let mode = match effect.mode() {
+                crate::efx::EfxMode::PanTilt if !has_position => {
+                    if has_rgb {
+                        crate::efx::EfxMode::Rgb
+                    } else {
+                        crate::efx::EfxMode::Dimmer
+                    }
+                }
+                mode => mode,
+            };
+            for head in 0..fixture.heads.len() {
+                values.extend(crate::efx::point_values(&fixture, head, mode, x, y));
+            }
+        }
+        values
     }
 
     // ── Bancadas: master dimmer por grupo (issue 15) ─────────────────────────
@@ -1771,6 +1827,9 @@ impl MasterTimer {
                                 .unwrap_or(1.0);
                             matrix.speed_multiplier = base * speed_master;
                             matrix.paused = speed_master <= 0.0;
+                        }
+                        RunningFunction::Chaser(run) => {
+                            run.set_speed_multiplier(speed_master);
                         }
                         _ => {}
                     }
@@ -2525,6 +2584,36 @@ mod tests {
         let mut timer = MasterTimer::new(&workspace, &defs(), &scripts());
         timer.set_mode(Mode::Operate); // operação (Design gateia os widgets)
         timer
+    }
+
+    /// Issue 07: o efeito inline do programmer anda a cada tick e escreve na
+    /// saída (RGB do MiniLED, que não tem Pan/Tilt).
+    #[test]
+    fn programmer_effect_moves_channels_on_output() {
+        let mut timer = make_timer("", "");
+        timer.programmer_select(&[0], &[], false).unwrap();
+        timer.programmer_set_effect(ProgrammerEffect {
+            kind: "color_pulse".into(),
+            size: 100.0,
+            speed: 4.0,
+            phase: 0.0,
+            direction: "Forward".into(),
+        });
+        let mut samples = Vec::new();
+        for _ in 0..8 {
+            timer.tick(20);
+            samples.push((channel(&timer, 2), channel(&timer, 3), channel(&timer, 4)));
+        }
+        assert!(
+            samples.iter().any(|sample| *sample != samples[0]),
+            "o efeito muda a cor a cada tick: {samples:?}"
+        );
+        assert!(
+            samples
+                .iter()
+                .any(|(red, green, blue)| *red > 0 || *green > 0 || *blue > 0),
+            "a cor do efeito sai na saída: {samples:?}"
+        );
     }
 
     /// Chaser dentro do timer: start para a função, passos avançam no tick e o

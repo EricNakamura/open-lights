@@ -11,11 +11,11 @@ use openlights_engine::xml::Element;
 use crate::layout;
 use crate::schema::{
     AttributeInfo, AttributePageInfo, AttributeValueInfo, ChaserStepInfo, ColorInfo, Command,
-    ConsoleCellInfo, ConsoleFaderInfo, ConsoleFaderMode, ConsolePageInfo, CueLook, DialValue,
-    EfxTrailMember, EngineMode, Event, FixtureAttributeInfo, FixtureInfo, FrameValue, FunctionInfo,
-    FunctionStatus, GroupInfo, GroupSize, MatricksDirection, MatricksInfo, PaletteInfo,
-    ProgrammerEffectInfo, ProgrammerFixtureValues, ProgrammerValue, ProjectInfo, PropertyInfo,
-    SceneValueInfo, SpeeddialAction, UniversePatchInfo, WidgetValue,
+    ConsoleCellInfo, ConsoleFaderInfo, ConsoleFaderMode, ConsolePageInfo, ConsoleStoreMode,
+    CueLook, DialValue, EfxTrailMember, EngineMode, Event, FixtureAttributeInfo, FixtureInfo,
+    FrameValue, FunctionInfo, FunctionStatus, GroupInfo, GroupSize, MatricksDirection,
+    MatricksInfo, PaletteInfo, ProgrammerEffectInfo, ProgrammerFixtureValues, ProgrammerValue,
+    ProjectInfo, PropertyInfo, SceneValueInfo, SpeeddialAction, UniversePatchInfo, WidgetValue,
 };
 
 /// Contexto de projeto do despachante: os elementos crus (só a UI lê) e o caminho.
@@ -299,6 +299,7 @@ pub enum EditRequest {
         effect: Option<openlights_engine::programmer::ProgrammerEffect>,
         page: Option<u32>,
         slot: Option<u32>,
+        mode: crate::schema::ConsoleStoreMode,
     },
     /// Edição de paletas do pool (issue 21).
     PaletteCreate {
@@ -1493,7 +1494,12 @@ pub fn apply_command_ctx(
             timer.programmer_clear_effect();
             events.push(programmer_state(timer));
         }
-        Command::ProgrammerStore { name, page, slot } => {
+        Command::ProgrammerStore {
+            name,
+            page,
+            slot,
+            mode,
+        } => {
             let values = timer.programmer_values();
             if values.is_empty() {
                 error(&mut events, "programmer vazio: nada para gravar".into());
@@ -1504,6 +1510,7 @@ pub fn apply_command_ctx(
                     effect: timer.programmer_effect().cloned(),
                     page: *page,
                     slot: *slot,
+                    mode: mode.unwrap_or(ConsoleStoreMode::Overwrite),
                 }));
             }
         }
@@ -1773,7 +1780,10 @@ pub fn apply_command_ctx(
         }
         Command::ChaserGoto { id, index } => match timer.set_chaser_step(*id, *index) {
             Ok(()) => {
-                events.push(Event::FunctionState { id: *id, running: true });
+                events.push(Event::FunctionState {
+                    id: *id,
+                    running: true,
+                });
                 if let Some(state) = chaser_state_info(timer, *id) {
                     events.push(state);
                 }
@@ -3352,6 +3362,7 @@ mod tests {
                 name: "Nova".into(),
                 page: None,
                 slot: None,
+                mode: None,
             },
             &mut timer,
             &mut context,
@@ -3365,6 +3376,7 @@ mod tests {
                 effect: None,
                 page: None,
                 slot: None,
+                mode: ConsoleStoreMode::Overwrite,
             }))
         );
 
@@ -3380,6 +3392,7 @@ mod tests {
                 name: "X".into(),
                 page: None,
                 slot: None,
+                mode: None,
             },
             &mut timer,
             &mut context,
@@ -4090,7 +4103,10 @@ mod tests {
             "goto reemite chaser.state com o lead: {events:?}"
         );
         assert!(
-            events.contains(&Event::FunctionState { id: 10, running: true }),
+            events.contains(&Event::FunctionState {
+                id: 10,
+                running: true
+            }),
             "goto liga o cue list na UI: {events:?}"
         );
         assert!(timer.is_running(10));
