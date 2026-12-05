@@ -1760,6 +1760,15 @@ pub fn apply_command_ctx(
                 .collect();
             events.push(Event::FixturesList { fixtures });
         }
+        Command::ChaserGoto { id, index } => match timer.set_chaser_step(*id, *index) {
+            Ok(()) => {
+                events.push(Event::FunctionState { id: *id, running: true });
+                if let Some(state) = chaser_state_info(timer, *id) {
+                    events.push(state);
+                }
+            }
+            Err(reason) => error(&mut events, reason),
+        },
     }
     events
 }
@@ -2188,6 +2197,7 @@ pub fn chaser_state_info(timer: &MasterTimer, id: u32) -> Option<Event> {
             Tempo::Beats => "Beats",
         }
         .into(),
+        lead: timer.chaser_step(chaser.id).unwrap_or(-1),
         steps: chaser
             .steps
             .iter()
@@ -4032,6 +4042,34 @@ mod tests {
                 scene: 0,
                 index: None,
             }))
+        );
+        context.request = None;
+        let events = apply_command_ctx(
+            &Command::ChaserGoto { id: 10, index: 0 },
+            &mut timer,
+            &mut context,
+            4,
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::ChaserState { lead: 0, .. })),
+            "goto reemite chaser.state com o lead: {events:?}"
+        );
+        assert!(
+            events.contains(&Event::FunctionState { id: 10, running: true }),
+            "goto liga o cue list na UI: {events:?}"
+        );
+        assert!(timer.is_running(10));
+        assert!(
+            apply_command_ctx(
+                &Command::ChaserGoto { id: 10, index: 9 },
+                &mut timer,
+                &mut context,
+                5,
+            )
+            .iter()
+            .any(|event| matches!(event, Event::Error { .. }))
         );
         assert!(
             apply_command_ctx(

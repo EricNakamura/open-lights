@@ -334,6 +334,8 @@ export type ChaserStateEvent = {
   direction: "Forward" | "Backward";
   run_order: "Loop" | "PingPong" | "SingleShot" | "Random";
   tempo: "Time" | "Beats";
+  /// Passo atual do runner; `-1` = parado/sem passo tocando.
+  lead: number;
   steps: ChaserStepInfo[];
 };
 
@@ -576,7 +578,8 @@ export type Command =
   | { cmd: "vc.set_geometry"; id: number; x: number; y: number; width: number; height: number }
   | { cmd: "vc.set_caption"; id: number; caption: string }
   | { cmd: "vc.set_function"; id: number; function: number | null }
-  | { cmd: "dmxdump.to_scene"; name: string; nonzero_only: boolean; universe?: number; page?: number; slot?: number };
+  | { cmd: "dmxdump.to_scene"; name: string; nonzero_only: boolean; universe?: number; page?: number; slot?: number }
+  | { cmd: "chaser.goto"; id: number; index: number };
 
 export interface ClientHandlers {
   onEvent: (event: Event) => void;

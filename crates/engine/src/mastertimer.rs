@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 
 use crate::channel_preset::{Colour, Group};
-use crate::chaser::{Chaser, ChaserRun};
+use crate::chaser::{Chaser, ChaserRun, FadeControl};
 use crate::collection::Collection;
 use crate::doc::{Doc, FixtureDefCache};
 use crate::efx::{Efx, EfxRun};
@@ -2193,6 +2193,29 @@ impl MasterTimer {
             })
     }
 
+    /// `chaser.goto` (editor em painel): toca o passo `index` — inicia o cue
+    /// list se estiver parado. O `SetStep` do runner entra no próximo `write`.
+    pub fn set_chaser_step(&mut self, id: u32, index: usize) -> Result<(), String> {
+        let Some(template) = self.chaser_defs.get(&id) else {
+            return Err(format!("cue list {id} não existe"));
+        };
+        if index >= template.steps.len() {
+            return Err(format!("passo {} não existe", index + 1));
+        }
+        if !self.is_running(id) {
+            self.start_function(id);
+            self.drain_start_queue();
+        }
+        let Some(running) = self.running.iter_mut().find(|running| running.id == id) else {
+            return Err(format!("cue list {id} não iniciou"));
+        };
+        let RunningFunction::Chaser(run) = &mut running.function else {
+            return Err(format!("função {id} não é cue list"));
+        };
+        run.set_step_index(index, FadeControl::FromFunction);
+        Ok(())
+    }
+
     /// Template da cena (leitura — protocolo e testes).
     pub fn scene_template(&self, id: u32) -> Option<&Scene> {
         self.scene_defs.get(&id)
@@ -2527,6 +2550,32 @@ mod tests {
         assert!(!timer.is_running(10));
         timer.tick(20);
         assert_eq!(channel(&timer, 0), 0, "fade-out do fim");
+    }
+
+    /// `chaser.goto` (editor em painel): inicia parado no passo pedido, troca
+    /// de passo rodando e recusa índice/ID inexistente.
+    #[test]
+    fn chaser_goto_starts_and_jumps_steps() {
+        let mut timer = make_timer(
+            "<Function ID=\"0\" Type=\"Scene\" Name=\"A\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,255</FixtureVal></Function>\
+             <Function ID=\"1\" Type=\"Scene\" Name=\"B\"><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><FixtureVal ID=\"0\">0,100</FixtureVal></Function>\
+             <Function ID=\"10\" Type=\"Chaser\" Name=\"C\"><Tempo>Time</Tempo><Speed FadeIn=\"0\" FadeOut=\"0\" Duration=\"0\"/><Direction>Forward</Direction><RunOrder>Loop</RunOrder><SpeedModes FadeIn=\"Common\" FadeOut=\"Common\" Duration=\"PerStep\"/><Step Number=\"0\" FadeIn=\"0\" Hold=\"40\" FadeOut=\"0\">0</Step><Step Number=\"1\" FadeIn=\"0\" Hold=\"40\" FadeOut=\"0\">1</Step></Function>",
+            "",
+        );
+        assert!(!timer.is_running(10));
+        timer.set_chaser_step(10, 1).expect("inicia no passo 2");
+        assert!(timer.is_running(10));
+        timer.tick(20); // o pending SetStep entra no primeiro write
+        assert_eq!(timer.chaser_step(10), Some(1));
+        assert_eq!(channel(&timer, 0), 100);
+
+        timer.set_chaser_step(10, 0).expect("volta ao passo 1");
+        timer.tick(20);
+        assert_eq!(timer.chaser_step(10), Some(0));
+        assert_eq!(channel(&timer, 0), 255);
+
+        assert!(timer.set_chaser_step(10, 9).is_err());
+        assert!(timer.set_chaser_step(99, 0).is_err());
     }
 
     /// Chaser em Beats: passos contam batidas (o cenário do gate, com os mesmos

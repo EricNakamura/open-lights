@@ -44,6 +44,14 @@ grade**. A galeria de RGBMatrix entra no SETUP; no SHOW só se executa.
   trajetória (`query.efx_preview` → `efx.trail`), geometria em %/graus, membros
   com nome legível e direção/offset inline (`efx.set_member`), **+ Seleção**
   (`efx.add_selection`) e copy pt-BR.
+- **05 resolvida**: cue list em painel lateral (400 px) com transporte
+  ⏮ ⏭ ⏹ GO e **lead real** (`chaser.goto` novo, `chaser.state.lead`, consulta a
+  4 Hz enquanto roda); passos com barra proporcional, arraste pela alça
+  (`chaser.move_step`), drop de cena sobre o passo substitui
+  (`chaser.set_step`) e nos vãos insere; **+ Capturar do programmer** =
+  `programmer.store` + `chaser.add_step` (a cena nova vem do `functions.list`);
+  Duração/Hold em batidas mostram a duração efetiva (`× 60000/BPM`); "Avançado"
+  colapsável; paleta de cenas no rodapé.
 - **07 fase 1 resolvida**: seletor Páginas/Faixas na grade; em Faixas, 3
   linhas = 3 páginas (11 células cada), menu por linha, ‹/› desloca a janela e
   STORE/mover/vincular usam a página da linha. Visão em `localStorage` por
@@ -64,13 +72,13 @@ grade**. A galeria de RGBMatrix entra no SETUP; no SHOW só se executa.
 - [03 Pools](issues/03-pools.md) — orçamento por seção, tipos, estado ativo.
 - [04 EFX em painel](issues/04-efx-painel.md) — nomes, %/graus, membros
   editáveis, trajetória.
+- [05 Cue list em painel](issues/05-cue-list-painel.md) — GO/lead real,
+  timeline, arraste/replace e captura do programmer.
 - [07 Faixas no playback](issues/07-faixas-playback.md) — fase 1 (linha por
   página); fase 2 em "Not yet specified".
 
 ## Abertas
 
-- [05 Cue list em painel](issues/05-cue-list-painel.md) — GO/lead, timeline,
-  captura do programmer.
 - [06 Galeria de matrizes](issues/06-matrizes-galeria.md) — grupo × animação,
   `rgbmatrix.create`, atalho de salto.
 

@@ -565,6 +565,10 @@ pub enum Command {
     /// Relatório do wizard de cenas (atributos reais + scripts disponíveis).
     #[serde(rename = "query.scene_wizard")]
     QuerySceneWizard,
+    /// Toca o passo `index` do cue list (inicia se estiver parado) — GO/⏮/⏭
+    /// do editor em painel. Reemite `chaser.state` com o lead real.
+    #[serde(rename = "chaser.goto")]
+    ChaserGoto { id: u32, index: usize },
 }
 
 impl Command {
@@ -718,6 +722,7 @@ impl Command {
             Command::ProgrammerUpdate => "programmer.update",
             Command::ProgrammerUpdateActive { .. } => "programmer.update_active",
             Command::ProgrammerBlind { .. } => "programmer.blind",
+            Command::ChaserGoto { .. } => "chaser.goto",
         }
     }
 }
@@ -884,6 +889,8 @@ pub enum Event {
         direction: String,
         run_order: String,
         tempo: String,
+        /// Passo atual (lead) do runner; `-1` = parado/sem passo tocando.
+        lead: i32,
         steps: Vec<ChaserStepInfo>,
     },
     /// Inventário de fixtures (editores/patch).

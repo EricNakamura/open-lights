@@ -128,6 +128,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `chaser.add_step` | `id, scene, index?` | Adiciona uma cena como passo (fim ou posição); reemite `chaser.state` |
 | `chaser.remove_step` / `chaser.move_step` | `id, index` / `id, from, to` | Remove/move passo; reemite `chaser.state` |
 | `chaser.set_step` | `id, index, scene?, fade_in?, hold?, fade_out?` | Edita um passo; reemite `chaser.state` |
+| `chaser.goto` | `id, index` | Toca o passo `index` (inicia se parado — GO/⏮/⏭ do painel); reemite `chaser.state` com o lead |
 | `chaser.create` | `name` | Cria um cue list vazio (sem passos); reemite `functions.list`, `chaser.state` e `cue.generated` |
 | `console.preview_matricks` | `count, matricks{blocks, wings, groups, interleave, phase, direction, steps}` | Preview da janela Matricks (mesma função do gerador) → `matricks.preview` |
 | `console.generate_cue_list` | `name, groups[], look{dimmer?, color?, position?, strobe?}, matricks{...}, fade_in, hold, fade_out, create_groups?, bind?` | Gera/atualiza as Scenes dos passos e o Chaser; opcionalmente cria grupos sugeridos e vincula à primeira célula livre; reemite `functions.list`, `console.list`, `chaser.state` e `cue.generated` |
@@ -200,7 +201,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `scene.state` | `id, name, fade_in, fade_out, duration, values[{fixture, channel, value}]` |
 | `rgbmatrix.state` | `id, name, fade_in, fade_out, duration, tempo, speed_multiplier, blend_mode, control_mode, fixture_group, run_order, backward, colors[], properties[]` |
 | `efx.state` | `id, name, algorithm, width, height, rotation, start_offset, is_relative, fade_in, fade_out, duration, tempo, direction, run_order, propagation, x_offset, y_offset, x_frequency, y_frequency, x_phase, y_phase, fixtures[{fixture, head, mode, direction, start_offset}]` |
-| `chaser.state` | `id, name, fade_in, fade_out, duration, fade_in_mode, fade_out_mode, duration_mode, direction, run_order, tempo, steps[{scene, name, fade_in, hold, fade_out}]` |
+| `chaser.state` | `id, name, fade_in, fade_out, duration, fade_in_mode, fade_out_mode, duration_mode, direction, run_order, tempo, lead, steps[{scene, name, fade_in, hold, fade_out}]` |
 | `matricks.preview` | `steps[levels[fixture]]` (0–255 por fixture original, um vetor por passo) |
 | `cue.generated` | `chaser, name, bound?, generated` (slot da célula vinculada; `null` = não vinculado; `generated` = veio do Matricks) |
 | `efx.created` | `id, name` (EFX vazio criado; a UI abre o editor) |

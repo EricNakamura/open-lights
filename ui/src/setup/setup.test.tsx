@@ -301,6 +301,7 @@ describe("SETUP · SIMPLES (S3)", () => {
         direction: "Forward",
         run_order: "Loop",
         tempo: "Time",
+        lead: -1,
         steps: [{ scene: 2, name: "Cena A", fade_in: 0, hold: 500, fade_out: 0 }],
       }),
     );
@@ -327,7 +328,7 @@ describe("SETUP · SIMPLES (S3)", () => {
     );
     expect(sent).toContainEqual({ cmd: "chaser.add_step", id: 0, scene: 2, index: 1 });
     act(() =>
-      (container.querySelector('[aria-label="Fechar"]') as HTMLElement).click(),
+      (container.querySelector('[aria-label="Fechar painel do cue list"]') as HTMLElement).click(),
     );
 
     // Cue list vazio: cria e abre o editor pelo cue.generated.
@@ -344,7 +345,7 @@ describe("SETUP · SIMPLES (S3)", () => {
     );
     expect(sent).toContainEqual({ cmd: "query.chaser", id: 5 });
     act(() =>
-      (container.querySelector('[aria-label="Fechar"]') as HTMLElement).click(),
+      (container.querySelector('[aria-label="Fechar painel do cue list"]') as HTMLElement).click(),
     );
 
     // EFX vazio: cria e abre o editor pelo efx.created.
