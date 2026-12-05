@@ -547,7 +547,8 @@ describe("SHOW · LIVE (S1)", () => {
     expect(container.textContent).toContain("SELECIONADOS · 0");
     expect(container.textContent).toContain("selecione um grupo no pool");
     expect(container.textContent).toContain("DMX OUT · UNIV 1");
-    expect(sent).toContainEqual({ cmd: "subscribe", channels: [0], channels_hz: 12 });
+    // Assinatura única do ShowScreen (issue 06): `[0]` com o drawer aberto.
+    expect(sent).toContainEqual({ cmd: "subscribe", channels: [0], channels_hz: 15 });
     expect(container.textContent).toContain("sem atributos controláveis");
 
     // O engine manda as páginas por feature group (Dimmer, Color, Position).
@@ -625,14 +626,14 @@ describe("SHOW · LIVE (S1)", () => {
     );
     expect(container.textContent).toContain("DMX OUT · UNIV 1");
 
-    // Sair do EDIT cancela a assinatura do stream (issue 39).
+    // Sair do EDIT (sem o palco aberto) cancela a assinatura do stream (issue 39).
     act(() =>
       [...container.querySelectorAll("button")].find((b) => b.textContent === "Live")!.click(),
     );
     expect(sent.filter((c) => c.cmd === "subscribe").at(-1)).toEqual({
       cmd: "subscribe",
       channels: [],
-      channels_hz: 12,
+      channels_hz: 15,
     });
   });
 
@@ -1719,13 +1720,16 @@ describe("SHOW · LIVE (S1)", () => {
     });
   });
 
-  it("E5: Walk acende um por vez e inverte Pan/Tilt", () => {
+  it("E5: Walk acende um por vez, inverte Pan/Tilt e devolve o programmer (issue 05)", () => {
     const { container, sent, store } = setup();
     act(() =>
       store.apply({
         event: "programmer.state",
         selection: [0, 1],
-        values: [],
+        values: [
+          { fixture: 0, channel: 1, value: 200 },
+          { fixture: 1, channel: 2, value: 99 },
+        ],
         origin: null,
         blind: false,
         fixture_values: [],
@@ -1738,7 +1742,8 @@ describe("SHOW · LIVE (S1)", () => {
     expect(container.textContent).toContain("1/2");
     expect(container.textContent).toContain("Par 01");
     expect(sent).toContainEqual({ cmd: "programmer.set_dimmer", value: 255 });
-    expect(sent).toContainEqual({ cmd: "programmer.set_pan_tilt", pan: 50, tilt: 50 });
+    // O Walk acende na mira atual: não manda Pan/Tilt fixo (issue 05).
+    expect(sent.some((command) => command.cmd === "programmer.set_pan_tilt")).toBe(false);
 
     act(() =>
       (container.querySelector('[aria-label="Próximo aparelho"]') as HTMLElement).click(),
@@ -1764,8 +1769,12 @@ describe("SHOW · LIVE (S1)", () => {
         .find((button) => button.textContent === "Sair")!
         .click(),
     );
+    // Sair devolve a seleção e os valores staged: antes == depois.
     expect(sent).toContainEqual({ cmd: "programmer.clear" });
-    expect(sent).toContainEqual({ cmd: "programmer.clear_selection" });
+    expect(sent).not.toContainEqual({ cmd: "programmer.clear_selection" });
+    expect(sent).toContainEqual({ cmd: "programmer.select", fixtures: [0, 1], toggle: false });
+    expect(sent).toContainEqual({ cmd: "programmer.set_value", fixture: 0, channel: 1, value: 200 });
+    expect(sent).toContainEqual({ cmd: "programmer.set_value", fixture: 1, channel: 2, value: 99 });
   });
 
   it("E3: Flash do fader e F1–F8", () => {
@@ -2357,6 +2366,64 @@ describe("SHOW · Stage View (PiP)", () => {
     expect(panel().style.width).toBe("760px");
     expect(panel().style.right).toBe("52px");
   });
+
+  it("EDIT com o PiP aberto mantém uma assinatura com todos os universos (issue 06)", () => {
+    const { container, sent, store } = setup();
+    act(() => store.update((current) => ({ ...current, universes: 2 })));
+    const palco = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("PALCO"),
+    )!;
+    act(() => palco.click());
+    expect(sent).toContainEqual({ cmd: "subscribe", channels: [0, 1], channels_hz: 15 });
+
+    const mode = (label: string) =>
+      act(() =>
+        [...container.querySelectorAll("button")]
+          .find((button) => button.textContent === label)!
+          .click(),
+      );
+    // O palco também fica aberto no EDIT (memória por modo).
+    localStorage.setItem("openlights.stage.open.edit", "1");
+    // O drawer não assina `[0]` a 12 Hz por cima do palco.
+    mode("Edit");
+    expect(sent.some((command) => command.cmd === "subscribe" && command.channels_hz === 12)).toBe(
+      false,
+    );
+    expect(sent.filter((command) => command.cmd === "subscribe").at(-1)).toEqual({
+      cmd: "subscribe",
+      channels: [0, 1],
+      channels_hz: 15,
+    });
+
+    // Sair do EDIT com o palco aberto mantém o stream vivo.
+    mode("Live");
+    expect(sent.filter((command) => command.cmd === "subscribe").at(-1)).toEqual({
+      cmd: "subscribe",
+      channels: [0, 1],
+      channels_hz: 15,
+    });
+  });
+
+  it("reconectar reassina o palco sem reload (issue 06)", () => {
+    const { container, sent, store } = setup();
+    const palco = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("PALCO"),
+    )!;
+    act(() => palco.click());
+    const before = sent.filter((command) => command.cmd === "subscribe").length;
+
+    act(() => store.update((current) => ({ ...current, status: "open" })));
+    act(() => store.update((current) => ({ ...current, status: "closed" })));
+    act(() => store.update((current) => ({ ...current, status: "open" })));
+
+    const subscriptions = sent.filter((command) => command.cmd === "subscribe");
+    expect(subscriptions.length).toBeGreaterThan(before);
+    expect(subscriptions.at(-1)).toEqual({
+      cmd: "subscribe",
+      channels: [0],
+      channels_hz: 15,
+    });
+  });
 });
 
 describe("SHOW · Playback em faixas (issue 07)", () => {
@@ -2463,5 +2530,97 @@ describe("SHOW · Playback em faixas (issue 07)", () => {
       page: 1,
       slot: 1,
     });
+  });
+});
+
+describe("SHOW · overrides de teste e MIDI (issues 03/13)", () => {
+  it("L alterna o Locate e o badge aparece enquanto houver locado (issue 03)", () => {
+    const { container, sent, store } = setup();
+    act(() =>
+      store.apply({
+        event: "programmer.state",
+        selection: [0],
+        values: [],
+        origin: null,
+        blind: false,
+        fixture_values: [],
+      }),
+    );
+    const pressL = () =>
+      act(() =>
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "l", bubbles: true, cancelable: true }),
+        ),
+      );
+
+    pressL();
+    expect(sent).toContainEqual({ cmd: "fixture.locate", fixtures: [0], on: true });
+    act(() => store.apply({ event: "locate.state", fixtures: [0] }));
+    expect(container.textContent).toContain("LOCATE ATIVO · 1");
+
+    pressL();
+    expect(sent).toContainEqual({ cmd: "fixture.locate", fixtures: [0], on: false });
+    act(() => store.apply({ event: "locate.state", fixtures: [] }));
+    expect(container.textContent).not.toContain("LOCATE ATIVO");
+  });
+
+  it("o badge do Locate solta os aparelhos num clique (issue 03)", () => {
+    const { container, sent, store } = setup();
+    act(() => store.apply({ event: "locate.state", fixtures: [0, 1] }));
+    const release = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Soltar locate",
+    ) as HTMLElement;
+    act(() => release.click());
+    expect(sent).toContainEqual({ cmd: "fixture.locate", fixtures: [0, 1], on: false });
+  });
+
+  it("MIDI Learn mostra alvo e contagem no SHOW (issue 13)", async () => {
+    const access = { inputs: new Map(), onstatechange: null };
+    const descriptor = Object.getOwnPropertyDescriptor(navigator, "requestMIDIAccess");
+    Object.defineProperty(navigator, "requestMIDIAccess", {
+      configurable: true,
+      value: async () => access,
+    });
+    try {
+      const { container } = setup();
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      const swatch = container.querySelector('[aria-label="Cor Branco Quente"]') as HTMLElement;
+      act(() =>
+        swatch.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+      );
+      const learn = [...container.querySelectorAll('[role="menuitem"]')].find(
+        (item) => item.textContent === "MIDI Learn…",
+      ) as HTMLButtonElement;
+      expect(learn.disabled).toBe(false);
+      act(() => learn.click());
+
+      const banner = container.querySelector('[aria-label="MIDI Learn"]') as HTMLElement;
+      expect(banner.textContent).toContain("Paleta Branco Quente");
+      expect(banner.textContent).toContain("mova um controle");
+      expect(banner.textContent).toMatch(/\d+ s/);
+
+      // Cancelar encerra a escuta sem deixar aviso de expiração.
+      act(() => (banner.querySelector("button") as HTMLElement).click());
+      expect(container.querySelector('[aria-label="MIDI Learn"]')).toBeNull();
+    } finally {
+      if (descriptor) {
+        Object.defineProperty(navigator, "requestMIDIAccess", descriptor);
+      } else {
+        delete (navigator as unknown as { requestMIDIAccess?: unknown }).requestMIDIAccess;
+      }
+    }
+  });
+
+  it("sem WebMIDI o StatusBar explica o Learn desabilitado (issue 13)", async () => {
+    delete (navigator as unknown as { requestMIDIAccess?: unknown }).requestMIDIAccess;
+    const { container } = setup();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain("MIDI INDISPONÍVEL");
   });
 });

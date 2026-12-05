@@ -107,7 +107,7 @@ function setup({
   document.body.append(container);
   const root = createRoot(container);
   act(() => root.render(<SetupScreen store={store} client={client} onBack={onBack} />));
-  return { container, sent, store, onBack };
+  return { container, sent, store, onBack, root };
 }
 
 function buttons(container: HTMLElement): HTMLButtonElement[] {
@@ -989,5 +989,28 @@ describe("SETUP · SIMPLES (S3)", () => {
       filename: "Nova.qxf",
       content: "<FixtureDefinition/>",
     });
+  });
+
+  it("sair do SETUP solta o Locate que estava ativo (issue 03)", () => {
+    const { sent, store, root } = setup();
+    act(() => store.apply({ event: "locate.state", fixtures: [0, 2] }));
+    act(() => root.unmount());
+    expect(sent).toContainEqual({ cmd: "fixture.locate", fixtures: [0, 2], on: false });
+  });
+
+  it("sair do DESK solta o universo editado (issue 03)", () => {
+    const { container, sent } = setup();
+    act(() => button(container, "Desk").click());
+    // Override de teste escrito no DESK.
+    const slider = container.querySelector('input[aria-label="Canal 001"]') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(slider, "255");
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    // Trocar de aba desmonta o DESK e devolve o universo ao controle normal.
+    act(() => button(container, "Simples").click());
+    expect(sent).toContainEqual({ cmd: "simpledesk.reset", universe: 0 });
   });
 });

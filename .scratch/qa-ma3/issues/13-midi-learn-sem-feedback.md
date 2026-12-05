@@ -1,7 +1,7 @@
 # 13 · MIDI Learn sem estado de escuta e mapa global por dispositivo
 
 Type: task
-Status: needs-triage
+Status: resolved
 Severity: sugestao
 Effort: S
 
@@ -95,3 +95,14 @@ novas.
   desabilitado.
 - [ ] Teste de `MidiManager`: learn com timeout, load/save por projeto,
   binding órfão filtrado.
+
+## Answer
+
+O SHOW mostra `MIDI Learn: <alvo> — mova um controle (N s)` com contagem e um
+aviso quando expira (ou cancelar); ao voltar, `learnExpired` vira banner com
+**Fechar**. O mapa passou a ser `openlights.midi.<projeto>.<device>`; trocar de
+show carrega outro mapa e `reconcile` remove vínculos para funções/paletas
+inexistentes com aviso, além do aviso de mapa antigo por dispositivo. Sem
+WebMIDI o StatusBar explica (`MIDI INDISPONÍVEL · SEM WEBMIDI NESTE APP`).
+Testes do manager cobrem timeout, escopo por projeto, órfãos e mapa legado; o
+teste da tela cobre banner/contagem e o aviso do StatusBar.

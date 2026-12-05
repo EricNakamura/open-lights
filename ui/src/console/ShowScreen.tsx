@@ -8,8 +8,9 @@
 //! tecla V, com aberto/tamanho/posição lembrados por modo.
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { EngineClient, FixtureInfo } from "../protocol";
-import { AppStore } from "../store";
+import type { EngineClient, FixtureInfo, ProgrammerValue } from "../protocol";
+import { AppStore, type AppState } from "../store";
+import type { MidiTarget } from "./midi/MidiManager";
 import { BUSK_TIMINGS, buskFadeMs, type BuskTiming } from "../lib/music";
 import { Bank } from "./bank/Bank";
 import { useConsole, type ConsoleMode } from "./ConsoleContext";
@@ -32,8 +33,10 @@ const BANK_MIN = 160;
 const BANK_MAX = 620;
 /// Altura padrão da bancada por modo (a referência tem a bancada menor no EDIT).
 const BANK_DEFAULT: Record<ConsoleMode, number> = { live: 300, edit: 200 };
-/// Taxa do palco (issue 02): só com o PiP montado, mais barato que o drawer.
-const STAGE_HZ = 15;
+/// Uma assinatura por conexão (issue 06): o maior período pedido (15 Hz do
+/// palco) vale também para o DMX OUT do drawer.
+const STREAM_HZ = Math.max(15, 12);
+const noopSubscribe = () => () => {};
 
 function bankKey(mode: ConsoleMode) {
   return `openlights.bankHeight.${mode}`;
@@ -90,7 +93,14 @@ export function ShowScreen({
     setUpdateArmed,
     walkActive,
     setWalkActive,
+    midi,
   } = useConsole();
+  // O version do MidiManager re-renderiza o banner de Learn (issue 13).
+  const midiVersion = useSyncExternalStore(
+    midi?.subscribe ?? noopSubscribe,
+    () => midi?.version ?? 0,
+  );
+  void midiVersion;
   const blind = state.blind;
   const [bankHeight, setBankHeight] = useState(() => storedBankHeight(mode));
   const [matrixEditor, setMatrixEditor] = useState<number | null>(null);
@@ -112,6 +122,11 @@ export function ShowScreen({
   const walkFixture =
     state.fixtures.find((fixture) => fixture.id === walkList[walkIndex]) ?? null;
   const drag = useRef<{ y: number; start: number } | null>(null);
+  // Snapshot do programmer antes do Walk (issue 05): sair devolve valores+seleção.
+  const walkSnapshot = useRef<{
+    selection: number[];
+    values: ProgrammerValue[];
+  } | null>(null);
 
   // Trocar de projeto recarrega a visão da grade (issue 07).
   useEffect(() => setView(loadView(state.projectPath)), [state.projectPath]);
@@ -141,19 +156,37 @@ export function ShowScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.functions, client]);
 
-  // Walk (E5): guarda a seleção ao ligar e limpa o programmer ao sair.
+  // Walk (E5): guarda seleção + valores staged antes de acender um por vez e,
+  // ao sair, reaplica o snapshot em vez de limpar o trabalho do operador
+  // (issue 05).
   useEffect(() => {
     if (!walkActive) return;
+    walkSnapshot.current = {
+      selection: state.programmer.selection,
+      values: state.programmer.values,
+    };
     setWalkList(state.programmer.selection);
     setWalkIndex(0);
     return () => {
+      const snapshot = walkSnapshot.current;
+      walkSnapshot.current = null;
       client.send({ cmd: "programmer.clear" });
-      client.send({ cmd: "programmer.clear_selection" });
+      if (!snapshot) return;
+      client.send({ cmd: "programmer.select", fixtures: snapshot.selection, toggle: false });
+      for (const value of snapshot.values) {
+        client.send({
+          cmd: "programmer.set_value",
+          fixture: value.fixture,
+          channel: value.channel,
+          value: value.value,
+        });
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [walkActive]);
 
-  // Walk: acende o focado (dimmer 100%, branco, pan/tilt 50%) e apaga os demais.
+  // Walk: acende o focado (dimmer 100%, branco) e apaga os demais. Pan/Tilt
+  // fica como está: conferir o rig na mira atual é o objetivo (issue 05).
   useEffect(() => {
     if (!walkActive || walkList.length === 0) return;
     const index = Math.min(walkIndex, walkList.length - 1);
@@ -166,7 +199,6 @@ export function ShowScreen({
     client.send({ cmd: "programmer.select", fixtures: [focused], toggle: false });
     client.send({ cmd: "programmer.set_dimmer", value: 255 });
     client.send({ cmd: "programmer.set_color", red: 255, green: 255, blue: 255, white: 255 });
-    client.send({ cmd: "programmer.set_pan_tilt", pan: 50, tilt: 50 });
   }, [walkActive, walkIndex, walkList, client]);
 
   // Walk: ←/→ percorrem, Esc sai.
@@ -189,13 +221,32 @@ export function ShowScreen({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [walkActive, walkList.length, setWalkActive]);
 
-  // Palco (E8/issue 02): assina os universos só com o PiP montado, a 15 Hz.
+  // Uma assinatura por conexão (issue 06): os universos do palco quando o PiP
+  // está aberto, `[0]` quando só o drawer do EDIT precisa do DMX OUT. O
+  // `status` entra para reassinar no reconnect (a queda limpa a assinatura).
+  const channelKey = stageOpen
+    ? Array.from({ length: Math.max(1, state.universes) }, (_, index) => index).join(",")
+    : mode === "edit"
+      ? "0"
+      : "";
   useEffect(() => {
-    if (!stageOpen) return;
-    const channels = Array.from({ length: Math.max(1, state.universes) }, (_, index) => index);
-    client.send({ cmd: "subscribe", channels, channels_hz: STAGE_HZ });
-    return () => client.send({ cmd: "subscribe", channels: [], channels_hz: STAGE_HZ });
-  }, [stageOpen, state.universes, client]);
+    if (!channelKey) return;
+    const channels = channelKey.split(",").map(Number);
+    client.send({ cmd: "subscribe", channels, channels_hz: STREAM_HZ });
+    return () => client.send({ cmd: "subscribe", channels: [], channels_hz: STREAM_HZ });
+  }, [channelKey, state.status, client]);
+
+  // MIDI (issue 13): o mapa é do projeto; vínculos para funções/paletas que
+  // não existem no show são ignorados com aviso.
+  useEffect(() => {
+    if (!midi) return;
+    midi.setProject(state.projectPath);
+    if (!state.consoleLoaded) return;
+    midi.reconcile(
+      state.functions.map((fn) => fn.id),
+      state.palettes.map((palette) => palette.id),
+    );
+  }, [midi, state.projectPath, state.consoleLoaded, state.functions, state.palettes]);
 
   // Abre/fecha o palco e grava a preferência do modo.
   const toggleStage = useCallback(() => {
@@ -277,6 +328,19 @@ export function ShowScreen({
       .map((group) => group.id),
   );
 
+  // MIDI Learn (issue 13): alvo + contagem; expirou/outro show viram aviso.
+  const learning = midi?.learning ?? null;
+  const learnExpired = midi?.learnExpired ?? null;
+  const midiNotice = midi !== null && (midi.foreignMap || midi.reconcileRemoved > 0);
+  const midiUnavailable = midi !== null && midi.ready && !midi.available;
+  const [, setMidiClock] = useState(0);
+  useEffect(() => {
+    if (!learning) return;
+    const timer = setInterval(() => setMidiClock((tick) => tick + 1), 250);
+    return () => clearInterval(timer);
+  }, [learning]);
+  const midiSeconds = Math.max(0, Math.ceil((midi?.learnRemainingMs ?? 0) / 1000));
+
   return (
     <div ref={rootRef} className="flex h-full min-h-0">
       <Pools
@@ -339,6 +403,70 @@ export function ShowScreen({
           stageOpen={stageOpen}
           onToggleStage={toggleStage}
         />
+        {state.locate.length > 0 && (
+          <div
+            role="status"
+            aria-label="Locate ativo"
+            className="flex shrink-0 items-center gap-2 border-b border-edit bg-edit/10 px-4 py-1.5"
+          >
+            <span className="text-[9px] font-medium tracking-[0.08em] text-edit uppercase">
+              LOCATE ATIVO · {state.locate.length}
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                client.send({ cmd: "fixture.locate", fixtures: state.locate, on: false })
+              }
+              className="h-6 cursor-pointer rounded border border-edit/60 px-2 text-[9px] font-medium tracking-[0.06em] text-edit uppercase hover:bg-edit/10"
+            >
+              Soltar locate
+            </button>
+          </div>
+        )}
+        {midi && (learning || learnExpired || midiNotice) && (
+          <div
+            role="status"
+            aria-label="MIDI Learn"
+            className="flex shrink-0 items-center gap-2 border-b border-accent bg-accent/10 px-4 py-1.5"
+          >
+            {learning ? (
+              <>
+                <span className="text-[9px] font-medium tracking-[0.08em] text-accent uppercase">
+                  MIDI Learn: {midiTargetLabel(learning, state)} — mova um controle (
+                  {midiSeconds} s)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => midi.cancelLearn()}
+                  className="h-6 cursor-pointer rounded border border-line px-2 text-[9px] tracking-[0.06em] text-ink-label uppercase hover:border-hover"
+                >
+                  Cancelar
+                </button>
+              </>
+            ) : (
+              <>
+                <span
+                  className={`text-[9px] font-medium tracking-[0.08em] uppercase ${
+                    learnExpired ? "text-danger" : "text-edit"
+                  }`}
+                >
+                  {learnExpired
+                    ? `MIDI Learn expirou: ${midiTargetLabel(learnExpired, state)} — tente de novo`
+                    : midi?.foreignMap
+                      ? "Mapa de MIDI de outro show neste controlador — faça o Learn de novo"
+                      : `${midi?.reconcileRemoved ?? 0} vínculo(s) de MIDI ignorados — a função/paleta não existe neste show`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => midi.dismissNotice()}
+                  className="h-6 cursor-pointer rounded border border-line px-2 text-[9px] tracking-[0.06em] text-ink-label uppercase hover:border-hover"
+                >
+                  Fechar
+                </button>
+              </>
+            )}
+          </div>
+        )}
         {updateArmed && (
           <UpdateBanner
             name={
@@ -467,6 +595,7 @@ export function ShowScreen({
                   : `${selected} ${selected === 1 ? "SELECIONADO" : "SELECIONADOS"}`
             }
             tone={blind ? "blind" : "normal"}
+            midi={midiUnavailable ? "MIDI INDISPONÍVEL · SEM WEBMIDI NESTE APP" : undefined}
           />
         )}
       </section>
@@ -488,6 +617,22 @@ export function ShowScreen({
       )}
     </div>
   );
+}
+
+/// Nome legível do alvo do MIDI Learn para o banner (issue 13).
+function midiTargetLabel(target: MidiTarget, state: AppState): string {
+  switch (target.kind) {
+    case "fader":
+      return `Fader ${target.slot + 1}`;
+    case "flash":
+      return `Flash ${target.slot + 1}`;
+    case "palette":
+      return `Paleta ${state.palettes.find((palette) => palette.id === target.id)?.name ?? target.id}`;
+    case "function":
+      return `Função ${state.functions.find((fn) => fn.id === target.id)?.name ?? target.id}`;
+    case "tap":
+      return "Tap tempo";
+  }
 }
 
 /// Popover compacto do Walk (E5): aparelho focado, navegação e correções de

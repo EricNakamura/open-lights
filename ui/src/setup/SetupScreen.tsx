@@ -2,7 +2,7 @@
 //! 06 (saídas, adicionar fixture), o assistente de primeira abertura e o
 //! wizard de cenas.
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { EngineClient } from "../protocol";
 import { AppStore } from "../store";
 import { overlaps, patchCards, resequence } from "../lib/patch";
@@ -66,6 +66,18 @@ export function SetupScreen({
   );
   const cards = useMemo(() => patchCards(displayFixtures), [displayFixtures]);
   const conflicts = useMemo(() => overlaps(cards, displayFixtures), [cards, displayFixtures]);
+
+  // Sair do SETUP solta o Locate (issue 03): é override de teste e vence as
+  // cenas no SHOW. O ref evita mandar o estado do render de montagem.
+  const locateRef = useRef(state.locate);
+  locateRef.current = state.locate;
+  useEffect(
+    () => () => {
+      if (locateRef.current.length === 0) return;
+      client.send({ cmd: "fixture.locate", fixtures: locateRef.current, on: false });
+    },
+    [client],
+  );
 
   useEffect(() => {
     if (firstRunShownFor === state.projectPath) return;

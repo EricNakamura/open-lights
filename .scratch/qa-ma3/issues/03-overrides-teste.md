@@ -1,7 +1,7 @@
 # 03 · Locate e Simple Desk ficam ativos e invisíveis no SHOW
 
 Type: task
-Status: needs-triage
+Status: resolved
 Severity: critico
 Effort: S
 
@@ -94,3 +94,13 @@ SHOW.**
   algum locado.
 - [ ] Cobertura: unmount de `SetupScreen`/`DeskView` emite os resets; teste de
   regressão do `L` + badge.
+
+## Answer
+
+`SetupScreen` solta o Locate no unmount (`fixture.locate {fixtures, on:false}`)
+e o `DeskView` manda `simpledesk.reset {universe}` ao desmontar/trocar de
+universo. O SHOW ganhou a barra `LOCATE ATIVO · N` (com **Soltar locate**)
+enquanto `state.locate` não vazia; a tecla `L` continua alternando. Testes:
+unmount do SETUP e do DESK, `L` + badge e o botão de soltar. Limitação: sem
+evento `simpledesk.state`, o SHOW não mostra um indicador de canal residual do
+Simple Desk — o reset no unmount elimina o vazamento, mas o badge não existe.

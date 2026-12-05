@@ -22,11 +22,15 @@ export function DeskView({ client, state }: { client: EngineClient; state: AppSt
   // Reset universo em 2 toques (issue 40): solta todos os canais de uma vez.
   const [resetArmed, setResetArmed] = useState(false);
 
-  // Assina os canais do universo na tela (spec 06 §3); sair do DESK cancela a
-  // assinatura (canais vazias = sem stream).
+  // Assina os canais do universo na tela (spec 06 §3) e, ao sair do DESK ou
+  // trocar de universo, solta o Simple Desk (issue 03): o override de teste
+  // tem prioridade máxima e não pode vazar para o SHOW.
   useEffect(() => {
     client.send({ cmd: "subscribe", channels: [universe], channels_hz: 25 });
-    return () => client.send({ cmd: "subscribe", channels: [], channels_hz: 25 });
+    return () => {
+      client.send({ cmd: "subscribe", channels: [], channels_hz: 25 });
+      client.send({ cmd: "simpledesk.reset", universe });
+    };
   }, [client, universe]);
 
   const valueOf = (channel: number): number => {

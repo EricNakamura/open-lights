@@ -33,12 +33,8 @@ export function ProgrammerDrawer({
 
   const active = pages.find((page) => page.group === activeGroup) ?? pages[0];
 
-  // Stream dos primeiros canais do universo 0 para o DMX OUT (12 Hz); sair do
-  // EDIT cancela a assinatura (canais vazias = sem stream).
-  useEffect(() => {
-    client.send({ cmd: "subscribe", channels: [0], channels_hz: 12 });
-    return () => client.send({ cmd: "subscribe", channels: [], channels_hz: 12 });
-  }, [client]);
+  // Sem `subscribe` aqui: a assinatura é única no ShowScreen (issue 06) e o
+  // drawer só lê `state.channels` para o DMX OUT.
 
   const writeAttribute = (attribute: AttributeInfo, value: number) =>
     client.send({

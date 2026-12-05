@@ -1,7 +1,7 @@
 # 05 · Walk apaga o programmer ao sair e mira Pan/Tilt em 50°
 
 Type: task
-Status: needs-triage
+Status: resolved
 Severity: ergonomia
 Effort: S
 
@@ -98,3 +98,11 @@ ergonomia na conferência.
   `max/2`).
 - [ ] Teste de regressão: valores staged antes do Walk == depois do Walk;
   nenhuma mensagem `programmer.set_pan_tilt` com valor fixo 50.
+
+## Answer
+
+Entrar no Walk guarda `programmer.values` + `selection` num ref; sair manda
+`programmer.clear`, `programmer.select` com a seleção antiga e um
+`programmer.set_value` por valor guardado (sem `clear_selection`). A mira fixa
+de 50° saiu: o Walk acende na posição atual do aparelho. O teste existente
+deixou de exigir `pan: 50` e cobre o snapshot antes == depois.

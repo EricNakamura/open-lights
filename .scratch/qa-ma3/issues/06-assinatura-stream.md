@@ -1,7 +1,7 @@
 # 06 · Stage PiP, DMX OUT e reconexão disputam a única assinatura de canais
 
 Type: task
-Status: needs-triage
+Status: resolved
 Severity: ergonomia
 Effort: S
 
@@ -95,3 +95,12 @@ palco estiver aberto.
 - [ ] Sair de EDIT para LIVE com o PiP aberto mantém o stream vivo.
 - [ ] Após reconectar, palco e DMX OUT voltam a atualizar sem reload.
 - [ ] Só uma mensagem `subscribe` ativa por conexão (teste de ordem/valor).
+
+## Answer
+
+A assinatura ficou única no `ShowScreen`: união dos universos com o PiP aberto,
+`[0]` quando só o drawer do EDIT precisa do DMX OUT, a `max(15,12)` Hz, e
+`state.status` nas dependências para reassinar após o reconnect. O
+`ProgrammerDrawer` não assina mais — só lê `state.channels`. Testes: EDIT com
+PiP aberto mantém `[0,1]` a 15 Hz (sem `[0]` a 12), sair do EDIT não cancela e
+reconectar reenvia a assinatura.
