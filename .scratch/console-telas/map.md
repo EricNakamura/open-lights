@@ -56,6 +56,14 @@ grade**. A galeria de RGBMatrix entra no SETUP; no SHOW só se executa.
   linhas = 3 páginas (11 células cada), menu por linha, ‹/› desloca a janela e
   STORE/mover/vincular usam a página da linha. Visão em `localStorage` por
   projeto.
+- **06 resolvida**: SETUP › Funções ganhou a aba **Matrizes** — chips de grupos
+  elegíveis (`GroupInfo.matrix` vindo do engine, geometria + RGB), galeria de
+  scripts com busca e ✓ quando o par grupo × script já existe, prévia a 120 ms
+  com play/pause/fase e parâmetros à direita (`rgbmatrix.*`). **Aplicar** é
+  idempotente (`rgbmatrix.create` reusa a matriz do par; `rgbmatrix.created`
+  diz se criou), com **Rodar agora** e **Vincular célula NN**
+  (`console.set_cell`, prefere a página "Matrizes"). A prévia de um par novo só
+  aparece depois de aplicar: o engine não renderiza script sem função criada.
 - **DnD nativo (correção pós-#03)**: o Tauri precisa de
   `.disable_drag_drop_handler()` (o handler dele engole o `dragstart` interno) e
   a caixa de seleção do `PlaybackGrid` não pode cancelar/capturar o
@@ -76,11 +84,12 @@ grade**. A galeria de RGBMatrix entra no SETUP; no SHOW só se executa.
   timeline, arraste/replace e captura do programmer.
 - [07 Faixas no playback](issues/07-faixas-playback.md) — fase 1 (linha por
   página); fase 2 em "Not yet specified".
+- [06 Galeria de matrizes](issues/06-matrizes-galeria.md) — grupo × animação,
+  `rgbmatrix.create` idempotente, prévia e vínculo à célula.
 
 ## Abertas
 
-- [06 Galeria de matrizes](issues/06-matrizes-galeria.md) — grupo × animação,
-  `rgbmatrix.create`, atalho de salto.
+- (nenhuma — #01–#07 fechadas; fase 2 das faixas em "Not yet specified")
 
 ## Not yet specified
 
@@ -107,5 +116,5 @@ grade**. A galeria de RGBMatrix entra no SETUP; no SHOW só se executa.
   inglês.
 - 05 `open` — não dá para tocar a cue list no editor; captura do programmer
   exige criar cena antes.
-- 06 `open` — matriz = (grupo × script) e o script é imutável após criar; a
-  galeria no SETUP é a tela que falta.
+- 06 resolvida — matriz = (grupo × script); a galeria no SETUP cria/reusa o
+  par. A prévia de um par novo exige Aplicar antes (sem rascunho no engine).

@@ -569,6 +569,16 @@ pub enum Command {
     /// do editor em painel. Reemite `chaser.state` com o lead real.
     #[serde(rename = "chaser.goto")]
     ChaserGoto { id: u32, index: usize },
+    /// Cria a matriz `grupo × script`; reusa uma existente (idempotente).
+    #[serde(rename = "rgbmatrix.create")]
+    RgbMatrixCreate {
+        name: String,
+        group: u32,
+        script: String,
+    },
+    /// Scripts de `--scripts` + matrizes existentes (galeria do SETUP).
+    #[serde(rename = "query.rgbmatrix_scripts")]
+    QueryRgbMatrixScripts,
 }
 
 impl Command {
@@ -597,6 +607,7 @@ impl Command {
                 | Command::QueryConsole
                 | Command::QueryLocate
                 | Command::QuerySceneWizard
+                | Command::QueryRgbMatrixScripts
         )
     }
 
@@ -680,6 +691,8 @@ impl Command {
             Command::QueryFixtures => "query.fixtures",
             Command::QueryPatch => "query.patch",
             Command::QuerySceneWizard => "query.scene_wizard",
+            Command::RgbMatrixCreate { .. } => "rgbmatrix.create",
+            Command::QueryRgbMatrixScripts => "query.rgbmatrix_scripts",
             Command::QueryGroups => "query.groups",
             Command::GroupCreate { .. } => "group.create",
             Command::GroupSetFixtures { .. } => "group.set_fixtures",
@@ -952,6 +965,22 @@ pub enum Event {
         suggested_groups: Vec<SceneWizardGroupInfo>,
         scripts: Vec<String>,
     },
+    /// `query.rgbmatrix_scripts`: scripts disponíveis + matrizes existentes
+    /// (grupo × script) para a galeria do SETUP.
+    #[serde(rename = "rgbmatrix.scripts")]
+    RgbMatrixScripts {
+        scripts: Vec<String>,
+        matrices: Vec<MatrixInfo>,
+    },
+    /// Resultado de `rgbmatrix.create`: `created=false` quando reusou.
+    #[serde(rename = "rgbmatrix.created")]
+    RgbMatrixCreated {
+        id: u32,
+        name: String,
+        group: u32,
+        script: String,
+        created: bool,
+    },
     /// Status real das saídas por universo (issue 18): frames ArtDmx medidos
     /// no host (Hz) e se está transmitindo agora.
     #[serde(rename = "output.state")]
@@ -1101,6 +1130,9 @@ pub struct GroupInfo {
     pub size: GroupSize,
     /// Master dimmer do grupo (runtime; 255 = sem master).
     pub master: u8,
+    /// Geometria + RGB: aceita RGBMatrix animada (galeria de matrizes).
+    #[serde(default)]
+    pub matrix: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -1294,6 +1326,15 @@ pub struct SceneWizardGroupInfo {
 pub struct SceneWizardLookInfo {
     pub category: SceneWizardCategory,
     pub name: String,
+}
+
+/// Matriz já criada no show: grupo × script (galeria do SETUP).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MatrixInfo {
+    pub id: u32,
+    pub name: String,
+    pub group: u32,
+    pub script: String,
 }
 
 /// Página de atributos (feature group) da seleção do programmer.

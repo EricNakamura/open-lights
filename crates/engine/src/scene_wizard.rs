@@ -75,6 +75,12 @@ pub fn inspect(doc: &Doc, groups: &[FixtureGroup], brighten: bool) -> Vec<Wizard
         .collect()
 }
 
+/// Geometria (>1 posição) e RGB: o grupo aceita RGBMatrix animada. Mesma
+/// regra do relatório do wizard, exposta para o `groups.list` (`GroupInfo.matrix`).
+pub fn accepts_matrix(doc: &Doc, group: &FixtureGroup) -> bool {
+    !matrix_looks(doc, group).is_empty()
+}
+
 /// Grupos por região quando o projeto ainda não tem grupos (mesma heurística
 /// do assistente antigo: Palco/Frente/Aéreo/Piso pelo nome da fixture).
 pub fn suggested_groups(doc: &Doc) -> Vec<FixtureGroup> {

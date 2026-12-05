@@ -1,7 +1,7 @@
 # 06 — Galeria de RGBMatrix no SETUP
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: —
 
 ## Relato (QA do Eric, 01/dez/2026)
@@ -54,3 +54,36 @@ SHOW apenas se executa pela grade):
 
 - Trocar a animação in-place (`rgbmatrix.set_algorithm`) — ver "Not yet
   specified" do mapa; executores de matriz dedicados no SHOW.
+
+## Answer
+
+Implementada em `ui/src/setup/functions/MatrixGallery.tsx`, acessível por
+SETUP › Funções › **Matrizes** (aba nova ao lado de Funções; F9 continua
+alternando SHOW ⇄ SETUP).
+
+- **Grupos elegíveis**: chips com geometria e RGB; `GroupInfo.matrix` agora é
+  calculado pelo engine (`scene_wizard::accepts_matrix`), sem inferir por
+  tamanho.
+- **Galeria**: scripts de `--scripts` com busca e ✓/`existe` quando já há
+  matriz daquele grupo com aquele script. Empty state com o mesmo texto do
+  wizard.
+- **Aplicar**: `rgbmatrix.create {name, group, script}` cria ou reusa a matriz
+  do par (idempotente no host, comparando `<FixtureGroup>` e `<Algorithm>`).
+  O evento `rgbmatrix.created` informa `created=false` quando reusou.
+- **Prévia**: `rgbmatrix.preview`/`rgbmatrix.map` a 120 ms, play/pause e fase
+  arrastável; parâmetros à direita (tempo BPM/Batidas, duração, velocidade,
+  modo, ordem, blend, direção, cores 0–4 e propriedades do script).
+- **Ações**: **Rodar agora** (`function.set_status`) e **Vincular célula NN**
+  (`console.set_cell`, preferindo a página "Matrizes").
+- **Protocolo**: `rgbmatrix.create`, `query.rgbmatrix_scripts` →
+  `rgbmatrix.scripts {scripts, matrices}`, `rgbmatrix.created` e
+  `GroupInfo.matrix` (README atualizado).
+
+Limitação honesta: a matriz nova só ganha prévia depois de **Aplicar** — o
+engine não renderiza script/parâmetros sem uma função criada (não há matriz
+"rascunho" no protocolo). Para pares que já existem, a prévia abre na seleção.
+
+Testes: dispatch (criar/reusar, grupo inválido/script vazio, consulta
+read-only), host (create duas vezes sem duplicar + lista de matrizes) e UI
+(acesso SETUP › Funções › Matrizes, elegibilidade, busca, ✓ existente,
+criar/reusar, prévia/fase, Rodar/Vincular e empty state).

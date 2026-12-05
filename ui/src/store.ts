@@ -20,6 +20,8 @@ import type {
   ProgrammerValue,
   RgbMatrixMapEvent,
   RgbMatrixStateEvent,
+  RgbMatrixScriptsEvent,
+  RgbMatrixCreatedEvent,
   EfxStateEvent,
   EfxTrailEvent,
   ChaserStateEvent,
@@ -70,6 +72,10 @@ export interface AppState {
   efxCreated: EfxCreatedEvent | null;
   matrixStates: Record<number, RgbMatrixStateEvent>;
   matrixMaps: Record<number, RgbMatrixMapEvent>;
+  /// Scripts de matriz + matrizes existentes (galeria do SETUP).
+  matrixScripts: RgbMatrixScriptsEvent | null;
+  /// Última matriz criada/reusada (`rgbmatrix.create`).
+  matrixCreated: RgbMatrixCreatedEvent | null;
   fixtures: FixtureInfo[];
   patch: UniversePatchInfo[];
   fixtureDefs: FixtureDefInfo[];
@@ -148,6 +154,8 @@ export const initialState: AppState = {
   efxCreated: null,
   matrixStates: {},
   matrixMaps: {},
+  matrixScripts: null,
+  matrixCreated: null,
   fixtures: [],
   patch: [],
   fixtureDefs: [],
@@ -250,6 +258,8 @@ export function reduce(state: AppState, event: Event): AppState {
               efxTrails: {},
               cueGenerated: null,
               efxCreated: null,
+              matrixScripts: null,
+              matrixCreated: null,
             }
           : {}),
       };
@@ -340,6 +350,10 @@ export function reduce(state: AppState, event: Event): AppState {
       return { ...state, efxCreated: event };
     case "rgbmatrix.map":
       return { ...state, matrixMaps: { ...state.matrixMaps, [event.id]: event } };
+    case "rgbmatrix.scripts":
+      return { ...state, matrixScripts: event };
+    case "rgbmatrix.created":
+      return { ...state, matrixCreated: event };
     case "fixtures.list":
       return { ...state, fixtures: event.fixtures };
     case "groups.list":

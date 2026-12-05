@@ -9,6 +9,7 @@ import { ChaserEditor } from "../../console/modals/ChaserEditor";
 import { EfxEditor } from "../../console/modals/EfxEditor";
 import { SectionHead } from "../../console/SectionHead";
 import { CueGeneratorModal } from "./CueGeneratorModal";
+import { MatrixGallery } from "./MatrixGallery";
 
 type Editor = { kind: "chaser" | "efx"; id: number } | null;
 type CardKind = "CUE" | "EFX" | "SEQ";
@@ -22,6 +23,7 @@ export function FunctionsView({
 }) {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [editor, setEditor] = useState<Editor>(null);
+  const [view, setView] = useState<"functions" | "matrices">("functions");
   const [generatorOpen, setGeneratorOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -76,7 +78,31 @@ export function FunctionsView({
   };
 
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center gap-1 border-b border-line px-4 py-2">
+        {(
+          [
+            ["functions", "Funções"],
+            ["matrices", "Matrizes"],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={view === key}
+            onClick={() => setView(key)}
+            className={`h-7 cursor-pointer rounded px-3 text-[10px] font-medium tracking-[0.08em] uppercase ${
+              view === key ? "bg-edit/20 text-edit" : "text-dim hover:text-muted"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {view === "matrices" ? (
+        <MatrixGallery store={store} client={client} />
+      ) : (
+        <div className="flex min-h-0 flex-1">
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface p-3">
           <input
@@ -213,6 +239,8 @@ export function FunctionsView({
           client={client}
           onClose={() => setGeneratorOpen(false)}
         />
+      )}
+        </div>
       )}
     </div>
   );

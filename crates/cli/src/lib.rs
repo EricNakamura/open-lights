@@ -1153,6 +1153,9 @@ fn run_project_request_with_library(
             }]
         }
         Some(ProjectRequest::SceneWizard) => vec![scene_wizard_report(timer, scripts)],
+        Some(ProjectRequest::RgbMatrixScripts) => {
+            vec![matrix_scripts_event(workspace, scripts)]
+        }
         Some(ProjectRequest::GenerateCueList {
             name,
             groups,
@@ -1650,6 +1653,51 @@ fn apply_edit_with_dirs(
                 }
                 Err(edit_error) => error(edit_error.to_string()),
             }
+        }
+        EditRequest::RgbMatrixCreate {
+            name,
+            group,
+            script,
+        } => {
+            let existing = workspace
+                .engine
+                .functions
+                .iter()
+                .find(|function| {
+                    function.kind == FunctionKind::RgbMatrix
+                        && function
+                            .element
+                            .child("FixtureGroup")
+                            .is_some_and(|element| element.text().trim() == group.to_string())
+                        && function
+                            .element
+                            .child("Algorithm")
+                            .is_some_and(|element| element.text().trim() == script.trim())
+                })
+                .map(|function| function.id());
+            let (id, created) = match existing {
+                Some(id) => (id, false),
+                None => match edit::rgbmatrix_create(workspace, &name, group, &script) {
+                    Ok(id) => (id, true),
+                    Err(edit_error) => return error(edit_error.to_string()),
+                },
+            };
+            timer.reload_matrix(&function_element(workspace, id), scripts);
+            if created {
+                timer.set_project_dirty(true);
+            }
+            vec![
+                functions_list(timer),
+                matrix_state_event(timer, id),
+                matrix_scripts_event(workspace, scripts),
+                Event::RgbMatrixCreated {
+                    id,
+                    name: function_name(workspace, id),
+                    group,
+                    script: script.trim().to_string(),
+                    created,
+                },
+            ]
         }
         EditRequest::VcSetGeometry {
             id,
@@ -2511,6 +2559,9 @@ fn groups_list(timer: &MasterTimer, workspace: &Workspace) -> Event {
             .map(|element| {
                 let mut info = openlights_protocol::dispatch::group_info(element);
                 info.master = timer.group_master(info.id);
+                info.matrix = timer.doc.fixture_group(info.id).is_some_and(|group| {
+                    openlights_engine::scene_wizard::accepts_matrix(&timer.doc, group)
+                });
                 info
             })
             .collect(),
@@ -2678,6 +2729,45 @@ fn scene_wizard_report(timer: &MasterTimer, scripts: &ScriptCache) -> Event {
         groups: existing,
         suggested_groups: suggested,
         scripts: scripts.names(),
+    }
+}
+
+/// Scripts de matriz disponíveis + matrizes existentes (grupo × script).
+fn matrix_scripts_event(workspace: &Workspace, scripts: &ScriptCache) -> Event {
+    use openlights_protocol::schema::MatrixInfo;
+    Event::RgbMatrixScripts {
+        scripts: scripts.names(),
+        matrices: workspace
+            .engine
+            .functions
+            .iter()
+            .filter(|function| function.kind == FunctionKind::RgbMatrix)
+            .filter_map(|function| {
+                let group = function
+                    .element
+                    .child("FixtureGroup")?
+                    .text()
+                    .trim()
+                    .parse()
+                    .ok()?;
+                let script = function
+                    .element
+                    .child("Algorithm")?
+                    .text()
+                    .trim()
+                    .to_string();
+                Some(MatrixInfo {
+                    id: function.id(),
+                    name: function
+                        .element
+                        .attr("Name")
+                        .unwrap_or_default()
+                        .to_string(),
+                    group,
+                    script,
+                })
+            })
+            .collect(),
     }
 }
 
@@ -5162,6 +5252,83 @@ mod tests {
                 .iter()
                 .any(|event| matches!(event, Event::ConsoleList { .. }))
         );
+    }
+
+    /// Galeria de matrizes: create cria `grupo × script` uma vez; repetir reusa.
+    #[test]
+    fn rgbmatrix_create_is_idempotent_and_lists_existing() {
+        let mut workspace = legacy_workspace();
+        let mut defs = FixtureDefCache::new();
+        let scripts = ScriptCache::load_dirs(&[std::path::PathBuf::from("../engine/testdata")]);
+        let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
+        let before = workspace.engine.functions.len();
+
+        let request = || EditRequest::RgbMatrixCreate {
+            name: "MiniLED H · Varredura Lua".into(),
+            group: 0,
+            script: "Varredura Lua".into(),
+        };
+        let events = apply_edit(
+            request(),
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
+        assert_eq!(workspace.engine.functions.len(), before + 1);
+        let created = events
+            .iter()
+            .find_map(|event| match event {
+                Event::RgbMatrixCreated {
+                    id,
+                    name,
+                    group,
+                    script,
+                    created,
+                } => Some((*id, name.clone(), *group, script.clone(), *created)),
+                _ => None,
+            })
+            .expect("rgbmatrix.created");
+        assert!(created.4, "primeira vez cria");
+        assert_eq!(created.2, 0);
+        assert_eq!(created.3, "Varredura Lua");
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::RgbMatrixState { id, .. } if *id == created.0))
+        );
+        let Event::RgbMatrixScripts {
+            matrices,
+            scripts: names,
+        } = matrix_scripts_event(&workspace, &scripts)
+        else {
+            panic!("rgbmatrix.scripts");
+        };
+        assert!(names.contains(&"Varredura Lua".to_string()));
+        assert!(matrices.iter().any(|matrix| matrix.id == created.0
+            && matrix.group == 0
+            && matrix.script == "Varredura Lua"));
+
+        // Repetir a mesma escolha não duplica: reusa a função existente.
+        let events = apply_edit(
+            request(),
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
+        assert_eq!(workspace.engine.functions.len(), before + 1);
+        let (id, reused) = events
+            .iter()
+            .find_map(|event| match event {
+                Event::RgbMatrixCreated { id, created, .. } => Some((*id, *created)),
+                _ => None,
+            })
+            .expect("rgbmatrix.created");
+        assert_eq!(id, created.0);
+        assert!(!reused, "segunda vez reusa");
     }
 
     /// Relatório do wizard: atributos por grupo, matriz e scripts disponíveis.

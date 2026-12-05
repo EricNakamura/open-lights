@@ -59,6 +59,8 @@ pub enum ProjectRequest {
     FixtureDefMeta,
     /// Relatório do wizard de cenas (atributos/scripts do host).
     SceneWizard,
+    /// Scripts de matriz do host + matrizes existentes (galeria do SETUP).
+    RgbMatrixScripts,
     /// Gera cenas + cue list (Matricks) e devolve o relatório de geração.
     GenerateCueList {
         name: String,
@@ -365,6 +367,12 @@ pub enum EditRequest {
         universe: Option<u32>,
         page: Option<u32>,
         slot: Option<u32>,
+    },
+    /// Cria uma RGBMatrix (`grupo × script`); o host reusa uma existente.
+    RgbMatrixCreate {
+        name: String,
+        group: u32,
+        script: String,
     },
 }
 
@@ -1040,6 +1048,9 @@ pub fn apply_command_ctx(
                 .map(|element| {
                     let mut info = group_info(element);
                     info.master = timer.group_master(info.id);
+                    info.matrix = timer.doc.fixture_group(info.id).is_some_and(|group| {
+                        openlights_engine::scene_wizard::accepts_matrix(&timer.doc, group)
+                    });
                     info
                 })
                 .collect();
@@ -1769,6 +1780,26 @@ pub fn apply_command_ctx(
             }
             Err(reason) => error(&mut events, reason),
         },
+        Command::RgbMatrixCreate {
+            name,
+            group,
+            script,
+        } => {
+            if timer.doc.fixture_group(*group).is_none() {
+                error(&mut events, format!("grupo {group} não existe"));
+            } else if script.trim().is_empty() {
+                error(&mut events, "script vazio".into());
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::RgbMatrixCreate {
+                    name: name.clone(),
+                    group: *group,
+                    script: script.clone(),
+                }));
+            }
+        }
+        Command::QueryRgbMatrixScripts => {
+            context.request = Some(ProjectRequest::RgbMatrixScripts);
+        }
     }
     events
 }
@@ -1944,6 +1975,7 @@ pub fn group_info(element: &Element) -> GroupInfo {
             y: group.size.1,
         },
         master: 255,
+        matrix: false,
     }
 }
 
@@ -2791,6 +2823,7 @@ mod tests {
                 fixtures: vec![0, 1],
                 size: GroupSize { x: 3, y: 1 },
                 master: 255,
+                matrix: false,
             }]
         );
 
@@ -4375,6 +4408,70 @@ mod tests {
         assert_eq!((map.0, map.1, map.2.len()), (8, 1, 8));
         // A cor do script (branca) × a onda: primeiro pixel = cinza 219.
         assert_eq!(map.2[0], 0x00DBDBDB);
+    }
+
+    #[test]
+    fn rgbmatrix_create_and_scripts_request() {
+        let workspace = Workspace::load(include_str!("../../engine/testdata/Legacy.qxw")).unwrap();
+        let mut timer = MasterTimer::new(
+            &workspace,
+            &openlights_engine::doc::FixtureDefCache::new(),
+            &ScriptCache::load_dirs(&[std::path::PathBuf::from("../engine/testdata")]),
+        );
+        let mut context = DispatchContext::default();
+
+        // Grupo existente + script: pedido tipado para o host.
+        apply_command_ctx(
+            &Command::RgbMatrixCreate {
+                name: "Piso · Onda".into(),
+                group: 0,
+                script: "Onda Sine Continua".into(),
+            },
+            &mut timer,
+            &mut context,
+            0,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::RgbMatrixCreate {
+                name: "Piso · Onda".into(),
+                group: 0,
+                script: "Onda Sine Continua".into(),
+            }))
+        );
+
+        // Grupo inexistente / script vazio: erro, sem pedido.
+        context.request = None;
+        let events = apply_command_ctx(
+            &Command::RgbMatrixCreate {
+                name: "X".into(),
+                group: 99,
+                script: "Onda Sine Continua".into(),
+            },
+            &mut timer,
+            &mut context,
+            1,
+        );
+        assert!(matches!(events[1], Event::Error { .. }));
+        assert_eq!(context.request, None);
+
+        let events = apply_command_ctx(
+            &Command::RgbMatrixCreate {
+                name: "X".into(),
+                group: 0,
+                script: " ".into(),
+            },
+            &mut timer,
+            &mut context,
+            2,
+        );
+        assert!(matches!(events[1], Event::Error { .. }));
+        assert_eq!(context.request, None);
+
+        // A galeria é read-only e vira pedido ao host.
+        assert!(Command::QueryRgbMatrixScripts.is_read_only());
+        apply_command_ctx(&Command::QueryRgbMatrixScripts, &mut timer, &mut context, 3);
+        assert_eq!(context.request, Some(ProjectRequest::RgbMatrixScripts));
     }
 
     #[test]

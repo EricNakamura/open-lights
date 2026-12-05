@@ -83,6 +83,8 @@ export interface GroupInfo {
   fixtures: number[];
   size: { x: number; y: number };
   master: number;
+  /// Geometria + RGB: aceita RGBMatrix animada (galeria do SETUP).
+  matrix?: boolean;
 }
 
 export interface PaletteInfo {
@@ -348,6 +350,30 @@ export type RgbMatrixMapEvent = {
   pixels: number[];
 };
 
+/// Matriz existente no show: grupo × script (galeria do SETUP).
+export interface MatrixInfo {
+  id: number;
+  name: string;
+  group: number;
+  script: string;
+}
+
+export type RgbMatrixScriptsEvent = {
+  event: "rgbmatrix.scripts";
+  scripts: string[];
+  matrices: MatrixInfo[];
+};
+
+export type RgbMatrixCreatedEvent = {
+  event: "rgbmatrix.created";
+  id: number;
+  name: string;
+  group: number;
+  script: string;
+  /// `false` = reusou a matriz existente do mesmo grupo+script.
+  created: boolean;
+};
+
 export interface UniversePatchInfo {
   universe: number;
   name: string;
@@ -413,6 +439,8 @@ export type Event =
   | SceneStateEvent
   | RgbMatrixStateEvent
   | RgbMatrixMapEvent
+  | RgbMatrixScriptsEvent
+  | RgbMatrixCreatedEvent
   | EfxStateEvent
   | ChaserStateEvent
   | MatricksPreviewEvent
@@ -579,7 +607,9 @@ export type Command =
   | { cmd: "vc.set_caption"; id: number; caption: string }
   | { cmd: "vc.set_function"; id: number; function: number | null }
   | { cmd: "dmxdump.to_scene"; name: string; nonzero_only: boolean; universe?: number; page?: number; slot?: number }
-  | { cmd: "chaser.goto"; id: number; index: number };
+  | { cmd: "chaser.goto"; id: number; index: number }
+  | { cmd: "rgbmatrix.create"; name: string; group: number; script: string }
+  | { cmd: "query.rgbmatrix_scripts" };
 
 export interface ClientHandlers {
   onEvent: (event: Event) => void;

@@ -136,6 +136,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `rgbmatrix.set_speed_multiplier` | `id, multiplier` | Velocidade |
 | `rgbmatrix.set_option` | `id, tag, value` | `<ControlMode>`, `<RunOrder>`, `<Direction>`, `BlendMode` (atributo) |
 | `rgbmatrix.preview` | `id, phase, step?` | Preview do editor por fase |
+| `rgbmatrix.create` | `name, group, script` | Cria a matriz `grupo × script` (SETUP › Funções › Matrizes); reusa a existente do mesmo grupo+script. Reemite `functions.list`, `rgbmatrix.state`, `rgbmatrix.scripts` e `rgbmatrix.created` |
 | `vc.set_geometry` | `id, x, y, width, height` | Geometria do widget |
 | `vc.set_caption` | `id, caption` | Legenda |
 | `vc.set_function` | `id, function?` | Vincula/desvincula a função do widget |
@@ -172,6 +173,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `query.palettes` | — | `palettes.list` |
 | `query.console` | — | `console.list` |
 | `query.scene_wizard` | — | `scene_wizard.state` (atributos reais por grupo + scripts de matriz disponíveis) |
+| `query.rgbmatrix_scripts` | — | `rgbmatrix.scripts` (scripts de `--scripts` + matrizes existentes por grupo × script) |
 | `query.locate` | — | `locate.state` |
 
 ## Eventos (engine → UI)
@@ -216,7 +218,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 
 | Evento | Campos |
 |---|---|
-| `groups.list` | `groups[{id, name, fixtures[], size{x,y}, master}]` |
+| `groups.list` | `groups[{id, name, fixtures[], size{x,y}, master, matrix}]` (`matrix` = geometria + RGB: aceita RGBMatrix animada) |
 | `group.master` | `id, value` |
 | `palettes.list` | `palettes[{id, type, name, value}]` (valor cru; `#rrggbb`/`#rrggbbwwaauv`) |
 | `programmer.state` | `selection[], values[{fixture, channel, value}], origin` (id da cena carregada ou `null`), `active_edit_target` (última cena disparada pelo operador — alvo do UPDATE rápido, E1), `effect` (efeito inline do E7 ou `null`), `blind` (issue 20), `fixture_values[{fixture, dimmer, red, green, blue, white, pan, tilt}]` (valores semânticos do drawer — pan/tilt em graus; `null` = a fixture não tem o canal ou não há valor; issue 30), `attribute_pages[{group, attributes[{attribute, label, unit, values[{fixture, head, value}]}]}]` (páginas por feature group só com os atributos da seleção; `unit` = `degrees`/`percent`) |
@@ -224,6 +226,8 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `console.list` | `pages[{id, name, cells[{slot, function}]}]` (slots 0-based; ausente = célula vazia; `name` é a extensão do wizard, vazio = página numerada), `shortcuts[{key, function}]` (atalhos de teclado do console), `faders[{slot, function, group, mode, value}]` (faders de playback; `function` é `null` em Group Master, `group` só no modo `group`; `value` é runtime) |
 | `console.fader` | `slot, value` (movimento de um fader de playback) |
 | `scene_wizard.state` | `fixtures`, `without_def[]` (sem `.qxf`), `ungrouped[]`, `groups[{id, name, fixtures, looks[{category, name}], matrix, without_def[]}]`, `suggested_groups[]` (quando não há grupos), `scripts[]` (RGBMatrix disponíveis em `--scripts`) |
+| `rgbmatrix.scripts` | `scripts[]` (RGBMatrix em `--scripts`), `matrices[{id, name, group, script}]` (matrizes existentes no show) |
+| `rgbmatrix.created` | `id, name, group, script, created` (`created=false` quando reusou a matriz existente) |
 | `output.state` | `outputs[{universe, transmitting, hz}]` (status real das saídas, ~1 Hz — issue 18) |
 
 ### Patch e monitor
