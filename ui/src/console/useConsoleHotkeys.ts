@@ -4,9 +4,12 @@
 //! progressivo, S = arma STORE, U = UPDATE rápido (Enter confirma/Esc cancela),
 //! B = Blind e Espaço = Tap Tempo (ou GO numa cue list focada).
 //!
-//! Ignora quando o foco está em `<input>`/`<textarea>`/`<select>`/editável, com
-//! modal aberto ou no modo de configuração de teclas. No modo "Atalhos" as
-//! teclas do mapa do usuário vencem (o handler do `Shell` cuida delas).
+//! Ignora quando o foco está num campo de texto de verdade
+//! (`<textarea>`, `<select>`, editável e `<input>` de texto/número), com modal
+//! aberto ou no modo de configuração de teclas. Faders/checkboxes são
+//! controles do console: as teclas continuam valendo com eles focados. No modo
+//! "Atalhos" as teclas do mapa do usuário vencem (o handler do `Shell` cuida
+//! delas).
 
 import { useEffect, useRef, type RefObject } from "react";
 import type { EngineClient } from "../protocol";
@@ -15,12 +18,22 @@ import { tapBpm } from "../lib/tap";
 import type { ConsoleMode, ShortcutMode } from "./ConsoleContext";
 
 const CLEAR_DOUBLE_MS = 500;
+const TEXT_INPUT_TYPES = new Set([
+  "text",
+  "search",
+  "number",
+  "password",
+  "email",
+  "url",
+  "tel",
+]);
 
 function isTypingTarget(target: EventTarget | null): boolean {
   const element = target as HTMLElement | null;
   if (!element) return false;
   const tag = element.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag === "INPUT") return TEXT_INPUT_TYPES.has((element as HTMLInputElement).type);
   return element.isContentEditable;
 }
 
@@ -67,6 +80,8 @@ export function useConsoleHotkeys({
 }) {
   const taps = useRef<number[]>([]);
   const lastClear = useRef(0);
+  // Slots com F1–F8 pressionado; blur/Alt-Tab pode perder o keyup (issue 02).
+  const activeFlashes = useRef(new Set<number>());
 
   useEffect(() => {
     if (!enabled) return;
@@ -79,11 +94,9 @@ export function useConsoleHotkeys({
         event.preventDefault();
         event.stopPropagation();
         if (!event.repeat) {
-          client.send({
-            cmd: "console.fader_flash",
-            slot: Number(flash[1]) - 1,
-            active: true,
-          });
+          const slot = Number(flash[1]) - 1;
+          activeFlashes.current.add(slot);
+          client.send({ cmd: "console.fader_flash", slot, active: true });
         }
         return;
       }
@@ -176,8 +189,9 @@ export function useConsoleHotkeys({
           }
           return;
         case " ": {
-          // Prioridade: cue list focada → GO; botão focado → deixa o botão
-          // ativar (acessibilidade); senão Tap Tempo.
+          // Prioridade: cue list focada → GO. Fora de modal, Espaço é Tap
+          // Tempo mesmo com um controle do console focado (issue 01): o clique
+          // do botão focado não pode desligar a cena/acionar o último controle.
           const active = document.activeElement as HTMLElement | null;
           const cueId =
             active?.dataset.kind === "Chaser" ? Number(active.dataset.functionId) : NaN;
@@ -190,7 +204,13 @@ export function useConsoleHotkeys({
             });
             return;
           }
-          if (active && (active.tagName === "BUTTON" || active.tagName === "A")) return;
+          if (
+            active &&
+            (active.tagName === "BUTTON" || active.tagName === "A") &&
+            active.closest("[data-modal]")
+          ) {
+            return;
+          }
           handle();
           const result = tapBpm(taps.current, performance.now());
           taps.current = result.taps;
@@ -203,17 +223,30 @@ export function useConsoleHotkeys({
       const flash = /^F([1-8])$/.exec(event.key);
       if (!flash) return;
       event.preventDefault();
-      client.send({
-        cmd: "console.fader_flash",
-        slot: Number(flash[1]) - 1,
-        active: false,
-      });
+      const slot = Number(flash[1]) - 1;
+      activeFlashes.current.delete(slot);
+      client.send({ cmd: "console.fader_flash", slot, active: false });
+    };
+    // Release de emergência (issue 02): blur/Alt-Tab não entrega o keyup.
+    const releaseFlashes = () => {
+      for (const slot of activeFlashes.current) {
+        client.send({ cmd: "console.fader_flash", slot, active: false });
+      }
+      activeFlashes.current.clear();
+    };
+    const onVisibility = () => {
+      if (document.hidden) releaseFlashes();
     };
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("blur", releaseFlashes);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      releaseFlashes();
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("keyup", onKeyUp, true);
+      window.removeEventListener("blur", releaseFlashes);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [
     enabled,

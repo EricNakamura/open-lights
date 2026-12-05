@@ -1,7 +1,7 @@
 # 04 · Grand Master salta para o ponto do clique no trilho
 
 Type: task
-Status: needs-triage
+Status: resolved
 Severity: critico
 Effort: S
 
@@ -79,3 +79,12 @@ exatamente no escuro.
 - [ ] Arrastar o thumb continua movendo 0–255 de forma contínua, sem saltos.
 - [ ] Teclado (setas/Home/End) no MASTER continua acessível.
 - [ ] Regressão: pointerdown no trilho vs. no thumb no `show.test.tsx`.
+
+## Answer
+
+Novo `ui/src/console/SliderInput.tsx`: o `<input type="range">` fica só para
+teclado/acessibilidade; o ponteiro só move ao pegar o thumb (captura relativa
+via `setPointerCapture`) e clique no trilho apenas foca. Usado no MASTER
+(`TopBar.tsx`), nos faders de grupo e de playback (`bank/Bank.tsx`). Regressão
+em `ui/src/console/safety.test.tsx`: pointerdown no trilho do MASTER/fader não
+emite, arraste do thumb e `onChange` de teclado emitem.

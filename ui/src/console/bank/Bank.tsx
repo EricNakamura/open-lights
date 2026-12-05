@@ -9,7 +9,7 @@
 //! (sem `FaderConfigModal`) e, com STORE armado, clicar num fader grava o
 //! programmer nele (`console.store_to_fader`).
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   ConsoleFaderInfo,
   ConsoleFaderMode,
@@ -23,6 +23,7 @@ import { FUNCTION_MIME, GROUP_MIME, PALETTE_MIME, dragId, hasDragType } from "..
 import { FaderConfigModal } from "./FaderConfigModal";
 import { ContextMenu, useContextMenu } from "@openlights/context-menu";
 import { useConsole } from "../ConsoleContext";
+import { SliderInput } from "../SliderInput";
 
 const FADER_SLOTS = 8;
 
@@ -382,6 +383,20 @@ function PlaybackFader({
     flashing.current = active;
     client.send({ cmd: "console.fader_flash", slot: fader.slot, active });
   };
+  // Release de emergência (issue 02): Alt-Tab/blur perde o pointerup.
+  useEffect(() => {
+    const release = () => flash(false);
+    const onVisibility = () => {
+      if (document.hidden) release();
+    };
+    window.addEventListener("blur", release);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      release();
+      window.removeEventListener("blur", release);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [client, fader.slot]);
 
   return (
     <div
@@ -434,25 +449,20 @@ function PlaybackFader({
           className={`absolute left-1/2 h-4 w-[26px] -translate-x-1/2 rounded-[3px] border ${grip}`}
           style={{ bottom: `calc(${percent}% - 8px)` }}
         />
-        <input
-          type="range"
-          min={0}
-          max={255}
+        <SliderInput
           value={fader.value}
-          aria-label={`Fader ${fader.slot + 1} ${name} nível`}
-          onChange={(event) =>
-            client.send({
-              cmd: "console.fader_value",
-              slot: fader.slot,
-              value: Number(event.target.value),
-            })
+          label={`Fader ${fader.slot + 1} ${name} nível`}
+          onChange={(value) =>
+            client.send({ cmd: "console.fader_value", slot: fader.slot, value })
           }
+          orientation="vertical"
           style={{ writingMode: "vertical-lr", direction: "rtl" }}
           className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
         />
       </div>
       <button
         type="button"
+        data-console-control
         onPointerDown={(event) => {
           event.preventDefault();
           try {
@@ -591,16 +601,38 @@ function BankFader({
   client: EngineClient;
 }) {
   const previous = useRef(group.master);
+  const flashing = useRef(false);
   const percent = Math.round((group.master / 255) * 100);
   const dim = group.master === 0;
   const set = (value: number) =>
     client.send({ cmd: "group.set_master", id: group.id, value });
 
+  // Um snapshot por gesto (issue 02): o repeat do teclado não regrava 255.
   const flashOn = () => {
+    if (flashing.current) return;
+    flashing.current = true;
     previous.current = group.master;
     set(255);
   };
-  const flashOff = () => set(previous.current);
+  const flashOff = () => {
+    if (!flashing.current) return;
+    flashing.current = false;
+    set(previous.current);
+  };
+  // Release de emergência (issue 02): Alt-Tab/blur perde o keyup/pointerup.
+  useEffect(() => {
+    const release = () => flashOff();
+    const onVisibility = () => {
+      if (document.hidden) release();
+    };
+    window.addEventListener("blur", release);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      release();
+      window.removeEventListener("blur", release);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [client, group.id]);
 
   return (
     <div
@@ -635,27 +667,35 @@ function BankFader({
           }`}
           style={{ bottom: `calc(${percent}% - 8px)` }}
         />
-        <input
-          type="range"
-          min={0}
-          max={255}
+        <SliderInput
           value={group.master}
-          aria-label={`${group.name || `Grupo ${group.id}`} nível`}
-          onChange={(event) => set(Number(event.target.value))}
+          label={`${group.name || `Grupo ${group.id}`} nível`}
+          onChange={set}
+          orientation="vertical"
           style={{ writingMode: "vertical-lr", direction: "rtl" }}
           className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
         />
       </div>
       <button
-        onPointerDown={flashOn}
+        type="button"
+        data-console-control
+        onPointerDown={(event) => {
+          event.preventDefault();
+          try {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          } catch {
+            /* jsdom não implementa */
+          }
+          flashOn();
+        }}
         onPointerUp={flashOff}
         onPointerCancel={flashOff}
         onPointerLeave={flashOff}
         onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            flashOn();
-          }
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          if (event.repeat) return;
+          flashOn();
         }}
         onKeyUp={(event) => {
           if (event.key === "Enter" || event.key === " ") flashOff();

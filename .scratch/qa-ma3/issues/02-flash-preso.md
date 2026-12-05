@@ -1,7 +1,7 @@
 # 02 · Flash e Testar podem ficar presos em 100%
 
 Type: task
-Status: needs-triage
+Status: resolved
 Severity: critico
 Effort: S
 
@@ -128,3 +128,13 @@ para dar um bump, e o grupo fica em cheio.
   libera todos os bumps; a saída volta ao valor anterior.
 - [ ] O toast de “fader não configurado” não vira loop com tecla presa.
 - [ ] Teste de regressão: keydown repetido no grupo + `blur` no meio do gesto.
+
+## Answer
+
+O FLASH de grupo guarda o `previous` uma vez por gesto e ignora `event.repeat`
+(pointerdown com captura também); FLASH de fader (`flashing.current`), F1–F8
+(`activeFlashes`) e o "Testar" do SETUP liberam no `pointerup`/keyup e, como
+rede de segurança, em `window.blur`/`visibilitychange` (hidden), zerando as
+guardas locais para o próximo gesto. Regressão em
+`ui/src/console/safety.test.tsx`: repeat no FLASH de grupo nunca restaura 255,
+blur no meio libera grupo/fader/locate e um novo gesto volta a acender.

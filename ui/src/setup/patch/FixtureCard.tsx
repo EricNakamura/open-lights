@@ -1,7 +1,7 @@
 //! Card de aparelhos patchados (referência quadro 04): unidades agrupadas,
 //! guia de endereçamento físico e painel DIP da unidade selecionada.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { EngineClient } from "../../protocol";
 import { dipOn, dipSummary, formatAddress } from "../../lib/dip";
 import { channelRange, type PatchCard } from "../../lib/patch";
@@ -126,31 +126,7 @@ export function FixtureCard({
                     </span>
                   </span>
                 </button>
-                <button
-                  type="button"
-                  onPointerDown={() =>
-                    client.send({ cmd: "fixture.locate", fixtures: [fixture.id], on: true })
-                  }
-                  onPointerUp={() =>
-                    client.send({ cmd: "fixture.locate", fixtures: [fixture.id], on: false })
-                  }
-                  onPointerLeave={() =>
-                    client.send({ cmd: "fixture.locate", fixtures: [fixture.id], on: false })
-                  }
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter" && event.key !== " ") return;
-                    event.preventDefault();
-                    client.send({ cmd: "fixture.locate", fixtures: [fixture.id], on: true });
-                  }}
-                  onKeyUp={(event) => {
-                    if (event.key !== "Enter" && event.key !== " ") return;
-                    client.send({ cmd: "fixture.locate", fixtures: [fixture.id], on: false });
-                  }}
-                  aria-label={`Testar unidade ${index + 1}`}
-                  className="h-7 w-fit rounded border border-accent/40 px-2 text-[9px] tracking-[0.06em] text-accent uppercase hover:bg-accent/10"
-                >
-                  Testar
-                </button>
+                <TestButton fixture={fixture.id} index={index} client={client} />
               </div>
             ))}
           </div>
@@ -189,5 +165,71 @@ export function FixtureCard({
         </div>
       )}
     </article>
+  );
+}
+
+/// "Testar" segura o locate da unidade (issue 02). O release é garantido no
+/// pointerup, no cancel e numa perda de foco da janela (Alt-Tab) — sem listener
+/// global novo.
+function TestButton({
+  fixture,
+  index,
+  client,
+}: {
+  fixture: number;
+  index: number;
+  client: EngineClient;
+}) {
+  const active = useRef(false);
+  const set = (on: boolean) => {
+    if (active.current === on) return;
+    active.current = on;
+    client.send({ cmd: "fixture.locate", fixtures: [fixture], on });
+  };
+  useEffect(() => {
+    const release = () => set(false);
+    const onVisibility = () => {
+      if (document.hidden) release();
+    };
+    window.addEventListener("blur", release);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      release();
+      window.removeEventListener("blur", release);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [client, fixture]);
+  return (
+    <button
+      type="button"
+      data-console-control
+      onPointerDown={(event) => {
+        event.preventDefault();
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          /* jsdom não implementa */
+        }
+        set(true);
+      }}
+      onPointerUp={() => set(false)}
+      onPointerCancel={() => set(false)}
+      onPointerLeave={() => set(false)}
+      onLostPointerCapture={() => set(false)}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        if (event.repeat) return;
+        set(true);
+      }}
+      onKeyUp={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        set(false);
+      }}
+      aria-label={`Testar unidade ${index + 1}`}
+      className="h-7 w-fit rounded border border-accent/40 px-2 text-[9px] tracking-[0.06em] text-accent uppercase hover:bg-accent/10"
+    >
+      Testar
+    </button>
   );
 }

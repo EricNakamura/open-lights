@@ -197,7 +197,7 @@ export function Shell({
   );
   return (
     <ConsoleContext.Provider value={ui}>
-      <div ref={rootRef} className="flex h-full flex-col bg-app font-ui text-ink">
+      <div ref={rootRef} data-console-control className="flex h-full flex-col bg-app font-ui text-ink">
         <TopBar state={state} client={client} onSetup={onSetup} />
         <div className="flex min-h-0 flex-1">
           <main className="min-h-0 min-w-0 flex-1">{children}</main>

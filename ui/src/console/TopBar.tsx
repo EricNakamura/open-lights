@@ -9,6 +9,7 @@ import type { AppState } from "../store";
 import { NEW_SHOW_FILE, saveProject } from "../projectFiles";
 import { ProjectPathModal } from "../setup/modals/ProjectPathModal";
 import { useConsole } from "./ConsoleContext";
+import { SliderInput } from "./SliderInput";
 
 export function TopBar({
   state,
@@ -221,13 +222,11 @@ function Master({ value, onChange }: { value: number; onChange: (value: number) 
           className="absolute top-1/2 h-[18px] w-[14px] -translate-y-1/2 rounded-[3px] bg-ink"
           style={{ left: `calc(${percent}% - 7px)` }}
         />
-        <input
-          type="range"
-          min={0}
-          max={255}
+        <SliderInput
           value={value}
-          aria-label="Master"
-          onChange={(event) => onChange(Number(event.target.value))}
+          label="Master"
+          onChange={onChange}
+          orientation="horizontal"
           className="absolute inset-0 w-full cursor-pointer opacity-0"
         />
       </div>

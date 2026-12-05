@@ -1,7 +1,7 @@
 # 01 · Atalhos morrem com o foco do último controle; Espaço é sequestrado pelo botão focado
 
 Type: task
-Status: needs-triage
+Status: resolved
 Severity: critico
 Effort: S
 
@@ -106,3 +106,14 @@ o item 2 resolve o Espaço.
 - [ ] Digitar em BPM, tempos, nomes e busca continua bloqueando os verbos.
 - [ ] Regressão coberta em `show.test.tsx`: foco em range + `s`; foco em célula
   rodando + Espaço (sem `function.set_status`).
+
+## Answer
+
+`isTypingTarget` agora bloqueia só `TEXTAREA`/`SELECT`/editável e `INPUT` de
+texto/número; range/checkbox/radio não bloqueiam. Espaço é tratado antes do
+botão focado (cue list continua com prioridade e modal mantém a ativação
+nativa), e a exceção antiga para qualquer `<button>` saiu. O `Shell` marcou a
+raiz do console com `data-console-control`. Regressão em
+`ui/src/console/safety.test.tsx`: range focado + `s`/`1`/F1, célula rodando +
+Espaço (Tap Tempo, sem `function.set_status`), cue list + Espaço e digitação no
+BPM bloqueando.
