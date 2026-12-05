@@ -94,3 +94,13 @@ Cada issue traz um **Cenário de Teste Prático** e um **Aceite** verificável.
 Os gates de UI (`npm --prefix ui test`, `npx tsc -b` em `ui/`) não foram
 rodados porque este lote não altera código; a validação de operação é no app
 real (`./openlights`) com o `Templo 1.qxw`.
+
+## Fechamento (05/dez/2026)
+
+As **13 issues foram resolvidas e integradas no `main`** (4 branches + a #11
+fechada na integração): interação segura (01/02/04/11), overrides/Walk/stream/
+MIDI (03/05/06/13) e semântica (07/08/09/10/12). Gates finais do repo:
+`cargo test --workspace` verde (engine 189, protocol 36, cli 35+2, artnet 32,
+conformance 10, app 1, viewer 6), UI 198, `tsc -b`/build limpos. Mesmo lote
+testado no bundle: o `.app`/`.dmg` abre pelo Finder sem argumentos e conecta o
+engine (ver `docs/distribuicao.md`).

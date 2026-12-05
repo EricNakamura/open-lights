@@ -1,7 +1,7 @@
 # 11 · STORE armado não cancela com Esc e sobrescreve cena sem confirmação
 
 Type: task
-Status: needs-triage
+Status: resolved
 Severity: ergonomia
 Effort: S
 
@@ -81,3 +81,12 @@ armado; o próximo toque numa cena a sobrescreve.
 - [ ] Clique em cena ocupada com STORE armado pede Merge/Overwrite/Cancelar
   (2 toques), como o fader.
 - [ ] Cena não é alterada quando o usuário cancela.
+
+## Answer
+
+Fechada na integração (05/dez/2026): `useConsoleHotkeys` desarma o STORE com
+**Esc** antes de qualquer verbo (LIVE e EDIT) e o LIVE ganhou o banner
+“STORE armado — clique numa célula/fader para gravar · Esc cancela” com botão
+Cancelar. A célula ocupada já pedia **Merge/Overwrite/Cancelar** (feito junto da
+#12, com `programmer.store {mode}`): cancelar não altera a cena. Regressão em
+`ui/src/console/safety.test.tsx` (armar com `S` → banner → `Esc` desarma).

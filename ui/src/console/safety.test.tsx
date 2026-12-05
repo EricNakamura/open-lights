@@ -121,6 +121,17 @@ function pointer(
 }
 
 describe("interação segura · hotkeys (issue 01)", () => {
+  it("STORE armado: Esc desarma e o banner do LIVE some (issue 11)", () => {
+    const { container } = setup();
+    act(() => key(document.body, "s"));
+    expect(button(container, "Store").className).toContain("border-edit");
+    const banner = container.querySelector('[aria-label="STORE armado"]');
+    expect(banner).not.toBeNull();
+    act(() => key(document.body, "Escape"));
+    expect(container.querySelector('[aria-label="STORE armado"]')).toBeNull();
+    expect(button(container, "Store").className).not.toContain("border-edit");
+  });
+
   it("foco no range do MASTER não mata s/1/F1 e Espaço não ativa botão focado", () => {
     const { container, sent } = setup();
     const master = container.querySelector('input[aria-label="Master"]') as HTMLInputElement;

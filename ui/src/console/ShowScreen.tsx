@@ -467,6 +467,24 @@ export function ShowScreen({
             )}
           </div>
         )}
+        {mode === "live" && storeArmed && (
+          <div
+            role="status"
+            aria-label="STORE armado"
+            className="flex shrink-0 items-center gap-2 border-b border-select bg-select/10 px-4 py-1.5"
+          >
+            <span className="text-[10px] tracking-[0.06em] text-select uppercase">
+              STORE armado — clique numa célula/fader para gravar · Esc cancela
+            </span>
+            <button
+              type="button"
+              onClick={() => setStoreArmed(false)}
+              className="ml-auto h-6 cursor-pointer rounded border border-line px-2 text-[9px] font-medium tracking-[0.08em] text-ink-label uppercase hover:border-hover"
+            >
+              Cancelar
+            </button>
+          </div>
+        )}
         {updateArmed && (
           <UpdateBanner
             name={

@@ -109,6 +109,14 @@ export function useConsoleHotkeys({
       const state = store.getSnapshot();
       const key = event.key;
 
+      // STORE armado (issue 11): Esc sempre desarma antes de qualquer verbo.
+      if (storeArmed && key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setStoreArmed(false);
+        return;
+      }
+
       // UPDATE armado: Enter confirma, Esc cancela; o resto não dispara verbos.
       if (updateArmed) {
         if (key === "Enter") {
