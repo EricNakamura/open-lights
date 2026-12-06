@@ -92,3 +92,27 @@ língua e o fader deixa de competir com a Duração.
 - [ ] `reload_console_faders`/reabrir o show recaptura a base do XML atual.
 - [ ] (Se a alternativa) o fader Velocidade de matriz muda a fase, não a duração, e
       o hint reflete isso.
+
+## Answer
+
+Resolvido em 06/dez/2026.
+
+- **Direção**: `apply_speed_factor` agora divide o tempo pelo fator
+  (`duração = base / factor`; o mapa do `speed_factor` virou × de **velocidade**).
+  Fader em 192 (2×) acelera: 818 → 409 ms; em 64 (0,5×) desacelera: 818 → 1636.
+  O teste `console_speed_fader_scales_scene_times` foi atualizado de propósito
+  (fixava o comportamento antigo).
+- **Base**: novo `MasterTimer::refresh_speed_base(id)`, chamado no
+  `reload_matrix`/`reload_scene` (cobre `function.set_speed`), recaptura
+  `base = round(tempo_novo × fator_atual)` de cada fader `Speed` do id sem perder
+  `value`/`touched`. Editar a Duração para 400 com o fader em 2× e movê-lo dá
+  ~400 (não 1636); a base também é recapturada no reload do show.
+- Testes: `speed_fader_2x_halves_duration`,
+  `speed_fader_refreshes_base_after_duration_edit` e o harness
+  `per_function_speed_fader_accelerates_and_refreshes_base`.
+- Limitação conhecida: **qualquer** reload (mesmo de uma edição que não é de
+  tempo, ex.: cor) recarrega os tempos do `.qxw`, então o recorte do fader volta
+  ao valor do arquivo até o próximo movimento (que agora parte da base
+  recapturada). Reprogramar o fader logo depois resolve; separar "edição de
+  tempo" de "outra edição" no `reload_matrix` fica como follow-up se doer na
+  operação.

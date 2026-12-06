@@ -403,6 +403,33 @@ impl RgbMatrix {
         script.rgb_map(size.0 as usize, size.1 as usize, color.packed(), map);
     }
 
+    /// Edição ao vivo (issue 01): copia do template os campos editáveis para um
+    /// run em curso **sem** resetar o motor (`phase`/`step_index`/`elapsed`/
+    /// `time_total` ficam como estão). Reaplica as propriedades no script da
+    /// instância e recalcula cor do passo/delta, como o start faz.
+    pub fn apply_edits_from(&mut self, template: &RgbMatrix, group_size: Option<(u32, u32)>) {
+        self.fade_in = template.fade_in;
+        self.fade_out = template.fade_out;
+        self.duration = template.duration;
+        self.tempo = template.tempo;
+        self.run_order = template.run_order;
+        self.backward = template.backward;
+        self.blend_mode = template.blend_mode;
+        self.control_mode = template.control_mode;
+        self.colors = template.colors;
+        self.properties = template.properties.clone();
+        if let Some(script) = &self.script {
+            for (name, value) in &self.properties {
+                script.set_property(name, value);
+            }
+        }
+        self.calculate_color_delta();
+        if let Some((width, height)) = group_size {
+            self.refresh_steps_count(width, height);
+        }
+        self.update_step_color();
+    }
+
     /// `algorithmStepsCount` (spec §3): `rgbMapStepCount(tamanho do grupo)`.
     pub fn refresh_steps_count(&mut self, width: u32, height: u32) {
         self.steps_count = match &self.script {
@@ -612,11 +639,9 @@ impl RgbMatrix {
             return false;
         }
         // `Beats`: a duração do passo segue o BPM; a fase continua avançando
-        // a cada tick (sem salto por batida).
-        let duration = self.effective_duration(beat_ms);
-        if duration == 0 {
-            return true; // nada: sem fase, sem render
-        }
+        // a cada tick (sem salto por batida). Duração 0 rodava "mudo" para
+        // sempre; 1 tick por passo é o mínimo seguro (issue 13).
+        let duration = self.effective_duration(beat_ms).max(TICK_MS);
         if self.script.is_none() {
             return true; // sem algoritmo (apiVersion 0): segue rodando sem render
         }
@@ -955,6 +980,61 @@ mod tests {
                 b: 255
             }
         );
+    }
+
+    /// B8 (issue 07): sem `<Color Index="0">` a cor inicial é o vermelho do Qt
+    /// (`DEFAULT_START`), não "sem cor" — a UI reflete essa amostra.
+    #[test]
+    fn color0_missing_falls_back_to_qt_red() {
+        let matrix = matrix(
+            "<Function ID=\"4\" Type=\"RGBMatrix\" Name=\"M\"><Speed Duration=\"20\"/><Algorithm Type=\"RGBLua\">Onda Sine Continua</Algorithm><Color Index=\"1\">4278255360</Color></Function>",
+        );
+        assert_eq!(matrix.color_argb(0), Some(0xFFFF_0000));
+        assert_eq!(matrix.start_color(), DEFAULT_START);
+    }
+
+    /// Issue 01: a edição ao vivo copia os campos do template sem reiniciar o
+    /// motor (fase, passo e tempos ficam) e reaplica as propriedades.
+    #[test]
+    fn apply_edits_from_keeps_engine_state() {
+        let mut running = matrix(
+            "<Function ID=\"4\" Type=\"RGBMatrix\" Name=\"M\"><Speed FadeIn=\"550\" FadeOut=\"860\" Duration=\"818\"/><Direction>Forward</Direction><RunOrder>Loop</RunOrder><Algorithm Type=\"RGBLua\">Onda Sine Continua</Algorithm><SpeedMultiplier>0.9</SpeedMultiplier><Color Index=\"0\">4294967295</Color><ControlMode>Dimmer</ControlMode><FixtureGroup>0</FixtureGroup><Property Name=\"resolution\" Value=\"12\"/></Function>",
+        );
+        running.refresh_steps_count(1, 1);
+        running.initialize_direction();
+        running.phase = 0.25;
+        running.step_index = 3;
+        running.elapsed = 100;
+        running.time_total = 50;
+
+        let edited = matrix(
+            "<Function ID=\"4\" Type=\"RGBMatrix\" Name=\"M\"><Speed FadeIn=\"100\" FadeOut=\"60\" Duration=\"4000\"/><Direction>Backward</Direction><RunOrder>PingPong</RunOrder><Algorithm Type=\"RGBLua\">Onda Sine Continua</Algorithm><SpeedMultiplier>2</SpeedMultiplier><Color Index=\"0\">4294901760</Color><ControlMode>White</ControlMode><FixtureGroup>0</FixtureGroup><Property Name=\"resolution\" Value=\"4\"/></Function>",
+        );
+        running.apply_edits_from(&edited, Some((1, 1)));
+
+        assert_eq!(
+            (running.fade_in, running.fade_out, running.duration),
+            (100, 60, 4000)
+        );
+        assert_eq!(running.run_order, RunOrder::PingPong);
+        assert!(running.backward);
+        assert_eq!(running.control_mode, ControlMode::White);
+        assert_eq!(running.color_argb(0), Some(0xFFFF_0000));
+        assert_eq!(running.steps_count(), 4);
+        assert!(
+            running
+                .properties()
+                .iter()
+                .any(|(name, value)| name == "resolution" && value == "4")
+        );
+
+        // O motor fica onde estava.
+        assert_eq!(running.phase(), 0.25);
+        assert_eq!(running.step_index(), 3);
+        assert_eq!(running.elapsed, 100);
+        assert_eq!(running.time_total, 50);
+        // E a cor do passo atual segue as cores novas (não fica a antiga).
+        assert_eq!(running.step_color, Rgb { r: 255, g: 0, b: 0 });
     }
 
     #[test]

@@ -717,6 +717,40 @@ fn fixture_def_meta(fixtures_dir: Option<&str>) -> Event {
     }
 }
 
+/// Ids realmente rodando: `running_ids` ainda lista a entrada com stop pedido
+/// até o `postRun`; o diff de estado usa só as que valem (issue 03).
+fn live_running_ids(timer: &MasterTimer) -> Vec<u32> {
+    timer
+        .running_ids()
+        .into_iter()
+        .filter(|id| timer.is_running(*id))
+        .collect()
+}
+
+/// Diferença de funções rodando entre dois instantes do loop (issue 03): quem
+/// parou sozinho (SingleShot/efêmeras) ou entrou por autostart ganha
+/// `function.state` — só diferenças, sem spam.
+fn running_state_events(before: &[u32], after: &[u32]) -> Vec<Event> {
+    let mut events = Vec::new();
+    for id in before {
+        if !after.contains(id) {
+            events.push(Event::FunctionState {
+                id: *id,
+                running: false,
+            });
+        }
+    }
+    for id in after {
+        if !before.contains(id) {
+            events.push(Event::FunctionState {
+                id: *id,
+                running: true,
+            });
+        }
+    }
+    events
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_loop(
     project: &mut String,
@@ -807,7 +841,15 @@ fn run_loop(
         }
         let tick = clock.next_tick();
         let work_started = std::time::Instant::now();
+        // Issue 03: a mudança que veio de um comando já foi emitida acima (e o
+        // `is_running` da fila já a reflete); o diff depois do tick pega só as
+        // que entraram/saíram sozinhas.
+        let running_before = live_running_ids(&timer);
         let changed = timer.tick(tick.frame_dt_ms.round() as u32);
+        let state_events = running_state_events(&running_before, &live_running_ids(&timer));
+        if !state_events.is_empty() {
+            server.broadcast(&state_events);
+        }
         tick_index += 1;
         // DMX no fio (o patch do .qxw manda no universo); blind congela.
         transmit(&timer, &patched, &changed, &mut controller);
@@ -1633,19 +1675,8 @@ fn apply_edit_with_dirs(
             }
         }
         EditRequest::RgbMatrixSetOption { id, tag, value } => {
-            // `BlendMode` é atributo do `<Function>`; os demais são filhos.
-            let result = if tag == "BlendMode" {
-                match workspace.engine.functions.iter_mut().find(|f| f.id() == id) {
-                    Some(function) => {
-                        edit::set_attr(&mut function.element, "BlendMode", &value);
-                        Ok(())
-                    }
-                    None => Err(edit::EditError::FunctionNotFound(id)),
-                }
-            } else {
-                edit::rgbmatrix_set_option(workspace, id, &tag, &value)
-            };
-            match result {
+            // `BlendMode` também virou atributo dentro do `edit` (B6).
+            match edit::rgbmatrix_set_option(workspace, id, &tag, &value) {
                 Ok(()) => {
                     timer.reload_matrix(&function_element(workspace, id), scripts);
                     timer.set_project_dirty(true);
@@ -3499,6 +3530,7 @@ fn matrix_state_event(timer: &MasterTimer, id: u32) -> Event {
         RunOrder::PingPong => "ping_pong",
         RunOrder::SingleShot => "single_shot",
     };
+    let (paused, effective_speed) = timer.matrix_effective_speed(id).unwrap_or((false, 0.0));
     Event::RgbMatrixState {
         id,
         name: matrix.name.clone(),
@@ -3511,6 +3543,8 @@ fn matrix_state_event(timer: &MasterTimer, id: u32) -> Event {
         }
         .to_string(),
         speed_multiplier: matrix.speed_multiplier,
+        paused,
+        effective_speed,
         blend_mode: blend_mode.to_string(),
         control_mode: control_mode.to_string(),
         fixture_group: matrix.fixture_group,
@@ -5919,5 +5953,43 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Issue 03: um SingleShot que termina sozinho gera **um** `function.state
+    /// running:false` no diff do tick, sem spam — o que o `run_loop` faz.
+    #[test]
+    fn single_shot_stop_emits_one_function_state() {
+        let def =
+            FixtureDef::load(include_str!("../../engine/testdata/Generic-MiniLED.qxf")).unwrap();
+        let mut defs = FixtureDefCache::new();
+        defs.insert(("Generic".to_string(), "MiniLED".to_string()), def);
+        let scripts = ScriptCache::load_dirs(&[std::path::PathBuf::from("../engine/testdata")]);
+        let mut timer = MasterTimer::new(&legacy_workspace(), &defs, &scripts);
+        timer.set_mode(Mode::Operate);
+        timer.start_function(15); // White Pulse: SingleShot 16 × 465 ms
+
+        let mut stops = Vec::new();
+        for _ in 0..500 {
+            let before = live_running_ids(&timer);
+            timer.tick(20);
+            for event in running_state_events(&before, &live_running_ids(&timer)) {
+                if let Event::FunctionState { id, running } = event {
+                    if id == 15 {
+                        stops.push(running);
+                    }
+                }
+            }
+            if !timer.is_running(15) && !live_running_ids(&timer).contains(&15) {
+                break;
+            }
+        }
+        assert_eq!(stops, vec![false], "um único function.state running:false");
+
+        // Depois de parada, ticks seguintes não reemitem nada.
+        for _ in 0..5 {
+            let before = live_running_ids(&timer);
+            timer.tick(20);
+            assert!(running_state_events(&before, &live_running_ids(&timer)).is_empty());
+        }
     }
 }

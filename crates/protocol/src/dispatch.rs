@@ -1550,7 +1550,7 @@ pub fn apply_command_ctx(
             None => error(&mut events, format!("cena {id} não existe")),
         },
         Command::QueryRgbMatrix { id } => match timer.matrix_template(*id) {
-            Some(matrix) => events.push(matrix_state(matrix)),
+            Some(_) => events.push(matrix_state(timer, *id)),
             None => error(&mut events, format!("matriz {id} não existe")),
         },
         Command::QueryEfx { id } => match timer.efx_template(*id) {
@@ -2254,7 +2254,9 @@ pub fn chaser_state_info(timer: &MasterTimer, id: u32) -> Option<Event> {
     })
 }
 
-fn matrix_state(matrix: &openlights_engine::rgbmatrix::RgbMatrix) -> Event {
+fn matrix_state(timer: &MasterTimer, id: u32) -> Event {
+    let matrix = timer.matrix_template(id).expect("matriz consultada existe");
+    let (paused, effective_speed) = timer.matrix_effective_speed(id).unwrap_or((false, 0.0));
     use openlights_engine::chaser::Tempo;
     use openlights_engine::rgbmatrix::{ControlMode, RunOrder};
     use openlights_engine::universe::BlendMode;
@@ -2289,6 +2291,8 @@ fn matrix_state(matrix: &openlights_engine::rgbmatrix::RgbMatrix) -> Event {
         }
         .into(),
         speed_multiplier: matrix.speed_multiplier,
+        paused,
+        effective_speed,
         blend_mode: blend_mode.to_string(),
         control_mode: control_mode.to_string(),
         fixture_group: matrix.fixture_group,
@@ -4424,6 +4428,56 @@ mod tests {
         assert_eq!((map.0, map.1, map.2.len()), (8, 1, 8));
         // A cor do script (branca) × a onda: primeiro pixel = cinza 219.
         assert_eq!(map.2[0], 0x00DBDBDB);
+    }
+
+    /// Issue 04: `rgbmatrix.state` leva a velocidade efetiva e o freeze do
+    /// Speed Master; `speed_multiplier` continua a base editável.
+    #[test]
+    fn rgbmatrix_state_reports_effective_speed_and_pause() {
+        let xml = include_str!("../../engine/testdata/Legacy.qxw").replace(
+            "<Engine>",
+            "<Engine><ConsoleFaders><Fader Slot=\"0\" Mode=\"speed_master\"/></ConsoleFaders>",
+        );
+        let workspace = Workspace::load(&xml).unwrap();
+        let mut timer = MasterTimer::new(
+            &workspace,
+            &openlights_engine::doc::FixtureDefCache::new(),
+            &ScriptCache::load_dirs(&[std::path::PathBuf::from("../engine/testdata")]),
+        );
+        let mut context = DispatchContext::default();
+        timer.tick(20); // lê o master (128)
+
+        let mut state = |timer: &mut MasterTimer| {
+            let events =
+                apply_command_ctx(&Command::QueryRgbMatrix { id: 4 }, timer, &mut context, 0);
+            events
+                .iter()
+                .find_map(|event| match event {
+                    Event::RgbMatrixState {
+                        speed_multiplier,
+                        paused,
+                        effective_speed,
+                        ..
+                    } => Some((*speed_multiplier, *paused, *effective_speed)),
+                    _ => None,
+                })
+                .expect("rgbmatrix.state")
+        };
+
+        let (base, paused, effective) = state(&mut timer);
+        assert_eq!(base, 0.9);
+        assert!(!paused);
+        assert!(
+            (effective - 0.9 * 1.005_45).abs() < 1e-3,
+            "efetivo {effective}"
+        );
+
+        assert!(timer.console_fader_value(0, 0));
+        timer.tick(20);
+        timer.tick(20); // o master é lido no fim do tick anterior
+        let (_, paused, effective) = state(&mut timer);
+        assert!(paused);
+        assert_eq!(effective, 0.0);
     }
 
     #[test]

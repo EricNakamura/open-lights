@@ -449,8 +449,14 @@ fn parse_speed_dial(element: &Element) -> Option<VcSpeedDial> {
     let functions = element
         .children_named("Function")
         .filter_map(|function| {
+            // O fork grava o id como **texto** (`<Function …>4</Function>`); o
+            // editor da VC usava atributo — aceita as duas formas (B1/issue 11).
+            let id = function
+                .attr("ID")
+                .and_then(|value| value.parse().ok())
+                .or_else(|| function.text().trim().parse().ok())?;
             Some(SpeedDialFunction {
-                function: function.attr("ID")?.parse().ok()?,
+                function: id,
                 fade_in: function
                     .attr("FadeIn")
                     .and_then(|value| value.parse().ok())

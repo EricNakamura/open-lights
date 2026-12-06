@@ -73,13 +73,23 @@ visível), por isso o campo no estado é melhor.
 
 ## Answer
 
-Parte UI feita: `paused?: boolean` e `effective_speed?: number` espelhados como
-opcionais no `RgbMatrixStateEvent` (`ui/src/protocol.ts`); galeria e modal mostram
-`→ N,NN× efetivo` ao lado de "Velocidade ×" (campo segue editável com a base) e
-trocam por "congelada (Speed Master 0%)" quando `paused`. Sem os campos (show/
-engine antigo) nada muda. O hint do Speed Master virou "50% ≈ 1× · 100% = 4× ·
-0% congela" (`FaderConfigModal.tsx`).
+Resolvido em 06/dez/2026 (engine + protocolo + host + UI).
 
-Teste em `matrizes-galeria.test.tsx`: degrade sem os campos, `effective_speed: 2`
-mostra "→ 2,00× efetivo" com a base 1, `paused` mostra "congelada (Speed Master
-0%)". Depende de o worker de engine mandar os campos no estado.
+- `rgbmatrix.state` ganhou **`paused: bool`** e **`effective_speed: f64`**;
+  `speed_multiplier` continua a **base** editável (`schema.rs` → `dispatch.rs` →
+  `matrix_state_event` no host → `crates/protocol/README.md`).
+- Preenchimento em `MasterTimer::matrix_effective_speed`: do run quando a matriz
+  está rodando (`paused`/`speed_multiplier` já com base × master por tick) e do
+  template × Speed Master quando parada (0 com o master em 0).
+- UI: `paused?`/`effective_speed?` espelhados como opcionais no membro
+  `rgbmatrix.state` de `ui/src/protocol.ts`; galeria e modal mostram
+  `→ N,NN× efetivo` ao lado de “Velocidade ×” (campo segue editável com a base) e
+  trocam por “congelada (Speed Master 0%)” quando `paused`. Sem os campos
+  (show/engine antigo) nada muda. O hint do Speed Master virou “50% ≈ 1× ·
+  100% = 4× · 0% congela” (`FaderConfigModal.tsx`).
+- Testes: `mastertimer::tests::matrix_effective_speed_comes_from_run_or_template`,
+  `dispatch::tests::rgbmatrix_state_reports_effective_speed_and_pause`,
+  `effective_speed_follows_the_speed_master` (harness) e
+  `matrizes-galeria.test.tsx` (degrade sem os campos, efetivo e congelada).
+- Limitação: o master é lido no fim do tick, então o efetivo reflete o tick
+  anterior (a UI só precisa do próximo evento).

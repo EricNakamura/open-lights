@@ -2356,6 +2356,12 @@ pub fn rgbmatrix_set_option(
         return Err(EditError::Invalid("use function_set_speed".into()));
     }
     let function = function_mut(workspace, id, FunctionKind::RgbMatrix, "matriz")?;
+    // `BlendMode` é atributo do `<Function>` (`rgbmatrix.rs::from_element`), não
+    // filho — o editor antigo gravava um `<BlendMode>` que o motor ignorava (B6).
+    if tag == "BlendMode" {
+        set_attr(&mut function.element, tag, value);
+        return Ok(());
+    }
     let element = &mut function.element;
     let position = element
         .children
@@ -2636,6 +2642,23 @@ mod tests {
             .expect("função")
             .element
             .clone()
+    }
+
+    /// B6/issue 12: `rgbmatrix_set_option(.., "BlendMode", ..)` grava o
+    /// **atributo** (de onde o motor lê), não um filho que ele ignora.
+    #[test]
+    fn rgbmatrix_set_option_blend_mode_sets_attribute() {
+        use crate::rgbmatrix::{RgbMatrix, ScriptCache};
+        use crate::universe::BlendMode;
+
+        let mut workspace = legacy();
+        rgbmatrix_set_option(&mut workspace, 4, "BlendMode", "Normal").unwrap();
+        rgbmatrix_set_option(&mut workspace, 4, "BlendMode", "Subtractive").unwrap();
+        let element = function_element(&workspace, 4);
+        assert_eq!(element.attr("BlendMode"), Some("Subtractive"));
+        assert!(element.child("BlendMode").is_none(), "não pode virar filho");
+        let matrix = RgbMatrix::from_element(&element, &ScriptCache::default()).unwrap();
+        assert_eq!(matrix.blend_mode, BlendMode::Subtractive);
     }
 
     #[test]

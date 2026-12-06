@@ -97,3 +97,23 @@ sem resetar o motor: `fade_in`, `fade_out`, `duration`, `tempo`, `run_order`,
       fica igual ao template para esses campos.
 - [ ] Teste de engine novo cobre os 8 campos acima com a matriz rodando; o WS do
       `ControlMode` (branco→dimmer) muda a saída sem restart.
+
+## Answer
+
+Resolvido em 06/dez/2026.
+
+- `MasterTimer::reload_matrix` agora, depois de trocar o template, sincroniza o
+  run quando o id está em `running` como `RgbMatrix`:
+  `RgbMatrix::apply_edits_from` copia `fade_in`, `fade_out`, `duration`,
+  `tempo`, `run_order`, `backward`, `blend_mode`, `control_mode`, `colors[0..]`
+  (e recalcula `delta`/`step_color` como o start), reaplica as `properties` no
+  script da instância e faz `refresh_steps_count` pelo tamanho do grupo.
+  `phase`, `step_index`, `elapsed` e `time_total` **não** mudam
+  (`initialize_direction` não é chamado). `speed_multiplier`/`paused` seguem por
+  tick (base × Speed Master).
+- Testes: `mastertimer::tests::reload_matrix_applies_edits_to_the_running_matrix`
+  (Duração/Fades/Tempo↔Batidas/Ordem/Direção/Modo/Cor 0/`resolution` ao vivo,
+  fase e passo preservados), `rgbmatrix::tests::apply_edits_from_keeps_engine_state`
+  e os testes 2/3/4/10 do harness atualizados para o comportamento novo.
+- `rgbmatrix.state` continua saindo do template (fonte da UI) e o run fica igual
+  a ele nesses campos — menos as nuances de escala do fader de velocidade (05).

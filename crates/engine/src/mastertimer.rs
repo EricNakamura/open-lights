@@ -163,7 +163,8 @@ fn console_faders_from_workspace(
     faders
 }
 
-/// 0 → 0,25×, 128 → 1×, 192 → 2×, 255 → ~3,94× (mapa exponencial no tempo).
+/// 0 → 0,25×, 128 → 1×, 192 → 2×, 255 → ~3,94× de **velocidade** (o fator
+/// divide o tempo: subir o fader acelera, como o Speed Master).
 fn speed_factor(value: u8) -> f64 {
     2f64.powf((value as f64 - 128.0) / 64.0)
 }
@@ -1534,7 +1535,8 @@ impl MasterTimer {
     }
 
     fn apply_speed_factor(&mut self, id: u32, base: SpeedBase, factor: f64) {
-        let scale = |value: u32| (value as f64 * factor).round().clamp(0.0, u32::MAX as f64) as u32;
+        // O fator é de **velocidade** (issue 05): 2× divide o tempo à metade.
+        let scale = |value: u32| (value as f64 / factor).round().clamp(0.0, u32::MAX as f64) as u32;
         let (fade_in, fade_out, duration) = (
             scale(base.fade_in),
             scale(base.fade_out),
@@ -1569,6 +1571,38 @@ impl MasterTimer {
 
     fn apply_speed_base(&mut self, id: u32, base: SpeedBase) {
         self.apply_speed_factor(id, base, 1.0);
+    }
+
+    /// Issue 05: os tempos da função mudaram (edição) — a base de cada fader de
+    /// velocidade do id passa a ser `novo_tempo × fator_atual` (o mapa aplica
+    /// `tempo / fator`), então o próximo movimento parte do valor editado em vez
+    /// de ressuscitar a base antiga. `value`/`touched` ficam como estão.
+    fn refresh_speed_base(&mut self, id: u32) {
+        let times = self
+            .scene_defs
+            .get(&id)
+            .map(|scene| (scene.fade_in, scene.fade_out, scene.duration))
+            .or_else(|| {
+                self.matrix_defs
+                    .get(&id)
+                    .map(|matrix| (matrix.fade_in, matrix.fade_out, matrix.duration))
+            });
+        let Some((fade_in, fade_out, duration)) = times else {
+            return;
+        };
+        for fader in &mut self.console_faders {
+            if fader.mode != ConsoleFaderMode::Speed || fader.function != id {
+                continue;
+            }
+            let factor = speed_factor(fader.value);
+            let base =
+                |value: u32| (value as f64 * factor).round().clamp(0.0, u32::MAX as f64) as u32;
+            fader.speed_base = Some(SpeedBase {
+                fade_in: base(fade_in),
+                fade_out: base(fade_out),
+                duration: base(duration),
+            });
+        }
     }
 
     /// Temp: crossfade de **todos** os canais da cena alvo sobre a saída atual.
@@ -2302,14 +2336,29 @@ impl MasterTimer {
                     scene.update_values(doc, &values);
                 }
             }
+            self.refresh_speed_base(id);
         }
     }
 
-    /// Recarrega o template de matriz (propriedades/cores/velocidades).
+    /// Recarrega o template de matriz (propriedades/cores/velocidades). Se a
+    /// matriz está rodando, os campos editáveis entram no run **sem** resetar o
+    /// motor (issue 01: fase/passo/elapsed ficam).
     pub fn reload_matrix(&mut self, element: &crate::xml::Element, scripts: &ScriptCache) {
         if let Some(matrix) = RgbMatrix::from_element(element, scripts) {
-            self.remember_function(matrix.id, matrix.name.clone(), "RGBMatrix");
-            self.matrix_defs.insert(matrix.id, matrix);
+            let id = matrix.id;
+            self.remember_function(id, matrix.name.clone(), "RGBMatrix");
+            self.matrix_defs.insert(id, matrix);
+            let group = self.matrix_defs.get(&id).map(|matrix| matrix.fixture_group);
+            let size =
+                group.and_then(|group| self.doc.fixture_group(group).map(|group| group.size));
+            if let Some(running) = self.running.iter_mut().find(|running| running.id == id) {
+                if let RunningFunction::RgbMatrix(run) = &mut running.function {
+                    if let Some(template) = self.matrix_defs.get(&id) {
+                        run.apply_edits_from(template, size);
+                    }
+                }
+            }
+            self.refresh_speed_base(id);
         }
     }
 
@@ -2442,6 +2491,17 @@ impl MasterTimer {
                 RunningFunction::RgbMatrix(matrix) => Some(matrix),
                 _ => None,
             })
+    }
+
+    /// Issue 04: `(paused, velocidade efetiva)` da matriz — do run quando ela
+    /// roda (base × Speed Master, já aplicado por tick) e do template × master
+    /// quando está parada.
+    pub fn matrix_effective_speed(&self, id: u32) -> Option<(bool, f64)> {
+        if let Some(matrix) = self.running_matrix(id) {
+            return Some((matrix.paused, matrix.speed_multiplier));
+        }
+        let base = self.matrix_defs.get(&id)?.speed_multiplier;
+        Some((self.speed_master <= 0.0, base * self.speed_master))
     }
 
     // ── GM / blackout / páginas / panic (spec f11 §5/§6/V6) ────────────────
@@ -2868,7 +2928,7 @@ mod tests {
     }
 
     /// Console: fader de velocidade escala fade/duration do template em runtime
-    /// (0,25×–4×, 128 = 1×), sem editar o `.qxw`.
+    /// (0,25×–4×, 128 = 1×), sem editar o `.qxw`. Issue 05: subir acelera.
     #[test]
     fn console_speed_fader_scales_scene_times() {
         let mut timer = make_timer(
@@ -2876,12 +2936,12 @@ mod tests {
              <ConsoleFaders><Fader Slot=\"0\" Function=\"0\" Mode=\"speed\"/></ConsoleFaders>",
             "",
         );
-        timer.console_fader_value(0, 192); // 2×
+        timer.console_fader_value(0, 192); // 2× de velocidade
         timer.tick(20);
         let scene = timer.scene_template(0).unwrap();
         assert_eq!(
             (scene.fade_in, scene.fade_out, scene.duration),
-            (2000, 1000, 4000)
+            (500, 250, 1000)
         );
 
         timer.console_fader_value(0, 64); // 0,5×
@@ -2889,7 +2949,7 @@ mod tests {
         let scene = timer.scene_template(0).unwrap();
         assert_eq!(
             (scene.fade_in, scene.fade_out, scene.duration),
-            (500, 250, 1000)
+            (2000, 1000, 4000)
         );
     }
 
@@ -3782,5 +3842,260 @@ mod tests {
         timer.tick(20); // a coleção vê os filhos vazios e pede o stop
         timer.tick(20); // postRun da coleção
         assert!(!timer.is_running(30));
+    }
+
+    /// Elemento `<Function>` de um XML do corpus (fonte do `reload_*`).
+    fn function_element(xml: &str, id: u32) -> crate::xml::Element {
+        let workspace = Workspace::load(xml).unwrap();
+        workspace
+            .engine
+            .functions
+            .iter()
+            .find(|function| function.id() == id)
+            .expect("função no corpus")
+            .element
+            .clone()
+    }
+
+    /// Issue 01: com a matriz rodando, Duração/Fades/Tempo/Ordem/Direção/Modo/
+    /// Cor/Propriedade entram no run no tick seguinte e a fase **não** reinicia.
+    #[test]
+    fn reload_matrix_applies_edits_to_the_running_matrix() {
+        use crate::chaser::Tempo;
+        use crate::rgbmatrix::{ControlMode, RunOrder};
+
+        let mut timer = corpus_timer();
+        timer.start_function(4);
+        for _ in 0..5 {
+            timer.tick(20);
+        }
+        let before_phase = timer.running_matrix(4).unwrap().phase();
+        let before_step = timer.running_matrix(4).unwrap().step_index();
+
+        let edited = LEGACY
+            .replace(
+                "<Speed FadeIn=\"550\" FadeOut=\"860\" Duration=\"818\"/>",
+                "<Speed FadeIn=\"550\" FadeOut=\"60\" Duration=\"4000\"/>",
+            )
+            .replace("<RunOrder>Loop</RunOrder>", "<RunOrder>PingPong</RunOrder>")
+            .replace(
+                "<Direction>Forward</Direction>",
+                "<Direction>Backward</Direction>",
+            )
+            .replace(
+                "<Color Index=\"0\">4294967295</Color>",
+                "<Color Index=\"0\">4294901760</Color>",
+            )
+            .replace(
+                "<ControlMode>Dimmer</ControlMode>",
+                "<ControlMode>White</ControlMode>",
+            )
+            .replace(
+                "<Property Name=\"resolution\" Value=\"12\"/>",
+                "<Property Name=\"resolution\" Value=\"4\"/>",
+            );
+        timer.reload_matrix(&function_element(&edited, 4), &scripts());
+
+        {
+            let running = timer.running_matrix(4).unwrap();
+            assert_eq!(running.duration, 4000);
+            assert_eq!((running.fade_in, running.fade_out), (550, 60));
+            assert_eq!(running.tempo, Tempo::Time);
+            assert_eq!(running.run_order, RunOrder::PingPong);
+            assert!(running.backward);
+            assert_eq!(running.control_mode, ControlMode::White);
+            assert_eq!(running.color_argb(0), Some(0xFFFF_0000));
+            assert_eq!(running.steps_count(), 4, "resolution 12 → 4");
+            assert_eq!(running.phase(), before_phase, "a fase não reinicia");
+            assert_eq!(running.step_index(), before_step);
+        }
+        // Tick seguinte: a fase anda com a duração nova (20/4000 × 0.9).
+        let before = timer.running_matrix(4).unwrap().phase();
+        timer.tick(20);
+        let after = timer.running_matrix(4).unwrap().phase();
+        let delta = delta_phase(before, after);
+        assert!((delta - 0.0045).abs() < 1e-9, "delta {delta}");
+
+        // Tempo ao vivo: Beats com BPM 120 → 4000 milésimos de batida = 2000 ms.
+        let beats = edited.replace(
+            "<ControlMode>White</ControlMode>",
+            "<Tempo>Beats</Tempo><ControlMode>White</ControlMode>",
+        );
+        timer.set_bpm(120);
+        timer.reload_matrix(&function_element(&beats, 4), &scripts());
+        assert_eq!(timer.running_matrix(4).unwrap().tempo, Tempo::Beats);
+        let before = timer.running_matrix(4).unwrap().phase();
+        timer.tick(20);
+        let after = timer.running_matrix(4).unwrap().phase();
+        let delta = delta_phase(before, after);
+        assert!((delta - 0.009).abs() < 1e-9, "delta {delta}");
+    }
+
+    /// Issue 04: velocidade efetiva/freeze vêm do run quando roda e do
+    /// template × Speed Master quando está parada.
+    #[test]
+    fn matrix_effective_speed_comes_from_run_or_template() {
+        let xml = LEGACY.replace(
+            "<Engine>",
+            "<Engine><ConsoleFaders><Fader Slot=\"0\" Mode=\"speed_master\"/></ConsoleFaders>",
+        );
+        let workspace = Workspace::load(&xml).unwrap();
+        let mut timer = MasterTimer::new(&workspace, &defs(), &scripts());
+        timer.set_mode(Mode::Operate);
+        timer.tick(20); // lê o master do fader (128 ≈ 1×)
+
+        // Parada: base (0.9) × master (128 ≈ 1,0054).
+        let (paused, speed) = timer.matrix_effective_speed(4).unwrap();
+        assert!(!paused);
+        assert!((speed - 0.9 * 1.005_45).abs() < 1e-3, "speed {speed}");
+
+        // Rodando: o próprio run.
+        timer.start_function(4);
+        timer.tick(20);
+        let (paused, speed) = timer.matrix_effective_speed(4).unwrap();
+        assert!(!paused);
+        assert_eq!(speed, timer.running_matrix(4).unwrap().speed_multiplier);
+
+        // Master em 0: congela (o master é lido no fim do tick anterior).
+        assert!(timer.console_fader_value(0, 0));
+        timer.tick(20);
+        timer.tick(20);
+        assert_eq!(timer.matrix_effective_speed(4), Some((true, 0.0)));
+    }
+
+    /// Issue 05 (a): o fader de velocidade agora **acelera** ao subir, como o
+    /// Speed Master — 2× divide a duração à metade.
+    #[test]
+    fn speed_fader_2x_halves_duration() {
+        let xml = LEGACY.replace(
+            "<Engine>",
+            "<Engine><ConsoleFaders><Fader Slot=\"1\" Function=\"4\" Mode=\"speed\"/></ConsoleFaders>",
+        );
+        let workspace = Workspace::load(&xml).unwrap();
+        let mut timer = MasterTimer::new(&workspace, &defs(), &scripts());
+        timer.set_mode(Mode::Operate);
+        timer.start_function(4);
+        timer.tick(20);
+
+        assert!(timer.console_fader_value(1, 192)); // 2×
+        timer.tick(20);
+        assert_eq!(timer.matrix_template(4).unwrap().duration, 409);
+        let before = timer.running_matrix(4).unwrap().phase();
+        timer.tick(20);
+        let fast = delta_phase(before, timer.running_matrix(4).unwrap().phase());
+
+        assert!(timer.console_fader_value(1, 128)); // 1×
+        timer.tick(20);
+        assert_eq!(timer.matrix_template(4).unwrap().duration, 818);
+        let before = timer.running_matrix(4).unwrap().phase();
+        timer.tick(20);
+        let nominal = delta_phase(before, timer.running_matrix(4).unwrap().phase());
+
+        println!("fader: 2x={fast:.6} 1x={nominal:.6}");
+        assert!(fast / nominal > 1.9, "2× deve acelerar (~dobro)");
+    }
+
+    /// Issue 05 (b): editar a Duração com um fader de velocidade ativo recaptura
+    /// a base; o próximo movimento parte do valor editado, não da base velha.
+    #[test]
+    fn speed_fader_refreshes_base_after_duration_edit() {
+        let xml = LEGACY.replace(
+            "<Engine>",
+            "<Engine><ConsoleFaders><Fader Slot=\"1\" Function=\"4\" Mode=\"speed\"/></ConsoleFaders>",
+        );
+        let workspace = Workspace::load(&xml).unwrap();
+        let mut timer = MasterTimer::new(&workspace, &defs(), &scripts());
+        timer.set_mode(Mode::Operate);
+        timer.tick(20); // fader em 128 (1×)
+
+        let edited = LEGACY.replace(
+            "<Speed FadeIn=\"550\" FadeOut=\"860\" Duration=\"818\"/>",
+            "<Speed FadeIn=\"550\" FadeOut=\"860\" Duration=\"5000\"/>",
+        );
+        timer.reload_matrix(&function_element(&edited, 4), &scripts());
+        assert_eq!(timer.matrix_template(4).unwrap().duration, 5000);
+        // value/touched do fader ficam como estavam.
+        assert_eq!(timer.console_faders()[0].value, 128);
+
+        assert!(timer.console_fader_value(1, 192)); // 2× sobre a base nova
+        timer.tick(20);
+        assert_eq!(
+            timer.matrix_template(4).unwrap().duration,
+            2500,
+            "base recapturada: 5000/2 (a base velha daria 409)"
+        );
+    }
+
+    /// B1/issue 11: o SpeedDial aceita o id em **texto** (formato do `.qxw`).
+    #[test]
+    fn speed_dial_binds_function_by_text_and_legacy() {
+        let timer = make_timer(
+            "",
+            "<SpeedDial ID=\"9\" Caption=\"D\"><Time>818</Time><Function FadeIn=\"0\" FadeOut=\"0\" Duration=\"6\">4</Function></SpeedDial>",
+        );
+        let dial = timer.vc.speed_dial(9).unwrap();
+        assert_eq!(dial.functions.len(), 1);
+        assert_eq!(dial.functions[0].function, 4);
+        assert_eq!(dial.functions[0].duration, 6);
+
+        // O corpus: os três dials da VC passam a ter 1 função.
+        let corpus = corpus_timer();
+        for id in [9, 20, 23] {
+            let dial = corpus.vc.speed_dial(id).unwrap();
+            assert_eq!(dial.functions.len(), 1, "dial {id}");
+        }
+    }
+
+    /// B1: girar o dial da VC muda a duração da matriz **rodando**.
+    #[test]
+    fn speed_dial_scales_running_matrix() {
+        let mut timer = corpus_timer();
+        timer.start_function(4);
+        timer.tick(20);
+        let before = timer.running_matrix(4).unwrap().phase();
+        timer.tick(20);
+        let nominal = delta_phase(before, timer.running_matrix(4).unwrap().phase());
+
+        timer.vc_speeddial_set_value(9, 409); // 818 → 409 ms (2×)
+        assert_eq!(timer.matrix_template(4).unwrap().duration, 409);
+        assert_eq!(timer.running_matrix(4).unwrap().duration, 409);
+        let before = timer.running_matrix(4).unwrap().phase();
+        timer.tick(20);
+        let fast = delta_phase(before, timer.running_matrix(4).unwrap().phase());
+        assert!(fast / nominal > 1.9, "dial: {fast} vs {nominal}");
+    }
+
+    /// B9/issue 13: Duração 0 roda como 1 tick por passo (não fica muda).
+    #[test]
+    fn zero_duration_matrix_advances_every_tick() {
+        let xml = LEGACY.replace(
+            "<Speed FadeIn=\"550\" FadeOut=\"860\" Duration=\"818\"/>",
+            "<Speed FadeIn=\"550\" FadeOut=\"860\" Duration=\"0\"/>",
+        );
+        let workspace = Workspace::load(&xml).unwrap();
+        let mut timer = MasterTimer::new(&workspace, &defs(), &scripts());
+        timer.set_mode(Mode::Operate);
+        timer.start_function(4);
+        timer.tick(20);
+        let first = timer.running_matrix(4).unwrap();
+        assert!(first.phase() > 0.0, "a fase anda com duração 0");
+        let step = first.step_index();
+        timer.tick(20);
+        assert_ne!(
+            timer.running_matrix(4).unwrap().step_index(),
+            step,
+            "cada tick avança um passo (20 ms)"
+        );
+        assert!(timer.is_running(4));
+    }
+}
+
+/// Delta da fase, dando a volta no 1.0 (helpers dos testes de matriz).
+#[cfg(test)]
+fn delta_phase(before: f64, after: f64) -> f64 {
+    if after >= before {
+        after - before
+    } else {
+        after + 1.0 - before
     }
 }

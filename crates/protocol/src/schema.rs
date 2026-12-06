@@ -842,6 +842,10 @@ pub enum Event {
         duration: u32,
         tempo: String,
         speed_multiplier: f64,
+        /// Congelada pelo Speed Master (0%) ou pelo run (issue 04).
+        paused: bool,
+        /// base × Speed Master — 0 com o master em 0.
+        effective_speed: f64,
         blend_mode: String,
         control_mode: String,
         fixture_group: u32,

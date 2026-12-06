@@ -195,3 +195,23 @@ páginas, o `set_cell` cria a página 0 no slot do fill. A prévia (02) segue se
 simular ControlMode/cor de passo — agora declarado na tela.
 
 **#08 continua aberta** (decisão de desenho: não unir galeria e modal agora).
+
+## Correções — lote motor/protocolo/host (06/dez/2026)
+
+Fechadas no worktree `matrizes-fix-engine` (issues com `## Answer`):
+
+| Issue | O que fechou |
+|---|---|
+| **01** | `MasterTimer::reload_matrix` sincroniza o run (`RgbMatrix::apply_edits_from`): Duração, Tempo, Fades, Ordem, Direção, Blend, ControlMode, Cores 0–2, `properties` e `steps_count` ao vivo, sem reiniciar fase/passo. |
+| **05** | FaderVelocidade **acelera ao subir** (`duração = base / fator`) e recaptura a base quando os tempos mudam (`refresh_speed_base` no reload) — a Duração editada não é mais engolida. |
+| **04** | `rgbmatrix.state` ganhou `paused` e `effective_speed` (base × Speed Master; do run quando roda). UI no branch dela. |
+| **03** | **Parte host pronta**: `run_loop` compara o conjunto de funções rodando antes/depois do tick e emite `function.state` só para diferenças (SingleShot para sem clique). A reconciliação de `running` em `functions.list` e o badge da UI ficam com o worker da UI. |
+| **11** | SpeedDial da VC aceita o id em **texto**; dials 9/20/23 do corpus voltam a ter 1 função e mudam a duração da matriz. |
+| **12** | `edit::rgbmatrix_set_option(BlendMode)` grava o **atributo** (round-trip com `RgbMatrix::from_element`); contorno duplicado do host removido. |
+| **13** | Duração 0 roda como 1 tick (20 ms) por passo, em vez de ficar muda para sempre. |
+| B8 | Caracterizado e testado: `colors[0]` ausente → vermelho do Qt (`DEFAULT_START`); a UI reflete isso na issue 07. |
+
+Harness atualizado para o comportamento corrigido: 15/15 verdes
+(`cargo test --manifest-path .scratch/matrizes-qa/harness/Cargo.toml`).
+Gates: `cargo test --workspace` verde (engine 199, protocol 37, cli 36+2,
+artnet 32, conformance 10, app 1, viewer 6), UI 198, `tsc -b` limpo.

@@ -110,30 +110,30 @@ fn speed_multiplier_reaches_the_running_matrix() {
     assert!(new_delta / base_delta > 3.2, "3× deveria triplicar a fase");
 }
 
-/// 2) Duração editada com a matriz RODANDO: só o template muda.
+/// 2) Duração editada com a matriz RODANDO: o run recebe a duração nova no
+/// reload (issue 01) e a fase não reinicia.
 #[test]
-fn duration_edit_does_not_reach_the_running_matrix() {
+fn duration_edit_reaches_the_running_matrix() {
     let mut timer = timer("");
     timer.start_function(4);
     timer.tick(20);
+    let before = timer.running_matrix(4).unwrap().phase();
     let edited = corpus_with("0.9", "100", "");
     timer.reload_matrix(&element(&edited, 4), &scripts());
     assert_eq!(timer.matrix_template(4).unwrap().duration, 100);
-    // Template novo, runtime ainda com 818: a fase anda como antes.
-    let before = timer.running_matrix(4).unwrap().phase();
+    assert_eq!(timer.running_matrix(4).unwrap().duration, 100);
+    assert_eq!(timer.running_matrix(4).unwrap().phase(), before);
     timer.tick(20);
     let running_delta = delta(before, timer.running_matrix(4).unwrap().phase());
-    println!("duração: template=100ms runtime=818ms delta={running_delta:.6}");
-    // 20/818 * 0.9 = 0.022004...
-    assert!((running_delta - 0.022004889975550123).abs() < 1e-9);
-    // E a duração do runtime segue 818.
-    // (campo público)
-    assert_eq!(timer.running_matrix(4).unwrap().duration, 818);
+    println!("duração: template=100ms runtime=100ms delta={running_delta:.6}");
+    // 20/100 * 0.9 = 0.18
+    assert!((running_delta - 0.18).abs() < 1e-9);
 }
 
-/// 3) Tempo/Batidas/BPM na matriz rodando: só o template muda.
+/// 3) Tempo/Batidas/BPM na matriz rodando: o run passa a ler o BPM no tick
+/// seguinte (issue 01) sem reiniciar a fase.
 #[test]
-fn tempo_and_beats_edit_do_not_reach_the_running_matrix() {
+fn tempo_and_beats_edit_reaches_the_running_matrix() {
     let mut timer = timer("");
     timer.start_function(4);
     timer.tick(20);
@@ -141,17 +141,19 @@ fn tempo_and_beats_edit_do_not_reach_the_running_matrix() {
     timer.reload_matrix(&element(&edited, 4), &scripts());
     timer.set_bpm(240);
     assert_eq!(timer.matrix_template(4).unwrap().tempo, openlights_engine::chaser::Tempo::Beats);
-    assert_eq!(timer.running_matrix(4).unwrap().tempo, openlights_engine::chaser::Tempo::Time);
+    assert_eq!(timer.running_matrix(4).unwrap().tempo, openlights_engine::chaser::Tempo::Beats);
     let before = timer.running_matrix(4).unwrap().phase();
     timer.tick(20);
     let running_delta = delta(before, timer.running_matrix(4).unwrap().phase());
-    println!("tempo: runtime delta={running_delta:.6} (ainda 818ms/Time)");
-    assert!((running_delta - 0.022004889975550123).abs() < 1e-9);
+    // 4000 milésimos de batida a 240 BPM = 1000 ms; 20/1000 × 0.9.
+    println!("tempo: runtime delta={running_delta:.6} (Beats a 240 BPM)");
+    assert!((running_delta - 0.018).abs() < 1e-9);
 }
 
-/// 4) Modo/ordem/blend/direção/cor/propriedade editados com a matriz rodando.
+/// 4) Modo/ordem/blend/direção/cor/propriedade editados com a matriz rodando
+/// chegam ao run (issue 01).
 #[test]
-fn performance_options_do_not_reach_the_running_matrix() {
+fn performance_options_reach_the_running_matrix() {
     let mut timer = timer("");
     timer.start_function(4);
     timer.tick(20);
@@ -170,11 +172,10 @@ fn performance_options_do_not_reach_the_running_matrix() {
         running.color_argb(1),
         running.properties()
     );
-    assert_eq!(running.run_order, openlights_engine::rgbmatrix::RunOrder::Loop);
-    assert!(!running.backward);
-    assert_eq!(running.color_argb(1), None);
-    assert!(running.properties().iter().any(|(name, value)| name == "resolution" && value == "12"));
-    // Template (o que a UI mostra) reflete a edição.
+    assert_eq!(running.run_order, openlights_engine::rgbmatrix::RunOrder::PingPong);
+    assert!(running.backward);
+    assert_eq!(running.color_argb(1), Some(0xFFFF_0000));
+    assert!(running.properties().iter().any(|(name, value)| name == "resolution" && value == "24"));
     let template = timer.matrix_template(4).unwrap();
     assert_eq!(template.run_order, openlights_engine::rgbmatrix::RunOrder::PingPong);
     assert!(template.properties().iter().any(|(name, value)| name == "resolution" && value == "24"));
@@ -239,32 +240,33 @@ fn displayed_speed_is_multiplied_by_the_speed_master() {
     assert_eq!(template_speed, 0.9);
 }
 
-/// 7) Fader modo Velocidade (por função) numa matriz: escala a duração, mas a
-/// base capturada no load cospe por cima de uma Duração editada depois.
+/// 7) Fader modo Velocidade (por função) numa matriz: agora acelera ao subir
+/// (2× = metade da duração) e a base é recapturada quando a Duração muda.
 #[test]
-fn per_function_speed_fader_clobbers_a_later_duration_edit() {
+fn per_function_speed_fader_accelerates_and_refreshes_base() {
     let faders = "<ConsoleFaders><Fader Slot=\"1\" Mode=\"speed\" Function=\"4\"/></ConsoleFaders>";
     let mut timer = timer(faders);
     timer.start_function(4);
     timer.tick(20);
     // 128 = 1× (base 818).
     assert_eq!(timer.matrix_template(4).unwrap().duration, 818);
-    // Sobe a 192 (~2×): template e runtime a ~1636 ms.
+    // Sobe a 192 (2×): template e runtime a ~409 ms.
     assert!(timer.console_fader_value(1, 192));
     timer.tick(20);
-    let doubled = timer.matrix_template(4).unwrap().duration;
-    println!("speed fader 192: duration template={doubled} runtime={}", timer.running_matrix(4).unwrap().duration);
-    assert!(doubled > 1500);
+    let halved = timer.matrix_template(4).unwrap().duration;
+    println!("speed fader 192: duration template={halved} runtime={}", timer.running_matrix(4).unwrap().duration);
+    assert_eq!(halved, 409);
+    assert_eq!(timer.running_matrix(4).unwrap().duration, 409);
     // Operador edita a Duração na galeria (818 → 400) com a matriz rodando.
     let edited = corpus_with("0.9", "400", "");
     timer.reload_matrix(&element(&edited, 4), &scripts());
     assert_eq!(timer.matrix_template(4).unwrap().duration, 400);
-    // Próximo movimento do fader de velocidade (mesmo valor 192) volta a base velha.
+    // Próximo movimento do fader parte da base recapturada (400) e não da velha.
     assert!(timer.console_fader_value(1, 193));
     timer.tick(20);
     let after = timer.matrix_template(4).unwrap().duration;
     println!("após editar duração p/ 400 e mexer o fader: duration={after}");
-    assert!(after > 1500, "fader reaplicou a base antiga (818×2) por cima da edição");
+    assert!((after as i64 - 396).abs() <= 2, "base nova (≈400/1,01), não 1636");
 }
 
 /// 8) SingleShot: o engine para sozinho, mas nenhum evento de estado sai do
@@ -298,10 +300,10 @@ fn reload_matrix_keeps_the_running_phase() {
     assert!(next > phase, "a fase deve continuar, não reiniciar");
 }
 
-/// 10) Propriedade nova (que o script ainda não tem) no template: preview
-/// aceita, runtime não.
+/// 10) Propriedade nova (que o script ainda não tem): chega ao template e ao
+/// run (issue 01 reaplica as propriedades no script da instância).
 #[test]
-fn properties_only_reach_the_template() {
+fn properties_reach_the_running_matrix() {
     let mut timer = timer("");
     timer.start_function(4);
     timer.tick(20);
@@ -319,7 +321,7 @@ fn properties_only_reach_the_template() {
         .unwrap()
         .properties()
         .iter()
-        .any(|(name, value)| name == "orientation" && value == "Horizontal"), "runtime fica na propriedade antiga");
+        .any(|(name, value)| name == "orientation" && value == "Vertical"), "runtime recebe a propriedade");
 }
 
 /// 11) Matriz criada em Batidas: o BPM muda ao vivo (a duração efetiva é
@@ -380,4 +382,70 @@ fn colors_2_to_4_have_no_effect_on_the_output() {
         "cor 2/3 não pode aparecer na saída"
     );
     assert!(greens.iter().any(|green| *green > 0), "a interpolação 0→1 acontece");
+}
+
+/// 13) Issue 04: a velocidade efetiva (base × Speed Master) e o freeze vêm do
+/// run quando roda e do template × master quando parada.
+#[test]
+fn effective_speed_follows_the_speed_master() {
+    let faders = "<ConsoleFaders><Fader Slot=\"0\" Mode=\"speed_master\"/></ConsoleFaders>";
+    let mut timer = timer(faders);
+    timer.tick(20); // fader no centro (~1,005×)
+    let (paused, stopped) = timer.matrix_effective_speed(4).unwrap();
+    println!("parada: paused={paused} effective={stopped:.4}");
+    assert!(!paused);
+    assert!((stopped - 0.9 * 1.00545).abs() < 1e-3);
+
+    timer.start_function(4);
+    timer.tick(20);
+    let (_, running) = timer.matrix_effective_speed(4).unwrap();
+    assert_eq!(running, timer.running_matrix(4).unwrap().speed_multiplier);
+
+    assert!(timer.console_fader_value(0, 0));
+    timer.tick(20);
+    timer.tick(20); // o master é lido no fim do tick anterior
+    assert_eq!(timer.matrix_effective_speed(4), Some((true, 0.0)));
+}
+
+/// 14) Issue 13: Duração 0 roda como 1 tick por passo em vez de ficar muda.
+#[test]
+fn zero_duration_matrix_advances_every_tick() {
+    let workspace = Workspace::load(&corpus_with("0.9", "0", "")).unwrap();
+    let mut timer = MasterTimer::new(&workspace, &defs(), &scripts());
+    timer.set_mode(Mode::Operate);
+    timer.start_function(4);
+    timer.tick(20);
+    assert!(timer.running_matrix(4).unwrap().phase() > 0.0);
+    let step = timer.running_matrix(4).unwrap().step_index();
+    timer.tick(20);
+    println!(
+        "duração 0: phase={} step {step} -> {}",
+        timer.running_matrix(4).unwrap().phase(),
+        timer.running_matrix(4).unwrap().step_index()
+    );
+    assert_ne!(timer.running_matrix(4).unwrap().step_index(), step);
+}
+
+/// 15) Issue 11 (B1): o SpeedDial do corpus se liga à matriz pelo id em texto
+/// e girar o dial muda a duração do run.
+#[test]
+fn speed_dial_binds_by_text_and_scales_the_matrix() {
+    let mut timer = timer("");
+    let dial = timer.vc.speed_dial(9).unwrap();
+    println!("dial 9: {} função(ões)", dial.functions.len());
+    assert_eq!(dial.functions.len(), 1);
+    assert_eq!(dial.functions[0].function, 4);
+
+    timer.start_function(4);
+    timer.tick(20);
+    let before = timer.running_matrix(4).unwrap().phase();
+    timer.tick(20);
+    let nominal = delta(before, timer.running_matrix(4).unwrap().phase());
+    timer.vc_speeddial_set_value(9, 409); // 818 → 409 ms
+    assert_eq!(timer.running_matrix(4).unwrap().duration, 409);
+    let before = timer.running_matrix(4).unwrap().phase();
+    timer.tick(20);
+    let fast = delta(before, timer.running_matrix(4).unwrap().phase());
+    println!("dial: nominal={nominal:.6} 409ms={fast:.6}");
+    assert!(fast / nominal > 1.9);
 }
