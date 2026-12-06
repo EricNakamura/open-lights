@@ -178,3 +178,20 @@ desta tela:
   **Size Master** (não se aplica a matriz; só EFX).
 - Comportamento do **modal aberto durante troca de projeto** (se ele fecha ou não);
   testei só a galeria montada, que fica presa.
+
+## Correção — lote UI (06/dez/2026)
+
+Fechadas as issues de **UI**: **02** (prévia fiel ao tempo), **03 parte UI**
+(`functions.list` reconcilia `running`; o evento de stop do host é do worker de
+engine), **04 parte UI** (`paused`/`effective_speed` opcionais no estado, efetivo
+e "congelada" na tela, hint do Speed Master), **06** (re-query na troca de
+projeto e cache de matriz limpo), **07** (só cores 0–1, cor 0 nula = vermelho
+padrão), **09** (trocar Tempo converte a Duração) e **10** (`freeCell` no slot do
+fill, aviso de "já está", página Matrizes preferida).
+
+Limitação registrada na 10: a página **"Matrizes" nomeada** não é criada porque
+`console.add_page` não aceita nome (Rust/protocolo com o worker de engine); sem
+páginas, o `set_cell` cria a página 0 no slot do fill. A prévia (02) segue sem
+simular ControlMode/cor de passo — agora declarado na tela.
+
+**#08 continua aberta** (decisão de desenho: não unir galeria e modal agora).

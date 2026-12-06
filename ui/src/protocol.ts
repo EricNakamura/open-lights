@@ -228,6 +228,10 @@ export type RgbMatrixStateEvent = {
   backward: boolean;
   colors: ColorInfo[];
   properties: PropertyInfo[];
+  /// Speed Master (issue 04): `paused` = master em 0%; `effective_speed` = base
+  /// × master. Opcionais: shows/engines antigos não mandam (degrada ao nominal).
+  paused?: boolean;
+  effective_speed?: number;
 };
 
 export interface EfxFixtureInfo {

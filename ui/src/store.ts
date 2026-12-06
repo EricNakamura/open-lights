@@ -260,6 +260,8 @@ export function reduce(state: AppState, event: Event): AppState {
               efxCreated: null,
               matrixScripts: null,
               matrixCreated: null,
+              matrixStates: {},
+              matrixMaps: {},
             }
           : {}),
       };
@@ -281,10 +283,13 @@ export function reduce(state: AppState, event: Event): AppState {
         widgets: event.widgets,
       };
     case "functions.list":
-      // Cenas apagadas não deixam estado órfão no cache (item 8, issue 38).
+      // Cenas apagadas não deixam estado órfão no cache (item 8, issue 38) e o
+      // `running` vem do engine — reconcilia o badge (issue 03: SingleShot
+      // termina sozinho sem `function.state`).
       return {
         ...state,
         functions: event.functions,
+        running: new Set(event.functions.filter((fn) => fn.running).map((fn) => fn.id)),
         sceneStates: Object.fromEntries(
           Object.entries(state.sceneStates).filter(([id]) =>
             event.functions.some((fn) => fn.id === Number(id)),

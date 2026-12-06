@@ -9,6 +9,7 @@ import { AppStore } from "../../store";
 import { NumberField, Select } from "../../console/modals/fields";
 import { consoleSlots } from "../../console/grid/slots";
 import { TOTAL } from "../../console/grid/constants";
+import { convertDuration, previewStep, speedNote } from "../../console/matrixPreview";
 import { SectionHead } from "../../console/SectionHead";
 
 const TEMPO_OPTIONS: [string, string][] = [
@@ -39,26 +40,49 @@ const DIRECTION_OPTIONS: [string, string][] = [
   ["Backward", "Trás"],
 ];
 
-type Binding = { page: number; slot: number; pageName: string };
+type Binding = { page: number; slot: number; pageName: string; already: boolean };
 
-/// Primeira célula livre, preferindo a página "Matrizes" (mesmo destino do
-/// wizard de cenas). Sem página, usa o próximo slot sequencial da página 0.
+function pageLabel(
+  pages: { id: number; name: string }[],
+  index: number,
+): string {
+  return pages[index].name || `Página ${index + 1}`;
+}
+
+/// Primeira célula livre na ordem do fill, preferindo a página "Matrizes"
+/// (mesmo destino do wizard de cenas). Se a função já aparece na grade —
+/// inclusive pelo fill — devolve onde está, para o vínculo não pular célula
+/// (issue 10).
 function freeCell(
   functions: { id: number; name: string; kind: string; running: boolean }[],
   pages: { id: number; name: string; cells: { slot: number; function: number }[] }[],
+  functionId: number | null,
 ): Binding | null {
   if (pages.length === 0) {
+    // shortcut: sem página, o vínculo cria a página 0 sem nome — `console.add_page`
+    // não aceita nome; nomear quando o protocolo expuser `name`.
+    const visible = functionId === null ? -1 : functions.findIndex((fn) => fn.id === functionId);
+    if (visible >= 0 && visible < TOTAL) {
+      return { page: 0, slot: visible, pageName: "Página 1", already: true };
+    }
     return functions.length < TOTAL
-      ? { page: 0, slot: functions.length, pageName: "Página 1" }
+      ? { page: 0, slot: functions.length, pageName: "Página 1", already: false }
       : null;
   }
   const preferred = pages.findIndex((page) => page.name.toLowerCase() === "matrizes");
   const order = preferred >= 0 ? [preferred, ...pages.map((_, index) => index).filter((index) => index !== preferred)] : pages.map((_, index) => index);
+  if (functionId !== null) {
+    for (const index of order) {
+      const slot = consoleSlots(functions, pages, index).findIndex((fn) => fn?.id === functionId);
+      if (slot >= 0) {
+        return { page: pages[index].id, slot, pageName: pageLabel(pages, index), already: true };
+      }
+    }
+  }
   for (const index of order) {
     const free = consoleSlots(functions, pages, index).findIndex((fn) => fn === undefined);
     if (free >= 0) {
-      const page = pages[index];
-      return { page: page.id, slot: free, pageName: page.name || `Página ${index + 1}` };
+      return { page: pages[index].id, slot: free, pageName: pageLabel(pages, index), already: false };
     }
   }
   return null;
@@ -92,13 +116,14 @@ export function MatrixGallery({
   const scripts = (catalog?.scripts ?? []).filter(
     (name) => !query || name.toLowerCase().includes(query),
   );
-  const target = freeCell(state.functions, state.consolePages);
+  const target = freeCell(state.functions, state.consolePages, selected);
   const running = selected !== null && state.running.has(selected);
 
   useEffect(() => {
     store.update((current) => ({ ...current, matrixCreated: null }));
+    setSelected(null);
     client.send({ cmd: "query.rgbmatrix_scripts" });
-  }, [client, store]);
+  }, [client, store, state.projectPath]);
 
   // Grupo + script escolhidos: se já existe matriz do par, ela vira a prévia.
   useEffect(() => {
@@ -128,12 +153,18 @@ export function MatrixGallery({
     store.update((current) => ({ ...current, matrixCreated: null }));
   }, [state.matrixCreated, store]);
 
-  // Preview animado a 120 ms, como o editor clássico.
+  // Preview a 120 ms com o passo do tempo efetivo (issue 02): Velocidade,
+  // Duração, Tempo e BPM mudam o ritmo na hora; Duração 0 não anima.
   useEffect(() => {
     if (selected === null || !matrix || !playing) return;
     const id = selected;
     const timer = setInterval(() => {
-      const phase = ((store.getSnapshot().matrixMaps[id]?.phase ?? 0) + 0.03) % 1;
+      const snapshot = store.getSnapshot();
+      const current = snapshot.matrixStates[id];
+      if (!current) return;
+      const step = previewStep(current, snapshot.bpm);
+      if (step <= 0) return;
+      const phase = ((snapshot.matrixMaps[id]?.phase ?? 0) + step) % 1;
       client.send({ cmd: "rgbmatrix.preview", id, phase });
     }, 120);
     return () => clearInterval(timer);
@@ -176,8 +207,11 @@ export function MatrixGallery({
   const bind = () => {
     if (selected === null || !target) return;
     client.send({ cmd: "console.set_cell", page: target.page, slot: target.slot, function: selected });
+    const cell = String(target.slot + 1).padStart(2, "0");
     setNotice(
-      `«${matrix?.name ?? `Matriz ${selected}`}» vinculada à célula ${String(target.slot + 1).padStart(2, "0")} (${target.pageName}).`,
+      target.already
+        ? `«${matrix?.name ?? `Matriz ${selected}`}» já está na célula ${cell} (${target.pageName}): vínculo fixado.`
+        : `«${matrix?.name ?? `Matriz ${selected}`}» fixada na célula ${cell} (${target.pageName}).`,
     );
   };
 
@@ -370,6 +404,10 @@ export function MatrixGallery({
                   {map ? `${map.width}×${map.height}` : "sem preview"}
                 </span>
               </div>
+              <p className="text-[9px] leading-snug text-dim">
+                prévia do mapa do script · ControlMode e cor de passo não são simulados
+                {matrix.duration <= 0 ? " · Duração 0: prévia parada" : ""}
+              </p>
 
               <section className="flex flex-col gap-2">
                 <p className="text-[9px] tracking-[0.08em] text-muted uppercase">Tempo</p>
@@ -378,13 +416,19 @@ export function MatrixGallery({
                     label="Tempo"
                     value={matrix.tempo}
                     options={TEMPO_OPTIONS}
-                    onChange={(value) =>
-                      client.send({ cmd: "rgbmatrix.set_property", id: matrix.id, name: "tempo", value })
-                    }
+                    onChange={(value) => {
+                      const next = value as "Time" | "Beats";
+                      if (next === matrix.tempo) return;
+                      const duration = convertDuration(matrix.duration, matrix.tempo, next, state.bpm);
+                      client.send({ cmd: "rgbmatrix.set_property", id: matrix.id, name: "tempo", value: next });
+                      client.send({ cmd: "function.set_speed", id: matrix.id, duration });
+                    }}
                   />
-                  <span className="self-end pb-1 font-mono text-[9px] text-dim">
-                    BPM {state.bpm || 120}
-                  </span>
+                  {matrix.tempo === "Beats" && (
+                    <span className="self-end pb-1 font-mono text-[9px] text-dim">
+                      BPM {state.bpm || 120}
+                    </span>
+                  )}
                   <NumberField
                     label="Duração"
                     suffix={matrix.tempo === "Beats" ? "batidas" : "ms"}
@@ -409,6 +453,11 @@ export function MatrixGallery({
                       client.send({ cmd: "rgbmatrix.set_speed_multiplier", id: matrix.id, multiplier: value })
                     }
                   />
+                  {speedNote(matrix) && (
+                    <span className="self-end pb-1 font-mono text-[9px] text-dim">
+                      {speedNote(matrix)}
+                    </span>
+                  )}
                 </div>
               </section>
 
@@ -443,9 +492,14 @@ export function MatrixGallery({
               </section>
 
               <section className="flex flex-col gap-1.5">
-                <p className="text-[9px] tracking-[0.08em] text-muted uppercase">Cores 0–4</p>
+                <p className="text-[9px] tracking-[0.08em] text-muted uppercase">Cores 0–1</p>
+                <p className="text-[9px] leading-snug text-dim">
+                  só início e fim entram na animação; 2–4 não são usadas pelos scripts atuais
+                </p>
                 <div className="flex flex-wrap gap-2">
-                  {matrix.colors.map((color) => (
+                  {matrix.colors
+                    .filter((color) => color.index <= 1)
+                    .map((color) => (
                     <div
                       key={color.index}
                       className="flex items-center gap-1.5 rounded border border-line bg-control px-1.5 py-1"
@@ -454,9 +508,18 @@ export function MatrixGallery({
                       <input
                         type="color"
                         aria-label={`Cor ${color.index}`}
+                        title={
+                          color.argb === null
+                            ? color.index === 0
+                              ? "cor 0 removida: o script usa o vermelho padrão"
+                              : "cor 1 removida: o script fica sem cor final"
+                            : undefined
+                        }
                         value={
                           color.argb === null
-                            ? "#000000"
+                            ? color.index === 0
+                              ? "#ff0000"
+                              : "#000000"
                             : `#${(color.argb & 0xffffff).toString(16).padStart(6, "0")}`
                         }
                         onChange={(event) =>
@@ -468,13 +531,17 @@ export function MatrixGallery({
                           })
                         }
                         className={`h-5 w-8 cursor-pointer rounded border border-line bg-field ${
-                          color.argb === null ? "opacity-40" : ""
+                          color.argb === null && color.index !== 0 ? "opacity-40" : ""
                         }`}
                       />
                       <button
                         type="button"
                         aria-label={`Remover cor ${color.index}`}
-                        title="remover cor (volta a inválida, como no fork)"
+                        title={
+                          color.index === 0
+                            ? "remover cor 0 (o script usa o vermelho padrão)"
+                            : "remover cor 1 (sem cor final)"
+                        }
                         onClick={() =>
                           client.send({ cmd: "rgbmatrix.set_color", id: matrix.id, index: color.index, argb: null })
                         }
@@ -517,11 +584,15 @@ export function MatrixGallery({
             type="button"
             disabled={selected === null || !target}
             onClick={bind}
-            title={target ? `${target.pageName} · célula ${String(target.slot + 1).padStart(2, "0")}` : "sem célula livre no console"}
+            title={
+              target
+                ? `${target.pageName} · célula ${String(target.slot + 1).padStart(2, "0")}${target.already ? " (já aparece aqui pelo fill)" : ""}`
+                : "sem célula livre no console"
+            }
             className="h-7 flex-1 cursor-pointer rounded border border-accent/60 bg-accent/10 px-2 text-[9px] font-medium tracking-[0.08em] text-accent uppercase hover:bg-accent/20 disabled:cursor-not-allowed disabled:border-line disabled:text-dim"
           >
             {target
-              ? `Vincular célula ${String(target.slot + 1).padStart(2, "0")}`
+              ? `${target.already ? "Já na" : "Vincular"} célula ${String(target.slot + 1).padStart(2, "0")}`
               : "Sem célula livre"}
           </button>
         </footer>

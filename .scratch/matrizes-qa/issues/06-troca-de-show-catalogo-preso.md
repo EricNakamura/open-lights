@@ -1,7 +1,7 @@
 # 06 · Abrir/Novo show com a aba Matrizes aberta: catálogo preso em "lendo…" e estado da matriz do show anterior
 
 Type: task
-Status: needs-triage
+Status: resolved
 Severity: ergonomia
 Effort: S
 
@@ -72,3 +72,16 @@ Evidência:
       store: `matrixStates` vazio após a troca).
 - [ ] O modal do SHOW consulta `query.rgbmatrix` ao abrir, mesmo com id presente no
       cache antigo.
+
+## Answer
+
+`ConsoleApp` inclui `query.rgbmatrix_scripts` na re-consulta da troca de projeto;
+o reducer de `state` com caminho novo limpa `matrixStates`/`matrixMaps` (junto de
+`matrixScripts`); a galeria reenvia `query.rgbmatrix_scripts` quando
+`projectPath` muda (e zera a seleção), e o `MatrixEditor` volta a consultar
+`query.rgbmatrix` sempre que o estado daquele id não está no cache — como o cache
+é limpo na troca, cobre o show novo de id repetido.
+
+Teste em `matrizes-galeria.test.tsx`: com catálogo e matriz na tela, aplica
+`state` de `/tmp/outro.qxw`, confere a query nova, o cache vazio e a volta do
+catálogo (sem ficar em "lendo…"). `store.test.ts` cobre a limpeza dos caches.

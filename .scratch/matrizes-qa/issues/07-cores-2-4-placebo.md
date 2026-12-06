@@ -1,7 +1,7 @@
 # 07 · Cores 2–4 não têm efeito com os scripts do show (só 0→1 interpola)
 
 Type: task
-Status: needs-triage
+Status: resolved
 Severity: sugestao
 Effort: S
 
@@ -70,3 +70,17 @@ cores.
       motivo); o estado devolve o mesmo conjunto.
 - [ ] Um script apiVersion 3 (se aparecer) continua podendo usar as 5.
 - [ ] Nenhuma cor deixa de ser persistida (`<Color Index>` preservado no save).
+
+## Answer
+
+Galeria e modal renderizam só as cores **0 e 1**, com a nota "só início e fim
+entram na animação; 2–4 não são usadas pelos scripts atuais". A cor 0 removida
+mostra o vermelho padrão na amostra (sem opacidade) e o tooltip diz "usa o
+vermelho padrão"; a cor 1 removida fica apagada e avisa "sem cor final". O estado
+e a persistência seguem intocados (o engine continua guardando todos os
+`<Color Index>`).
+
+Teste em `matrizes-galeria.test.tsx`: estado com 5 cores → só `Cor 0`/`Cor 1` no
+DOM, `Cor 2` ausente, valor da cor 0 nula em `#ff0000` e tooltip com "vermelho
+padrão". Um script apiVersion 3 continua usando as 5 no engine (a UI não oferece
+os slots 2–4 porque nenhum script atual os usa).

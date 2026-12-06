@@ -52,7 +52,10 @@ function setup({
     frames: [],
     project: { path: "", dirty: false },
   });
-  store.apply({ event: "functions.list", functions: FUNCTIONS });
+  store.apply({
+    event: "functions.list",
+    functions: FUNCTIONS.map((fn) => (fn.id === 10 ? { ...fn, running } : fn)),
+  });
   if (values.length > 0) {
     store.apply({
       event: "programmer.state",

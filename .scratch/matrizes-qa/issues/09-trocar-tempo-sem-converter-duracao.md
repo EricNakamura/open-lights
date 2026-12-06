@@ -1,7 +1,7 @@
 # 09 · Trocar Tempo (Tempo ⇄ Batidas) não converte a Duração: 1000 ms vira 1 batida
 
 Type: task
-Status: needs-triage
+Status: resolved
 Severity: sugestao
 Effort: S
 
@@ -71,3 +71,14 @@ um aviso "o número é reinterpretado" ao lado do select, mas converter é o cor
 - [ ] Trocar Batidas→Tempo faz o inverso, com BPM 0 caindo em 120.
 - [ ] Teste de UI: o clique no select emite `rgbmatrix.set_property` **e**
       `function.set_speed` com o valor convertido.
+
+## Answer
+
+Os dois seletores de Tempo (galeria e modal) convertem a Duração pelo BPM do
+store (0 → 120) e mandam 2 comandos no mesmo gesto: `rgbmatrix.set_property
+{tempo}` e `function.set_speed {duration}`. Time→Beats: `round(ms × BPM / 60)`;
+Beats→Time: `round(duration × 60 / BPM)` (`convertDuration` em
+`ui/src/console/matrixPreview.ts`).
+
+Teste em `matrizes-galeria.test.tsx`: 1000 ms @120 → `duration: 2000` e o inverso
+volta a 1000, conferindo os dois comandos em cada troca.

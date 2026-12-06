@@ -1,7 +1,7 @@
 # 04 · Speed Master: o valor efetivo da matriz não aparece e 0% congela sem aviso
 
 Type: task
-Status: needs-triage
+Status: resolved
 Severity: ergonomia
 Effort: S
 
@@ -70,3 +70,16 @@ visível), por isso o campo no estado é melhor.
 - [ ] Com o master em 50%, o valor efetivo exibido é o nominal × ~1×.
 - [ ] Teste de engine: `rgbmatrix.state` reflete `paused`/efetivo com o master 0 e
       volta ao nominal quando o master retorna.
+
+## Answer
+
+Parte UI feita: `paused?: boolean` e `effective_speed?: number` espelhados como
+opcionais no `RgbMatrixStateEvent` (`ui/src/protocol.ts`); galeria e modal mostram
+`→ N,NN× efetivo` ao lado de "Velocidade ×" (campo segue editável com a base) e
+trocam por "congelada (Speed Master 0%)" quando `paused`. Sem os campos (show/
+engine antigo) nada muda. O hint do Speed Master virou "50% ≈ 1× · 100% = 4× ·
+0% congela" (`FaderConfigModal.tsx`).
+
+Teste em `matrizes-galeria.test.tsx`: degrade sem os campos, `effective_speed: 2`
+mostra "→ 2,00× efetivo" com a base 1, `paused` mostra "congelada (Speed Master
+0%)". Depende de o worker de engine mandar os campos no estado.

@@ -1,7 +1,7 @@
 # 02 · A prévia da matriz roda em 4 s fixos: Velocidade, Duração, BPM e Direção não respondem nela
 
 Type: task
-Status: needs-triage
+Status: resolved
 Severity: ergonomia
 Effort: S
 
@@ -84,3 +84,18 @@ no futuro (o engine já aceita).
 - [ ] Duração 0 não anima (ou o controle fica desabilitado com explicação).
 - [ ] A tela diz que a prévia é o mapa do script e que ControlMode/cor de passo
       não são simulados.
+
+## Answer
+
+Galeria e modal calculam o passo pelo tempo efetivo (`ui/src/console/matrixPreview.ts`):
+`effective_ms` = Batidas `max(1, round(duration/1000 × 60000/(BPM||120)))` ou Tempo
+`max(1, duration)`, passo = `(120/effective_ms) × speed_multiplier` clampado em
+0,25. O timer lê o snapshot do store, então Velocidade/Duração/Tempo/BPM reagem no
+tick seguinte; Duração 0 não envia preview e a tela avisa "prévia parada". BPM só
+aparece em Batidas e o canvas ganhou a copy "prévia do mapa do script ·
+ControlMode e cor de passo não são simulados".
+
+Testes em `ui/src/setup/functions/matrizes-galeria.test.tsx` com timers falsos:
+1000 ms → 0,12/tick; 2× → 0,24; 1 batida a 120 BPM → 0,24; a 240 BPM → clamp
+0,25; Duração 0 → nenhum preview novo. Limitação: o engine ainda desenha um passo
+do script (não a cor do instante) e ignora ControlMode — agora declarado na tela.

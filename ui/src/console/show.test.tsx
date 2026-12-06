@@ -2002,6 +2002,25 @@ describe("SHOW · LIVE (S1)", () => {
     key("s", bpm);
     expect(sent).toEqual([]);
   });
+
+  it("functions.list apaga o badge de rodando quando o SingleShot termina (issue 03)", () => {
+    const { container, store } = setup();
+    const cell = () =>
+      container.querySelector('[aria-label="Função 02 PISCO A"]') as HTMLElement;
+    expect(cell().dataset.running).toBe("true");
+
+    act(() =>
+      store.apply({
+        event: "functions.list",
+        functions: [
+          { id: 0, name: "ABERTURA", kind: "Scene", running: false },
+          { id: 4, name: "PISCO A", kind: "RGBMatrix", running: false },
+        ],
+      }),
+    );
+    expect(cell().dataset.running).toBe("false");
+    expect(cell().title).toContain("parada");
+  });
 });
 
 describe("SHOW · drag-and-drop × seleção em caixa", () => {

@@ -36,7 +36,7 @@ const MODES: { value: ConsoleFaderMode; label: string; hint: string }[] = [
   {
     value: "speed_master",
     label: "Speed Master",
-    hint: "Escala a velocidade de todos os EFX/Chaser/RGBMatrix (50% = 1×, 0% = freeze).",
+    hint: "Escala a velocidade de todos os EFX/Chaser/RGBMatrix (50% ≈ 1× · 100% = 4× · 0% congela).",
   },
   {
     value: "size_master",

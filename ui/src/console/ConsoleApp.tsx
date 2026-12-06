@@ -46,6 +46,7 @@ export function ConsoleApp({
       "query.palettes",
       "query.console",
       "query.locate",
+      "query.rgbmatrix_scripts",
     ] as const) {
       client.send({ cmd });
     }

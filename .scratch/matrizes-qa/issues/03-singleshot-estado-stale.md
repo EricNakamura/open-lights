@@ -1,7 +1,7 @@
 # 03 · SingleShot termina sozinho sem evento: célula e galeria continuam dizendo "rodando"
 
 Type: task
-Status: needs-triage
+Status: resolved
 Severity: ergonomia
 Effort: S
 
@@ -76,3 +76,15 @@ Qualquer `functions.list` (create, save, delete) passa a corrigir o badge.
       recebe `function.state {running:false}` uma vez (sem spam).
 - [ ] `functions.list` reconcilia `running` (teste de store).
 - [ ] Cenas/EFX que param sozinhos ganham o mesmo tratamento (não regride).
+
+## Answer
+
+Parte UI feita: o reducer de `functions.list` (`ui/src/store.ts`) agora adota
+`running = new Set(functions.filter(fn => fn.running).map(fn => fn.id))`, então
+qualquer lista do engine (create/save/delete, query) corrige o badge sem clique.
+A parte do host (emitir `function.state` no stop do SingleShot) fica com o worker
+de engine; até lá o badge corrige no próximo `functions.list`.
+
+Testes: `store.test.ts` (reconcilia true/false e descarta id ausente) e
+`console/show.test.tsx` (célula da matriz deixa `data-running="true"` e o title
+vira "parada" quando a lista chega com `running:false`).

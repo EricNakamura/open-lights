@@ -89,4 +89,69 @@ describe("store", () => {
     );
     expect(state.channels?.values[1]).toBe(20);
   });
+
+  it("functions.list reconcilia o running do engine (issue 03)", () => {
+    const running = reduce(
+      { ...initialState, running: new Set([9]) },
+      {
+        event: "functions.list",
+        functions: [
+          { id: 4, name: "SingleShot", kind: "RGBMatrix", running: false },
+          { id: 5, name: "Loop", kind: "RGBMatrix", running: true },
+        ],
+      },
+    );
+    expect(running.running.has(4)).toBe(false);
+    expect(running.running.has(5)).toBe(true);
+    expect(running.running.has(9)).toBe(false);
+  });
+
+  it("troca de projeto limpa o estado das matrizes (issue 06)", () => {
+    const matrix = {
+      event: "rgbmatrix.state" as const,
+      id: 4,
+      name: "Piso · Onda",
+      fade_in: 0,
+      fade_out: 0,
+      duration: 1000,
+      tempo: "Time" as const,
+      speed_multiplier: 1,
+      blend_mode: "normal" as const,
+      control_mode: "rgb" as const,
+      fixture_group: 0,
+      run_order: "loop" as const,
+      backward: false,
+      colors: [],
+      properties: [],
+    };
+    let state = reduce(initialState, matrix);
+    state = reduce(state, {
+      event: "rgbmatrix.map",
+      id: 4,
+      phase: 0.5,
+      width: 1,
+      height: 1,
+      pixels: [0],
+    });
+    expect(state.matrixStates[4]).toBeDefined();
+    state = reduce(state, {
+      event: "state",
+      mode: "operate",
+      blackout: false,
+      grandmaster: 255,
+      global_transition_ms: 0,
+      blind: false,
+      bpm: 0,
+      universes: 1,
+      running: [],
+      buttons: [],
+      sliders: [],
+      speed_dials: [],
+      frames: [],
+      project: { path: "/tmp/outro.qxw", dirty: false },
+    });
+    expect(state.matrixStates).toEqual({});
+    expect(state.matrixMaps).toEqual({});
+    expect(state.matrixScripts).toBeNull();
+  });
 });

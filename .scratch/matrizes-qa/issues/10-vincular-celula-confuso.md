@@ -1,7 +1,7 @@
 # 10 · "Aplicar"/"Vincular célula": o vínculo já está na grade, não cria página "Matrizes" e salta uma célula
 
 Type: task
-Status: needs-triage
+Status: resolved
 Severity: sugestao
 Effort: S
 
@@ -77,3 +77,20 @@ descarta, como o wizard já assume).
 - [ ] Com páginas existentes, a galeria prefere a "Matrizes"; sem ela, cria/vincular
       numa página nova em vez de misturar com a página 0 (ou explica a escolha).
 - [ ] O vínculo continua sobrevivendo a salvar/reabrir (teste WS/host já existe).
+
+## Answer
+
+`freeCell` (`MatrixGallery.tsx`) agora devolve o slot **consistente com o fill**:
+se a matriz já aparece na grade (inclusive pelo fill da página 0, ou numa página
+com vínculo), o alvo é a própria posição — o botão vira "Já na célula NN" e o
+aviso diz "já está na célula NN: vínculo fixado", sem pular célula. A página
+"Matrizes" continua preferida quando existe; o vínculo é um único
+`console.set_cell` idempotente.
+
+Testes em `matrizes-galeria.test.tsx`: com página e fill (matriz no slot 01 →
+fixa 01, não 02), sem páginas (fixa o slot em que já aparece) e com duas páginas
+(matriz fora da grade → prefere "Matrizes", página 1).
+
+Limitação: a página **"Matrizes" nomeada** não é criada — `console.add_page` não
+aceita nome (Rust/protocolo é do outro worker). Sem páginas, o `set_cell` cria a
+página 0 no slot do fill; nomear quando o protocolo expuser `name`.

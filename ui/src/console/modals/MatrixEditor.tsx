@@ -8,6 +8,7 @@ import type { EngineClient } from "../../protocol";
 import { Modal } from "../../setup/modals/Modal";
 import { AppStore } from "../../store";
 import { SpeedInput } from "../SpeedInput";
+import { convertDuration, previewStep, speedNote } from "../matrixPreview";
 
 export function MatrixEditor({
   id,
@@ -26,17 +27,22 @@ export function MatrixEditor({
   const [playing, setPlaying] = useState(true);
   const canvas = useRef<HTMLCanvasElement>(null);
 
-  // Estado da matriz (o `rgbmatrix.state` fica cacheado no store).
+  // Estado da matriz (o `rgbmatrix.state` fica cacheado no store). Sem cache
+  // — inclusive depois de trocar de projeto — consulta de novo (issue 06).
   useEffect(() => {
     if (!matrix) client.send({ cmd: "query.rgbmatrix", id });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, client]);
+  }, [id, client, matrix]);
 
-  // Preview animado: pede a fase seguinte a cada 120 ms (como o editor clássico).
+  // Preview a 120 ms com o passo do tempo efetivo (issue 02).
   useEffect(() => {
     if (!matrix || !playing) return;
     const timer = setInterval(() => {
-      const phase = ((store.getSnapshot().matrixMaps[id]?.phase ?? 0) + 0.03) % 1;
+      const snapshot = store.getSnapshot();
+      const current = snapshot.matrixStates[id];
+      if (!current) return;
+      const step = previewStep(current, snapshot.bpm);
+      if (step <= 0) return;
+      const phase = ((snapshot.matrixMaps[id]?.phase ?? 0) + step) % 1;
       client.send({ cmd: "rgbmatrix.preview", id, phase });
     }, 120);
     return () => clearInterval(timer);
@@ -114,6 +120,9 @@ export function MatrixEditor({
                 client.send({ cmd: "rgbmatrix.set_speed_multiplier", id, multiplier })
               }
             />
+            {speedNote(matrix) && (
+              <span className="self-end pb-1 font-mono text-[9px] text-dim">{speedNote(matrix)}</span>
+            )}
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-2">
             <Select
@@ -160,51 +169,80 @@ export function MatrixEditor({
                 { value: "Time", label: "Tempo" },
                 { value: "Beats", label: "Batidas" },
               ]}
-              onChange={(tempo) =>
-                client.send({ cmd: "rgbmatrix.set_property", id, name: "tempo", value: tempo })
-              }
+              onChange={(tempo) => {
+                const next = tempo as "Time" | "Beats";
+                if (next === matrix.tempo) return;
+                const duration = convertDuration(matrix.duration, matrix.tempo, next, state.bpm);
+                client.send({ cmd: "rgbmatrix.set_property", id, name: "tempo", value: next });
+                client.send({ cmd: "function.set_speed", id, duration });
+              }}
             />
+            {matrix.tempo === "Beats" && (
+              <span className="self-end pb-1 font-mono text-[9px] text-dim">
+                BPM {state.bpm || 120}
+              </span>
+            )}
           </div>
-          <div className="flex flex-wrap gap-2">
-            {matrix.colors.map((color) => (
-              <div
-                key={color.index}
-                className="flex items-center gap-1.5 rounded border border-line bg-control px-1.5 py-1"
-              >
-                <span className="font-mono text-[9px] text-dim">cor {color.index}</span>
-                <input
-                  type="color"
-                  aria-label={`Cor ${color.index}`}
-                  value={
-                    color.argb === null
-                      ? "#000000"
-                      : `#${(color.argb & 0xffffff).toString(16).padStart(6, "0")}`
-                  }
-                  onChange={(event) =>
-                    client.send({
-                      cmd: "rgbmatrix.set_color",
-                      id,
-                      index: color.index,
-                      argb: 0xff000000 + parseInt(event.target.value.slice(1), 16),
-                    })
-                  }
-                  className={`h-5 w-8 cursor-pointer rounded border border-line bg-field ${
-                    color.argb === null ? "opacity-40" : ""
-                  }`}
-                />
-                <button
-                  type="button"
-                  aria-label={`Remover cor ${color.index}`}
-                  title="remover cor (volta a inválida, como no fork)"
-                  onClick={() =>
-                    client.send({ cmd: "rgbmatrix.set_color", id, index: color.index, argb: null })
-                  }
-                  className="h-5 w-5 cursor-pointer rounded text-[11px] text-dim hover:bg-surface hover:text-ink"
+          <div className="flex flex-col gap-1">
+            <p className="text-[9px] leading-snug text-dim">
+              Cores 0–1: só início e fim entram na animação; 2–4 não são usadas pelos scripts atuais
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {matrix.colors
+                .filter((color) => color.index <= 1)
+                .map((color) => (
+                <div
+                  key={color.index}
+                  className="flex items-center gap-1.5 rounded border border-line bg-control px-1.5 py-1"
                 >
-                  ×
-                </button>
-              </div>
-            ))}
+                  <span className="font-mono text-[9px] text-dim">cor {color.index}</span>
+                  <input
+                    type="color"
+                    aria-label={`Cor ${color.index}`}
+                    title={
+                      color.argb === null
+                        ? color.index === 0
+                          ? "cor 0 removida: o script usa o vermelho padrão"
+                          : "cor 1 removida: o script fica sem cor final"
+                        : undefined
+                    }
+                    value={
+                      color.argb === null
+                        ? color.index === 0
+                          ? "#ff0000"
+                          : "#000000"
+                        : `#${(color.argb & 0xffffff).toString(16).padStart(6, "0")}`
+                    }
+                    onChange={(event) =>
+                      client.send({
+                        cmd: "rgbmatrix.set_color",
+                        id,
+                        index: color.index,
+                        argb: 0xff000000 + parseInt(event.target.value.slice(1), 16),
+                      })
+                    }
+                    className={`h-5 w-8 cursor-pointer rounded border border-line bg-field ${
+                      color.argb === null && color.index !== 0 ? "opacity-40" : ""
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    aria-label={`Remover cor ${color.index}`}
+                    title={
+                      color.index === 0
+                        ? "remover cor 0 (o script usa o vermelho padrão)"
+                        : "remover cor 1 (sem cor final)"
+                    }
+                    onClick={() =>
+                      client.send({ cmd: "rgbmatrix.set_color", id, index: color.index, argb: null })
+                    }
+                    className="h-5 w-5 cursor-pointer rounded text-[11px] text-dim hover:bg-surface hover:text-ink"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
           {matrix.properties.length > 0 && (
             <div className="flex flex-wrap gap-x-4 gap-y-2">
