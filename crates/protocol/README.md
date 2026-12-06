@@ -201,7 +201,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | `functions.list` | `functions[{id, name, kind, running}]` |
 | `function.state` | `id, running` |
 | `scene.state` | `id, name, fade_in, fade_out, duration, values[{fixture, channel, value}]` |
-| `rgbmatrix.state` | `id, name, fade_in, fade_out, duration, tempo, speed_multiplier, paused, effective_speed, blend_mode, control_mode, fixture_group, run_order, backward, colors[], properties[]` |
+| `rgbmatrix.state` | `id, name, fade_in, fade_out, duration, tempo, speed_multiplier, paused, effective_speed, blend_mode, control_mode, fixture_group, run_order, backward, colors[], properties[{name, value, kind, values}]` |
 | `efx.state` | `id, name, algorithm, width, height, rotation, start_offset, is_relative, fade_in, fade_out, duration, tempo, direction, run_order, propagation, x_offset, y_offset, x_frequency, y_frequency, x_phase, y_phase, fixtures[{fixture, head, mode, direction, start_offset}]` |
 | `chaser.state` | `id, name, fade_in, fade_out, duration, fade_in_mode, fade_out_mode, duration_mode, direction, run_order, tempo, lead, steps[{scene, name, fade_in, hold, fade_out}]` |
 | `matricks.preview` | `steps[levels[fixture]]` (0–255 por fixture original, um vetor por passo) |

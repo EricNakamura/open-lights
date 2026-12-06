@@ -10,6 +10,7 @@ import { NumberField, Select } from "../../console/modals/fields";
 import { consoleSlots } from "../../console/grid/slots";
 import { TOTAL } from "../../console/grid/constants";
 import { convertDuration, previewStep, speedNote } from "../../console/matrixPreview";
+import { MatrixPropertyInput } from "../../console/MatrixPropertyInput";
 import { SectionHead } from "../../console/SectionHead";
 
 const TEMPO_OPTIONS: [string, string][] = [
@@ -153,20 +154,25 @@ export function MatrixGallery({
     store.update((current) => ({ ...current, matrixCreated: null }));
   }, [state.matrixCreated, store]);
 
-  // Preview a 120 ms com o passo do tempo efetivo (issue 02): Velocidade,
-  // Duração, Tempo e BPM mudam o ritmo na hora; Duração 0 não anima.
+  // Preview a 50 ms com o tempo real decorrido (issue 02): Velocidade,
+  // Duração, Tempo/BPM e Speed Master mudam o ritmo na hora; Duração 0 ou
+  // congelada não animam. 50 ms ≈ 20 fps, mais perto dos 50 Hz do palco.
   useEffect(() => {
     if (selected === null || !matrix || !playing) return;
     const id = selected;
+    let previous = Date.now();
     const timer = setInterval(() => {
+      const now = Date.now();
+      const elapsed = now - previous;
+      previous = now;
       const snapshot = store.getSnapshot();
       const current = snapshot.matrixStates[id];
       if (!current) return;
-      const step = previewStep(current, snapshot.bpm);
+      const step = previewStep(current, snapshot.bpm, elapsed);
       if (step <= 0) return;
       const phase = ((snapshot.matrixMaps[id]?.phase ?? 0) + step) % 1;
       client.send({ cmd: "rgbmatrix.preview", id, phase });
-    }, 120);
+    }, 50);
     return () => clearInterval(timer);
   }, [client, selected, matrix, playing, store]);
 
@@ -566,8 +572,8 @@ export function MatrixGallery({
                         className="flex items-center gap-2 text-[9px] tracking-[0.08em] text-dim uppercase"
                       >
                         <span className="min-w-0 flex-1 truncate">{entry.name}</span>
-                        <PropertyInput
-                          value={entry.value}
+                        <MatrixPropertyInput
+                          property={entry}
                           onCommit={(value) => property(entry.name, value)}
                         />
                       </label>
@@ -613,20 +619,3 @@ function runOrder(value: string): string {
   return value === "ping_pong" ? "PingPong" : value === "single_shot" ? "SingleShot" : "Loop";
 }
 
-/// Propriedade do script Lua (ex.: `M1`, `Angle`), commit no blur.
-function PropertyInput({ value, onCommit }: { value: string; onCommit: (value: string) => void }) {
-  const [local, setLocal] = useState(value);
-  useEffect(() => setLocal(value), [value]);
-  return (
-    <input
-      aria-label="Valor da propriedade"
-      value={local}
-      onChange={(event) => setLocal(event.target.value)}
-      onBlur={() => local !== value && onCommit(local)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" && local !== value) onCommit(local);
-      }}
-      className="h-6 w-[120px] rounded border border-line bg-field px-1 font-mono text-[10px] text-ink"
-    />
-  );
-}
