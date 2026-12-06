@@ -14,7 +14,7 @@ Blocked by: —
 
 ## Achado (QA de interface, 26/nov/2026 — verificado)
 
-`engine.save_project` existe no protocolo e no host (`ui/src/protocol.ts:196`, `crates/cli/src/lib.rs:344-356` grava o `.qxw` e limpa o dirty), mas **nenhum componente do app o envia** — grep em `ui/src` só acha a definição do tipo (o texto do editor clássico em quarentena é o único lugar que menciona salvar). O app Tauri (`crates/app/src/main.rs`) não tem autosave, e o host não salva ao encerrar.
+`engine.save_project` existe no protocolo e no host (`ui/src/protocol.ts:196`, `apps/cli/src/lib.rs:344-356` grava o `.qxw` e limpa o dirty), mas **nenhum componente do app o envia** — grep em `ui/src` só acha a definição do tipo (o texto do editor clássico em quarentena é o único lugar que menciona salvar). O app Tauri (`apps/desktop/src/main.rs`) não tem autosave, e o host não salva ao encerrar.
 
 Consequência: STORE, UPDATE, patch, grupos, paletas, console — **tudo se perde ao fechar o app**. O header do SETUP só mostra a barrinha "Projeto alterado" (`ui/src/setup/SetupHeader.tsx:41`), sem ação; "← Voltar ao show" (`:27-32`) e o fechamento da janela não avisam.
 
@@ -30,4 +30,4 @@ Consequência: STORE, UPDATE, patch, grupos, paletas, console — **tudo se perd
 - Sair com dirty pede confirmação.
 - Testes de UI: botão emite `engine.save_project`; dirty controla o estado do botão.
 
-Refs: `crates/protocol/README.md` (`engine.save_project`), `issues/10-s5-limpeza-aceite.md`.
+Refs: `packages/protocol/README.md` (`engine.save_project`), `issues/10-s5-limpeza-aceite.md`.

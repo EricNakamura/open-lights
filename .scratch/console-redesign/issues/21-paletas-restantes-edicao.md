@@ -8,7 +8,7 @@ Blocked by: —
 
 - **Decisões do Eric**: Só **Zoom** entra (Position3D é mira 3D com a matriz do monitor — fora do v1); edição de paletas vive no **menu de contexto do pool do console**.
 - **Mudou**: `values_from_fixtures` resolve **Zoom** (`Value` float 0–255 truncado, com fanning como Dimmer, no primeiro canal `Group::Beam` — `palette.rs`, teste novo). Edição de paletas: comandos `palette.create/rename/set_value/delete` no protocolo/dispatch/host/engine (`edit.rs`, reemitem `palettes.list`); `Pools.tsx` ganhou menu nas cores/posições (Editar…/Apagar), formulário inline nome+valor e `+` no cabeçalho; apagar em 2 toques nas posições.
-- **Arquivos**: `crates/engine/src/palette.rs`/`edit.rs` (+testes), `crates/protocol/src/schema.rs`/`dispatch.rs` (+teste), `crates/cli/src/lib.rs` (`palettes_list`), `crates/protocol/README.md`, `ui/src/protocol.ts`, `ui/src/console/pools/Pools.tsx`, `ui/src/console/ShowScreen.tsx`, `ui/src/console/show.test.tsx`.
+- **Arquivos**: `packages/engine/src/palette.rs`/`edit.rs` (+testes), `packages/protocol/src/schema.rs`/`dispatch.rs` (+teste), `apps/cli/src/lib.rs` (`palettes_list`), `packages/protocol/README.md`, `ui/src/protocol.ts`, `ui/src/console/pools/Pools.tsx`, `ui/src/console/ShowScreen.tsx`, `ui/src/console/show.test.tsx`.
 - **Verificação**: cargo (engine/protocol/cli) → 138/24/15 verdes; `npm --prefix ui test` → 88 (1 novo); `npx tsc -b` → limpo.
 - **Gotchas**: `fixture_def.rs` tinha trabalho não-commitado do Eric (`channel_type` no `struct Channel`) quebrando o build — completei o fio lendo/escrevendo o atributo `Type` no `load`/`save` (R1 preservado). A confirmação de apagar ficou só nas posições (swatch de cor é 36px). **STORE/UPDATE com origem paleta** (herdado da 13) segue fora desta fatia.
 - **Próximo**: nil — fechada. Verificação visual no app real segue acumulada.
@@ -17,7 +17,7 @@ Blocked by: —
 
 - **Mudou**: `values_from_fixtures` agora resolve **Shutter** (`Value` = "preset,percentual"; o índice do preset mapeia a tabela `QLCCapability::Preset` do fork — 65 nomes na ordem; acha a `<Capability Preset>` do canal de shutter; Open/Close = meio da faixa, o resto distribui o percentual) e **Gobo** (`Value` = DMX cru no primeiro canal de gobo, como o fork).
 - **Suporte**: `ChannelInfo` ganhou `capabilities` (`<Capability Preset Min Max>` do `.qxf`, parseado no `channel_info_for`).
-- **Arquivos**: `crates/engine/src/doc.rs` (`ChannelCapability` + parse), `crates/engine/src/palette.rs` (tabela de presets + branches + teste).
+- **Arquivos**: `packages/engine/src/doc.rs` (`ChannelCapability` + parse), `packages/engine/src/palette.rs` (tabela de presets + branches + teste).
 - **Verificação**: `cargo test --workspace` → engine 133 (teste novo: def sintética com Shutter+Gobo), demais verdes.
 - **Gotchas**: o `Position3D` do fork é mira 3D com matriz do monitor — fora do v1; Zoom depende de faixas de beam da def (não parseadas ainda).
 - **Pendente nesta issue**: Zoom/Position3D aplicáveis; criação/edição/exclusão de paleta pela UI (a decisão de onde vive + o STORE/UPDATE com origem paleta, herdado da 13 — conversar com o Eric); fanning de paletas já entrou (issue 11).

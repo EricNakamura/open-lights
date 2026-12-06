@@ -21,7 +21,7 @@ Blocked by: —
 ## Causa
 
 - A UI envia o valor capitalizado: `option("ControlMode", capitalize(mode))` → `"Uv"` (`ui/src/console/modals/MatrixEditor.tsx:104-112`, `:334-336`).
-- O engine só reconhece `"UV"` (maiúsculo) e o resto cai em `Rgb`: `crates/engine/src/rgbmatrix.rs:245-254` (`Some("UV") => ControlMode::Uv`, `_ => ControlMode::Rgb`).
+- O engine só reconhece `"UV"` (maiúsculo) e o resto cai em `Rgb`: `packages/engine/src/rgbmatrix.rs:245-254` (`Some("UV") => ControlMode::Uv`, `_ => ControlMode::Rgb`).
 
 ## Correção
 

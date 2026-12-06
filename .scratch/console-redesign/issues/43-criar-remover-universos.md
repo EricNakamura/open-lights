@@ -7,7 +7,7 @@ Blocked by: —
 ## Relatório — 29/nov/2026
 
 - **Mudou**: `patch.add_universe` / `patch.remove_universe` novos (schema/dispatch/host/engine `patch_add_universe`/`patch_remove_universe`) — cria `<Universe Name ID>` vazio no `<InputOutputMap>`, reemite `patch.list` e reinstancia o timer. A régua do SETUP tem **+ Novo universo** ativo e **×** para remover (2 toques inline). A store passa a derivar `state.universes` do `patch.list` (fonte única), o que também resolve parte da issue 45.
-- **Arquivos**: `crates/engine/src/edit.rs` (+teste), `crates/protocol/src/schema.rs`/`dispatch.rs` (+ `patch_universes_info` público, +testes), `crates/cli/src/lib.rs` (+ `patch_list_event`, +teste de host), `crates/protocol/README.md`, `ui/src/protocol.ts`, `ui/src/store.ts`, `ui/src/setup/patch/UniverseRuler.tsx`, `ui/src/setup/SetupScreen.tsx`, `ui/src/setup/setup.test.tsx`.
+- **Arquivos**: `packages/engine/src/edit.rs` (+teste), `packages/protocol/src/schema.rs`/`dispatch.rs` (+ `patch_universes_info` público, +testes), `apps/cli/src/lib.rs` (+ `patch_list_event`, +teste de host), `packages/protocol/README.md`, `ui/src/protocol.ts`, `ui/src/store.ts`, `ui/src/setup/patch/UniverseRuler.tsx`, `ui/src/setup/SetupScreen.tsx`, `ui/src/setup/setup.test.tsx`.
 - **Verificação**: cargo (engine/protocol/cli) → 135/24/15 verdes; `npm --prefix ui test` → 85; `npx tsc -b` → limpo.
 - **Gotchas**: decisão do Eric — remover com fixtures **recusa** (erro visível pela issue 32), nada é realocado; o último universo do show também não sai. `patch.list` com universos nomeados é a fonte de verdade da contagem; o `universes` do `event.state` segue só para o boot.
 - **Próximo**: nil — fechada. Verificação visual no app real segue acumulada.

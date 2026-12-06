@@ -9,7 +9,7 @@ Effort: S
 
 O protocolo tem **uma assinatura por conexão**, e a última vence:
 
-`crates/protocol/README.md:21-24`
+`packages/protocol/README.md:21-24`
 ```md
 - **Stream do Monitor** ... `{"cmd":"subscribe","channels":[0],"channels_hz":25}`
   → o host passa a emitir `channels.values` nessa taxa ...

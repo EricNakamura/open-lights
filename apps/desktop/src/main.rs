@@ -25,7 +25,7 @@ fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
 
-/// Arquivo de estado do `./openlights` (`project=`, `interface=`).
+/// Arquivo de estado do app (`project=`, `interface=`).
 fn state_file() -> Option<PathBuf> {
     let home = home_dir()?;
     Some(if cfg!(target_os = "macos") {
@@ -81,7 +81,7 @@ fn qlc_app_fixtures() -> Option<PathBuf> {
     candidates.into_iter().find(|path| path.is_dir())
 }
 
-/// `tauri dev` não passa argumentos: abre o último projeto do `./openlights`
+/// `tauri dev` não passa argumentos: abre o último projeto lembrado pelo app
 /// (mesmo arquivo de estado) ou o demo. Caminhos relativos do estado valem do repo.
 #[cfg(debug_assertions)]
 fn dev_project() -> String {
@@ -96,7 +96,7 @@ fn dev_project() -> String {
             }
         })
         .filter(|project| project.is_file())
-        .unwrap_or_else(|| repo.join("crates/engine/testdata/Legacy.qxw"))
+        .unwrap_or_else(|| repo.join("packages/engine/testdata/Legacy.qxw"))
         .display()
         .to_string();
     eprintln!("openlights-app: tauri dev · projeto {project}");
@@ -106,7 +106,7 @@ fn dev_project() -> String {
 /// Fixtures/scripts do `tauri dev`: biblioteca do QLC+ quando existir, senão o demo.
 #[cfg(debug_assertions)]
 fn dev_dirs() -> (Option<String>, Option<String>, Option<String>) {
-    let demo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../engine/testdata");
+    let demo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packages/engine/testdata");
     let dir = |name: &str| {
         qlc_user_path(name)
             .filter(|path| path.is_dir())
@@ -149,7 +149,7 @@ fn single_document_project() -> Option<PathBuf> {
 }
 
 /// Grava `project=` no estado preservando as outras chaves (mesmo formato do
-/// `./openlights`). Sem arquivo de estado, não faz nada.
+/// app). Sem arquivo de estado, não faz nada.
 #[cfg(not(debug_assertions))]
 fn remember_project(path: &Path) {
     let Some(state) = state_file() else { return };
@@ -252,7 +252,7 @@ fn hold_app_nap_activity() {
 fn hold_app_nap_activity() {}
 
 /// Ctrl+C / SIGTERM encerram o processo: o run loop do Tauri (Cocoa) não sai
-/// sozinho com SIGINT, e sem isto `./openlights stop` só resolveria com SIGKILL.
+/// sozinho com SIGINT, e sem isto parar o app só resolveria com SIGKILL.
 #[cfg(unix)]
 fn install_signal_exit() {
     extern "C" fn exit(_signal: libc::c_int) {

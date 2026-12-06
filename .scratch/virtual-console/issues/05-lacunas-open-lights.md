@@ -9,8 +9,8 @@ Blocked by: —
 Inventariar o que já existe no Open Lights para a VC e o que falta para o destino:
 
 - UI (`ui/src/screens/VirtualConsole.tsx`, `ContextMenus/`, `store.ts`, `protocol.ts`): widgets renderizados, interações, estados, layout atual e menus;
-- protocolo (`crates/protocol/src/schema.rs`, `layout.rs`): comandos/eventos e campos do `WidgetInfo`; tipos não suportados;
-- engine (`crates/engine/src/vc.rs`, `edit.rs`, `workspace.rs`): operação e edição suportadas, round-trip XML;
+- protocolo (`packages/protocol/src/schema.rs`, `layout.rs`): comandos/eventos e campos do `WidgetInfo`; tipos não suportados;
+- engine (`packages/engine/src/vc.rs`, `edit.rs`, `workspace.rs`): operação e edição suportadas, round-trip XML;
 - testes existentes e fixtures;
 - matriz de lacunas contra os 14 tipos e o modelo de edição dos tickets 02–04.
 

@@ -2425,7 +2425,7 @@ mod tests {
     use openlights_engine::rgbmatrix::ScriptCache;
     use openlights_engine::workspace::Workspace;
 
-    const MINILED: &str = include_str!("../../../crates/engine/testdata/Generic-MiniLED.qxf");
+    const MINILED: &str = include_str!("../../../packages/engine/testdata/Generic-MiniLED.qxf");
     const FIXTURE: &str = "<Fixture><Manufacturer>Generic</Manufacturer><Model>MiniLED</Model><Mode>6ch</Mode><ID>0</ID><Name>F</Name><Universe>0</Universe><Address>0</Address><Channels>6</Channels></Fixture>";
 
     fn make_timer(functions: &str, vc: &str) -> MasterTimer {

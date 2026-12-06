@@ -3,7 +3,7 @@
   "nodes": [
     {
       "name": "openlights-app",
-      "manifest": "crates/app/Cargo.toml",
+      "manifest": "apps/desktop/Cargo.toml",
       "modules": [
         "main.rs"
       ],
@@ -13,7 +13,7 @@
     },
     {
       "name": "openlights-artnet",
-      "manifest": "crates/artnet/Cargo.toml",
+      "manifest": "packages/artnet/Cargo.toml",
       "modules": [
         "codec.rs",
         "controller.rs",
@@ -24,7 +24,7 @@
     },
     {
       "name": "openlights-cli",
-      "manifest": "crates/cli/Cargo.toml",
+      "manifest": "apps/cli/Cargo.toml",
       "modules": [
         "lib.rs",
         "main.rs"
@@ -37,7 +37,7 @@
     },
     {
       "name": "openlights-conformance",
-      "manifest": "tools/conformance/Cargo.toml",
+      "manifest": "apps/conformance/Cargo.toml",
       "modules": [
         "lib.rs",
         "main.rs"
@@ -46,7 +46,7 @@
     },
     {
       "name": "openlights-engine",
-      "manifest": "crates/engine/Cargo.toml",
+      "manifest": "packages/engine/Cargo.toml",
       "modules": [
         "channel_preset.rs",
         "chaser.rs",
@@ -78,7 +78,7 @@
     },
     {
       "name": "openlights-protocol",
-      "manifest": "crates/protocol/Cargo.toml",
+      "manifest": "packages/protocol/Cargo.toml",
       "modules": [
         "dispatch.rs",
         "layout.rs",
@@ -92,7 +92,7 @@
     },
     {
       "name": "openlights-viewer",
-      "manifest": "tools/artnet-viewer/Cargo.toml",
+      "manifest": "apps/viewer/Cargo.toml",
       "modules": [
         "main.rs",
         "view.rs"
@@ -117,6 +117,7 @@
         "src/console/Shell.tsx",
         "src/console/ShowScreen.tsx",
         "src/console/SideDock.tsx",
+        "src/console/SliderInput.tsx",
         "src/console/SpeedInput.tsx",
         "src/console/StatusBar.tsx",
         "src/console/TopBar.tsx",
@@ -124,20 +125,41 @@
         "src/console/bank/FaderConfigModal.tsx",
         "src/console/console.test.tsx",
         "src/console/drawer/ProgrammerDrawer.tsx",
+        "src/console/grid/BatchBar.tsx",
         "src/console/grid/PlaybackGrid.tsx",
+        "src/console/grid/batch.test.tsx",
+        "src/console/grid/constants.ts",
+        "src/console/grid/drag.ts",
+        "src/console/grid/slots.ts",
+        "src/console/grid/unbind.ts",
+        "src/console/grid/view.ts",
+        "src/console/matrixPreview.ts",
         "src/console/menus/CellMenu.tsx",
+        "src/console/midi/MidiManager.test.ts",
+        "src/console/midi/MidiManager.ts",
+        "src/console/modals/BatchDeleteModal.tsx",
+        "src/console/modals/BatchMoveModal.tsx",
+        "src/console/modals/BatchRenameModal.tsx",
+        "src/console/modals/BatchTimesModal.tsx",
+        "src/console/modals/BatchValuesModal.tsx",
+        "src/console/modals/ChaserEditor.test.tsx",
         "src/console/modals/ChaserEditor.tsx",
         "src/console/modals/EfxEditor.tsx",
         "src/console/modals/MatrixEditor.tsx",
         "src/console/modals/fields.tsx",
         "src/console/pools/Pools.tsx",
+        "src/console/safety.test.tsx",
         "src/console/shortcuts.ts",
         "src/console/show.test.tsx",
+        "src/console/stage/StagePanel.tsx",
+        "src/console/stage/StageView.tsx",
         "src/console/tools/PositionPad.tsx",
+        "src/console/useConsoleHotkeys.ts",
         "src/legacy/LegacyApp.tsx",
         "src/lib/dip.test.ts",
         "src/lib/dip.ts",
         "src/lib/kinds.ts",
+        "src/lib/music.ts",
         "src/lib/patch.test.ts",
         "src/lib/patch.ts",
         "src/lib/tap.test.ts",
@@ -160,11 +182,14 @@
         "src/setup/format.ts",
         "src/setup/functions/CueGeneratorModal.tsx",
         "src/setup/functions/FunctionsView.tsx",
+        "src/setup/functions/MatrixGallery.tsx",
+        "src/setup/functions/matrizes-galeria.test.tsx",
         "src/setup/modals/AddFixtureModal.tsx",
         "src/setup/modals/FirstRunModal.tsx",
         "src/setup/modals/Modal.tsx",
         "src/setup/modals/OutputsModal.tsx",
         "src/setup/modals/ProjectPathModal.tsx",
+        "src/setup/modals/ReplaceFixtureModal.tsx",
         "src/setup/modals/SceneWizardModal.tsx",
         "src/setup/patch/ConflictAlert.tsx",
         "src/setup/patch/FixtureCard.tsx",

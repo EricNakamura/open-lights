@@ -1570,7 +1570,7 @@ mod tests {
             .collect();
         assert!(
             missing.is_empty(),
-            "documentar em crates/protocol/README.md: {missing:?}"
+            "documentar em packages/protocol/README.md: {missing:?}"
         );
     }
 

@@ -11,8 +11,8 @@ grade**. A galeria de RGBMatrix entra no SETUP; no SHOW só se executa.
 
 - UI em `ui/src/console` (SHOW) e `ui/src/setup` (SETUP); Tailwind v4 com os
   tokens do `@theme` (`ui/src/styles.css`) — **sem CSS novo por classe**.
-- Contrato UI↔engine em `crates/protocol/README.md`: comando novo passa por
-  `schema.rs` → `dispatch.rs` → host (`crates/cli`) → `ui/src/protocol.ts` →
+- Contrato UI↔engine em `packages/protocol/README.md`: comando novo passa por
+  `schema.rs` → `dispatch.rs` → host (`apps/cli`) → `ui/src/protocol.ts` →
   `store.ts`, e o teste `readme_documents_every_command_and_event` cobra a doc.
 - Copy em pt-BR; nada de tela clássica (issue 22 do `console-redesign`).
 - Skill `console-ui` vale para todas as fatias; gates de UI: `npm --prefix ui test`
@@ -96,7 +96,7 @@ grade**. A galeria de RGBMatrix entra no SETUP; no SHOW só se executa.
 - **Fase 2 das faixas**: linha por grupo / pool pela seleção — precisa do engine
   expor os grupos que cada função toca (`functions.list.groups`).
 - Trocar a animação de uma matriz existente: o `<Algorithm>` é gravado na
-  criação (`crates/engine/src/edit.rs`) — precisa de `rgbmatrix.set_algorithm`
+  criação (`packages/engine/src/edit.rs`) — precisa de `rgbmatrix.set_algorithm`
   + recarga, ou fica de fora de vez.
 - Trajetória real do EFX no editor (`efx.trail`).
 - Mover fixture no palco (`fixture.set_position`, `<Monitor><FxItem>`).

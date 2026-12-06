@@ -18,7 +18,7 @@ Status: done (Stage View; receitas parciais)
   canal MSB) para a UI calcular a cor sem novo evento.
 - **Arquivos**: `ui/src/console/stage/StageView.tsx`,
   `ui/src/console/ShowScreen.tsx`, `ui/src/{protocol,store}.ts`,
-  `crates/protocol/src/{schema,dispatch}.rs`, `crates/cli/src/lib.rs` (+ testes).
+  `packages/protocol/src/{schema,dispatch}.rs`, `apps/cli/src/lib.rs` (+ testes).
 - **Verificação**: `cargo test --workspace` verde; UI 143.
 - **Pendente (receitas)**: persistir `source_group_id`/`palette_ref`/
   `matricks_spec` nas cenas/EFX e `RebakeGroupRecipes { group_id }` quando o

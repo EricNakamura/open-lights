@@ -12,7 +12,7 @@ ROOT=../../..
 REPO=../../../..
 POC=$ROOT/web-version/research/02-poc/capture.py
 QLC="$HOME/www/qlcplus-LEGACY/build/main/qlcplus"
-FIXTURES="$REPO/crates/engine/testdata"
+FIXTURES="$REPO/packages/engine/testdata"
 
 python3 build.py
 (cd "$REPO" && cargo build -q -p openlights-cli -p openlights-conformance)

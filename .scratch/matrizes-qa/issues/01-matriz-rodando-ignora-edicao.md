@@ -16,19 +16,19 @@ nada** até parar e iniciar de novo. A única exceção é Velocidade.
 
 Cadeia:
 
-- `crates/cli/src/lib.rs:1625-1634` (e `1436-1445`, `1636-1656`, `1616-1624`) —
+- `apps/cli/src/lib.rs:1625-1634` (e `1436-1445`, `1636-1656`, `1616-1624`) —
   todo edit faz `timer.reload_matrix(elemento, scripts)` + `matrix_state_event`.
-- `crates/engine/src/mastertimer.rs:2309-2313` — `reload_matrix` troca só
+- `packages/engine/src/mastertimer.rs:2309-2313` — `reload_matrix` troca só
   `matrix_defs` (template); não toca em `self.running`.
-- `crates/engine/src/mastertimer.rs:1913-1922` — o runtime é
+- `packages/engine/src/mastertimer.rs:1913-1922` — o runtime é
   `template.clone()` no `start`.
-- `crates/engine/src/mastertimer.rs:1823-1829` — por tick só
+- `packages/engine/src/mastertimer.rs:1823-1829` — por tick só
   `matrix.speed_multiplier = base * speed_master; matrix.paused = speed_master <= 0`.
-- `crates/engine/src/rgbmatrix.rs:610-666` — `write()` usa `duration`, `tempo`,
+- `packages/engine/src/rgbmatrix.rs:610-666` — `write()` usa `duration`, `tempo`,
   `run_order`, `speed_multiplier`, `paused`, `colors/step_color` **do próprio run**;
   `control_mode`/`blend_mode` idem em `channel_value_lists` (`:770-843`) e
   `update_map_channels` (`:731`).
-- `crates/cli/src/lib.rs:3478-3482` — o `rgbmatrix.state` é montado de
+- `apps/cli/src/lib.rs:3478-3482` — o `rgbmatrix.state` é montado de
   `timer.matrix_template(id)`, nunca do runtime.
 
 Reprodução (WS real, cópia do `Legacy.qxw` em `/tmp`):

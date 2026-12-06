@@ -1,19 +1,19 @@
-# Console redesign — a UI segue a `ui_ux/referencia.xml`
+# Console redesign — a UI segue o design (ver `docs/design.md`)
 
 ## Destination
 
-O app do Open Lights passa a seguir a referência `ui_ux/referencia.xml` (6 quadros 1920×1080 desenhados no FigCraft `openlight_ui.figcraft`): shell de console com **SHOW** (LIVE / EDIT + drawer / BLIND) e **SETUP** (patch simples e técnico + modais), pools, grade de cenas, bancadas, programmer e patch — tudo em Tailwind. O engine entra neste passe com **grupos**, **paletas + programmer** e **blind**. O que não existir vira issue numerada aqui e fica com TODO desabilitado na UI.
+O app do Open Lights passa a seguir a referência do design (6 quadros 1920×1080 desenhados no FigCraft; fonte em `docs/design.md`): shell de console com **SHOW** (LIVE / EDIT + drawer / BLIND) e **SETUP** (patch simples e técnico + modais), pools, grade de cenas, bancadas, programmer e patch — tudo em Tailwind. O engine entra neste passe com **grupos**, **paletas + programmer** e **blind**. O que não existir vira issue numerada aqui e fica com TODO desabilitado na UI.
 
 Handoff: este mapa + `research/01-referencia.md` (tokens, copy, estrutura do `.figcraft`, pipeline de render) + as issues. A implementação é o somatório das issues abertas, na ordem dos blocos.
 
 ## Notes
 
-- **Fontes de verdade**: `ui_ux/referencia.xml` (export mais recente, 22/nov — manda); `openlight_ui.figcraft` na raiz (arquivo vivo do design — é de lá que saem a copy exata e os tokens, ver `research/01-referencia.md`); `ui_ux/01 · LIVE.xml` é export intermediário (ignorar; a grade dele está com o pitch antigo).
+- **Fontes de verdade**: `docs/design.md` (o FigCraft é o arquivo vivo do design — é de lá que saem a copy exata e os tokens, ver `research/01-referencia.md`); os exports XML foram arquivados fora do repo em `/Users/ericbafa/orca/workspaces/open-lights/bakekujira-design-archive/ui_ux/` (`01 · LIVE.xml` é export intermediário — ignorar; a grade dele está com o pitch antigo).
 - **Convenções**: `GLOSSARY.md`, ADRs 0001–0004, `SPEC.md`, e o tracker local (`docs/agents/issue-tracker.md`): um diretório por esforço, mapa + uma issue por arquivo, `Type:`/`Status:`/`Blocked by:` no topo.
 - **Semântica com o fork** (`/Users/ericbafa/www/qlcplus-LEGACY`): `QLCPalette` (`engine/src/qlcpalette.{h,cpp}`) é a base das paletas (tipos, XML, `valuesFromFixtures`); `FixtureGroup`/`ChannelsGroup` são os pools de grupos. **O console (pools/programmer/blind) não existe no C++** — o design é a fonte; precedente já registrado no esforço `.scratch/virtual-console` ("M2/M3 adotados no Open Lights antes de existirem no C++"). Sem oráculo ⇒ testes próprios + comparação visual.
 - **Estilo**: Tailwind v4 em tudo (`@theme` para tokens); fontes empacotadas no app offline — Inter + JetBrains Mono (OFL) em `ui/public/fonts` com `@font-face`. Sem CSS por classe novo; o CSS antigo só sobrevive enquanto existir tela antiga montada.
 - **Aceite**: comparação tela a tela com os renders da referência (regeneráveis pelo pipeline do `research/01-referencia.md`); sem pixel-diff.
-- **Trabalho não commitado**: há mudanças pendentes (VC + ContextMenus, `ui_ux/`, `openlight_ui.figcraft`). Antes de qualquer mudança: commit único para não perder nada. As telas clássicas (VC/Simple Desk/Monitor/Editores) e os ContextMenus ficaram em **quarentena** (issue 22 fechada) — fora do app, no repo.
+- **Trabalho não commitado**: há mudanças pendentes (VC + ContextMenus e os arquivos de design, hoje fora do repo). Antes de qualquer mudança: commit único para não perder nada. As telas clássicas (VC/Simple Desk/Monitor/Editores) e os ContextMenus ficaram em **quarentena** (issue 22 fechada) — fora do app, no repo.
 - **Fora de escopo deste esforço**: entradas externas, i18n, touch, temas opt-in, paridade de escrita `.qxw` do redesenho (só leitura + campos opcionais).
 
 ## Decisões fechadas (22/nov/2026)

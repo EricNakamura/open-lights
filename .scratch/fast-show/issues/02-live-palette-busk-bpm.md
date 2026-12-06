@@ -15,8 +15,8 @@ Status: done
 - **Engine**: `MasterTimer::programmer_apply_palette_live` aplica os valores na
   camada do programmer com `programmer_fade_ms`; `programmer_tick` parte do
   valor corrente (`pre_gm`) e interpola a cada tick de 50 Hz.
-- **Arquivos**: `crates/protocol/src/{schema,dispatch}.rs` + `README.md`,
-  `crates/engine/src/mastertimer.rs`, `ui/src/lib/music.ts`,
+- **Arquivos**: `packages/protocol/src/{schema,dispatch}.rs` + `README.md`,
+  `packages/engine/src/mastertimer.rs`, `ui/src/lib/music.ts`,
   `ui/src/console/{ShowScreen,Pools}.tsx`, `ui/src/protocol.ts` (+ testes).
 - **Verificação**: `cargo test --workspace` verde; `npm --prefix ui test` 143.
 - **Próximo**: validar no app real a 120 BPM (1 Bar = 2000 ms) e o Tap Tempo

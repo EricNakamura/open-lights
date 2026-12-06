@@ -17,9 +17,9 @@ Evidência:
 - `ui/src/setup/functions/MatrixGallery.tsx:377-401` — o select de Tempo envia
   `rgbmatrix.set_property {name:"tempo"}`; o campo de Duração não é convertido.
 - `ui/src/console/modals/MatrixEditor.tsx:77-94` e `:156-166` — idem.
-- `crates/engine/src/edit.rs:2264-2290` — `tempo` só escreve `<Tempo>`; o
+- `packages/engine/src/edit.rs:2264-2290` — `tempo` só escreve `<Tempo>`; o
   `<Speed Duration>` fica intacto.
-- `crates/engine/src/rgbmatrix.rs:357-366` — em Batidas a `duration` é em
+- `packages/engine/src/rgbmatrix.rs:357-366` — em Batidas a `duration` é em
   milésimos de batida (`duration × 60000/BPM`); em Tempo é ms.
 - Round-trip WS: `set_property tempo=Beats` com `duration=2500` gravou
   `<Tempo>Beats</Tempo>` + `<Speed Duration="2500"/>` (2,5 batidas = 1,25 s a 120).

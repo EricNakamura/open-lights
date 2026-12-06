@@ -1,4 +1,4 @@
-# Referência: tokens, copy e estrutura (`ui_ux/referencia.xml` + `openlight_ui.figcraft`)
+# Referência: tokens, copy e estrutura (arquivo de design — ver `docs/design.md`)
 
 Extração feita em 22/nov/2026 para a implementação não precisar re-derivar nada do design.
 
@@ -9,8 +9,8 @@ Os XMLs são VectorDrawables Android. Conversão + render usados na leitura da r
 1. `research/tools/d2svg.py` converte o VectorDrawable em SVG (cores AARRGGBB→RRGGBBAA, grupos com transforms, clip-paths, sweep gradient do color wheel aproximado em 64 fatias):
 
 ```bash
-python3 research/tools/d2svg.py "ui_ux/referencia.xml" referencia.svg
-python3 research/tools/d2svg.py "ui_ux/01 · LIVE.xml" live.svg
+python3 research/tools/d2svg.py "/Users/ericbafa/orca/workspaces/open-lights/bakekujira-design-archive/ui_ux/referencia.xml" referencia.svg
+python3 research/tools/d2svg.py "/Users/ericbafa/orca/workspaces/open-lights/bakekujira-design-archive/ui_ux/01 · LIVE.xml" live.svg
 ```
 
 2. Chrome headless renderiza cada quadro (viewBox recortado por quadro, 2× para leitura):
@@ -28,7 +28,7 @@ Quadros do `referencia.xml` (canvas 6000×2326): linha 1 em y=0 (x: 0 / 2040 / 4
 - `01 · LIVE` (0,0) · `02 · PROGRAMMER · EDIT` (2040,0) · `03 · BLIND` (4080,0)
 - `04 · SETUP · SIMPLES` (0,1150) · `05 · SETUP · TÉCNICO` (2040,1150) · `06 · SETUP · MODAIS` (4080,1150)
 
-`ui_ux/01 · LIVE.xml` é export intermediário (painéis com ids/nomes antigos, pitch da grade diferente) — **não usar**.
+`/Users/ericbafa/orca/workspaces/open-lights/bakekujira-design-archive/ui_ux/01 · LIVE.xml` é export intermediário (painéis com ids/nomes antigos, pitch da grade diferente) — **não usar**.
 
 ## Tokens (extraídos do `.figcraft`)
 

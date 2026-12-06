@@ -16,9 +16,9 @@ Status: done
   zera Dimmer/RGB, 100% = amplitude cheia.
 - **Bancada**: badges `SPD`/`SZE`, marca central no Speed Master, e o
   `FaderConfigModal` ganhou os dois modos.
-- **Arquivos**: `crates/engine/src/{workspace,edit,mastertimer,efx}.rs`,
-  `crates/protocol/src/{schema,dispatch}.rs` + `README.md`,
-  `crates/cli/src/lib.rs`, `ui/src/console/bank/{Bank,FaderConfigModal}.tsx`,
+- **Arquivos**: `packages/engine/src/{workspace,edit,mastertimer,efx}.rs`,
+  `packages/protocol/src/{schema,dispatch}.rs` + `README.md`,
+  `apps/cli/src/lib.rs`, `ui/src/console/bank/{Bank,FaderConfigModal}.tsx`,
   `ui/src/console/useConsoleHotkeys.ts`, `ui/src/protocol.ts` (+ testes).
 - **Verificação**: `cargo test --workspace` verde (engine 182); UI 143.
 - **Próximo**: validar no app real o Circle com Size 0% (para no centro) e

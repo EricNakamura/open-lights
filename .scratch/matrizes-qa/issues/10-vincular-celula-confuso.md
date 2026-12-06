@@ -26,7 +26,7 @@ Evidência:
   `slot: functions.length`; o label em `:523-525`.
 - `ui/src/console/grid/slots.ts:32-49` — o fill da página 0 mostra toda função sem
   vínculo em qualquer página.
-- `crates/engine/src/edit.rs:1645-1701` — `console_set_cell` aceita até 48 slots e
+- `packages/engine/src/edit.rs:1645-1701` — `console_set_cell` aceita até 48 slots e
   **cria** o `<ConsolePage>` sem nome se não existir.
 - WS real: projeto sem páginas → `console.set_cell page 0 slot 21 function 4` →
   `console.list` passa a ter `pages:[{id:0,name:"",cells:[{slot:21,function:4}]}]`.

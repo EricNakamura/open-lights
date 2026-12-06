@@ -18,12 +18,12 @@ num caminho e falha no show) e **confuso** (funciona, mas o operador não vê).
    `ui/src/console/modals/MatrixEditor.tsx`, `ui/src/console/grid/PlaybackGrid.tsx`,
    `ui/src/console/menus/CellMenu.tsx`, `ui/src/console/bank/Bank.tsx`,
    `ui/src/console/bank/FaderConfigModal.tsx`, `ui/src/store.ts`,
-   `crates/protocol/{README.md,src/schema.rs,src/dispatch.rs}`, `crates/cli/src/lib.rs`,
-   `crates/engine/src/{rgbmatrix.rs,mastertimer.rs,edit.rs}`, e a spec de referência
+   `packages/protocol/{README.md,src/schema.rs,src/dispatch.rs}`, `apps/cli/src/lib.rs`,
+   `packages/engine/src/{rgbmatrix.rs,mastertimer.rs,edit.rs}`, e a spec de referência
    `.scratch/construcao/notes/f13b-semantica-rgbmatrix.md` (comportamento do fork).
 2. **Engine, empírico:** harness próprio em `.scratch/matrizes-qa/harness/`
    (crate isolado que só *consome* `openlights-engine`; nada do app foi tocado).
-   Carrega o corpus real `crates/engine/testdata/Legacy.qxw` + `sine.lua` e mede
+   Carrega o corpus real `packages/engine/testdata/Legacy.qxw` + `sine.lua` e mede
    fase/tick, duração, cor de saída e a ação do Speed Master.
    ```
    cargo test --manifest-path .scratch/matrizes-qa/harness/Cargo.toml -- --nocapture
@@ -36,7 +36,7 @@ num caminho e falha no show) e **confuso** (funciona, mas o operador não vê).
    servidor no mesmo arquivo.
    ```
    target/debug/openlights serve --project <tmp>/legacy.qxw \
-     --fixtures crates/engine/testdata --scripts crates/engine/testdata --port 9791
+     --fixtures packages/engine/testdata --scripts packages/engine/testdata --port 9791
    node .scratch/matrizes-qa/ws-audit.mjs 9791 openlights-dev <tmp>/legacy.qxw
    node .scratch/matrizes-qa/ws-reopen.mjs 9792 openlights-dev   # outro servidor no arquivo salvo
    ```
@@ -150,7 +150,7 @@ O worker de engine da mesma rodada (`.scratch/matrizes-qa/engine.md`, worktree
 este mapa. Três coisas de lá que valem para a próxima correção, embora não sejam
 desta tela:
 
-- **SpeedDial da VC morto (B1)** — `crates/engine/src/vc.rs:452-456` lê
+- **SpeedDial da VC morto (B1)** — `packages/engine/src/vc.rs:452-456` lê
   `Function.attr("ID")`, mas o fork grava o id como **texto**
   (`Legacy.qxw:498`: `<Function …>4</Function>`). Os dials do corpus ficam com
   `functions=[]` e girar não faz nada. É o "modificador de velocidade" clássico da

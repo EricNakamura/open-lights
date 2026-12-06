@@ -25,15 +25,16 @@ Fora do núcleo, idiomas Rust: erro/Result nas fronteiras, testes de unidade com
 ## 2. Layout do workspace (monorepo)
 
 ```
-crates/
+packages/
   engine/        # núcleo sem I/O e sem UI: tick, funções, universos, fixtures, .qxw/.qxf, lua
   artnet/        # módulo Art-Net (saída/entrada + autoconfig) — único plugin da v1
+apps/
   cli/           # runner headless: carrega .qxw, roda N ticks, grava captura (harness/soak)
-  app/           # binário Tauri: hospeda o engine + UI (o protocolo é do ticket 06)
+  desktop/       # binário Tauri: hospeda o engine + UI (o protocolo é do ticket 06)
+  viewer/        # tela viva do Art-Net
+  conformance/   # comparador do harness: replay, diff por frame, golden de datagrama
 ui/              # frontend React + Vite
 resources/       # dados reusados do fork: 1730 .qxf, scripts .lua, schemas XSD
-tools/
-  conformance/   # comparador do harness: replay, diff por frame, golden de datagrama
 ```
 
 Regra YAGNI: **um único módulo de I/O na v1** (`artnet`), com a costura mínima para os futuros (F9) — sem trait de plugin genérico agora.
@@ -53,7 +54,7 @@ e devolve a escrita de DMX. Quem dorme é só o **driver**:
   - macOS: thread do engine em QoS user-interactive (o estudo mediu **~95 ms/tick** em background QoS — App Nap precisa ser neutralizado).
 - **Driver virtual** (testes/harness): `frame_dt_ms` fixo (20 ms) **ou replay da linha do tempo do oráculo** (o CSV do ticket 02 grava `host_ns` — as rampas replicam o que o C++ viu).
 
-Contrato de diff (do ticket 02): platôs byte-idênticos por **índice de frame**; rampas com tolerância `max(1, ceil(LSB/ms × 10 ms))`; taxa/jitter é métrica de soak, não gate. O comparador está em `tools/conformance` (contrato §4.3 codificado).
+Contrato de diff (do ticket 02): platôs byte-idênticos por **índice de frame**; rampas com tolerância `max(1, ceil(LSB/ms × 10 ms))`; taxa/jitter é métrica de soak, não gate. O comparador está em `apps/conformance` (contrato §4.3 codificado).
 
 **Divergência deliberada (decisão de 2026-11-16)**: o C++ mede `elapsedMs` **por universo** (threads separadas, com skew); o engine Rust usa **um `frame_dt_ms` por frame para todos os universos** — single-thread e determinístico. Hoje só o universo 1 está patcheado no corpus, então a diferença é invisível na prática.
 

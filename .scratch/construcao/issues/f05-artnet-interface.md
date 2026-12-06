@@ -17,7 +17,7 @@ Corrigir a conexão Art-Net do venue: a interface de saída (10.0.0.2/24, gatewa
   selecionar interface. Num venue cujo `.qxw` carrega o `Name` antigo
   (`192.168.0.101`), o Art-Net ia para o endereço errado em silêncio (ou saía
   pela rota default, que pode ser o Wi-Fi em vez da Ethernet do rig).
-- **Semântica do fork** (agora replicada em `crates/artnet/src/interface.rs`):
+- **Semântica do fork** (agora replicada em `packages/artnet/src/interface.rs`):
   `Line` = índice na lista de IPv4 de todas as interfaces **ordenada
   lexicalmente**; `Name` = rótulo; destino default = **broadcast da interface**
   (`10.0.0.2/24 → 10.0.0.255`); `outputIP` → unicast (com o estilo legado

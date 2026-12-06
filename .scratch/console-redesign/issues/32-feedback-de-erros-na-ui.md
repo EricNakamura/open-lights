@@ -38,4 +38,4 @@ O evento `error {command, reason}` (`ui/src/protocol.ts:153`) é **descartado** 
 - Paleta sem seleção → mensagem visível.
 - Teste de UI: evento `error` renderiza e some (ou fecha).
 
-Refs: `issues/13-update-store-celula-ocupada.md` (gotcha), `crates/protocol/README.md` (evento `error`).
+Refs: `issues/13-update-store-celula-ocupada.md` (gotcha), `packages/protocol/README.md` (evento `error`).

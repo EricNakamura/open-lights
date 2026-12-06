@@ -5,7 +5,7 @@
 from pathlib import Path
 
 HERE = Path(__file__).parent
-CORPUS = HERE.parent.parent.parent.parent / "crates/engine/testdata/Legacy.qxw"
+CORPUS = HERE.parent.parent.parent.parent / "packages/engine/testdata/Legacy.qxw"
 
 src = CORPUS.read_text()
 old_patch = '<Output Plugin="ArtNet" Name="192.168.0.101" UID="" Line="2"/>'

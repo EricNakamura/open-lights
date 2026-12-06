@@ -20,7 +20,7 @@ O `FaderConfigModal` descreve o Speed Master como global para os três tipos:
 No tick, o master só é aplicado a `RunningFunction::Efx` e
 `RunningFunction::RgbMatrix`; qualquer outro tipo cai em `_ => {}`:
 
-`crates/engine/src/mastertimer.rs:1753-1775`
+`packages/engine/src/mastertimer.rs:1753-1775`
 ```rust
 // Speed/Size Masters (E3): aplicados aos geradores dinâmicos.
 match &mut entry.function {
@@ -37,7 +37,7 @@ match &mut entry.function {
 }
 ```
 O `Chaser` não tem `set_speed_multiplier` nem equivalente
-(`grep` em `crates/engine/src/chaser.rs` por `speed_master`/`speed_multiplier`
+(`grep` em `packages/engine/src/chaser.rs` por `speed_master`/`speed_multiplier`
 não retorna nada); o runner usa os tempos do template
 (`chaser.rs:330-350`). O Speed Master “0% = freeze” de um cue list, que é o
 gesto clássico de busk, não existe.

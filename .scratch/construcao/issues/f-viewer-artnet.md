@@ -12,10 +12,10 @@ conferir no fio o que o app (ou o fork) está transmitindo.
 
 ## Notes
 
-- **Crate próprio**: `tools/artnet-viewer` (pacote `openlights-viewer`, binário
+- **Crate próprio**: `apps/viewer` (pacote `openlights-viewer`, binário
   `artnet-viewer`), separado da app; reusa só o *codec* (`openlights-artnet`).
 - **Codec**: `parse_artdmx` (+ `opcode`) e `encode_artpollreply` no
-  `crates/artnet/src/codec.rs` — 3 testes novos (round-trip do ArtDmx, tolerância
+  `packages/artnet/src/codec.rs` — 3 testes novos (round-trip do ArtDmx, tolerância
   de `Length`/datagrama curto, PollReply ↔ parser; ShortName de 18 bytes com o
   18º nulo).
 - **Visualizador** (`src/view.rs` puro + `src/main.rs` do socket, 6 testes):

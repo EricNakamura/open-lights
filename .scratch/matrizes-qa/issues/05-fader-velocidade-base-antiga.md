@@ -21,15 +21,15 @@ Duas coisas no fader de bancada no modo **Velocidade** (por função):
 
 Evidência:
 
-- `crates/engine/src/mastertimer.rs:166-169` — `speed_factor`: 0 = 0,25×,
+- `packages/engine/src/mastertimer.rs:166-169` — `speed_factor`: 0 = 0,25×,
   128 = 1×, 192 = 2,00×, 255 ≈ 3,94× (aplicado ao **tempo**, não à velocidade).
-- `crates/engine/src/mastertimer.rs:1536-1568` — `apply_speed_factor` faz
+- `packages/engine/src/mastertimer.rs:1536-1568` — `apply_speed_factor` faz
   `duration = base × fator` (2× ⇒ dobro do tempo ⇒ metade da velocidade).
-- `crates/engine/src/mastertimer.rs:119-138` — `SpeedBase` capturada em
+- `packages/engine/src/mastertimer.rs:119-138` — `SpeedBase` capturada em
   `console_faders_from_workspace` (load/`reload_console_faders`).
-- `crates/engine/src/mastertimer.rs:1440-1460` — o reload preserva o fader e
+- `packages/engine/src/mastertimer.rs:1440-1460` — o reload preserva o fader e
   **não** recaptura a base.
-- `crates/engine/src/mastertimer.rs:1536-1568` — `apply_speed_factor` escreve
+- `packages/engine/src/mastertimer.rs:1536-1568` — `apply_speed_factor` escreve
   `base × fator` no `matrix_defs` e no run.
 - Harness: `per_function_speed_fader_clobbers_a_later_duration_edit` — fader 192
   (rotulado 2,00×) leva 818 → **1636 ms** (metade da velocidade); editar para

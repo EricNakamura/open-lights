@@ -7,14 +7,14 @@ Blocked by: —
 ## Relatório — 29/nov/2026
 
 - **Mudou**: sair do EDIT/drawer e do modo DESK envia `subscribe {channels: [], channels_hz}` — assinatura vazia = o host não emite `channels.values` (última vence na conexão). Zero mudança de Rust (`subscription()`/`channels_hz()` já tratam vazio).
-- **Arquivos**: `ui/src/console/drawer/ProgrammerDrawer.tsx`, `ui/src/setup/desk/DeskView.tsx`, `crates/protocol/README.md` (1 linha), `show.test.tsx`/`setup.test.tsx` (asserts).
+- **Arquivos**: `ui/src/console/drawer/ProgrammerDrawer.tsx`, `ui/src/setup/desk/DeskView.tsx`, `packages/protocol/README.md` (1 linha), `show.test.tsx`/`setup.test.tsx` (asserts).
 - **Verificação**: `npm --prefix ui test` → 81 verdes; `cargo test -p openlights-protocol` → 24; `npx tsc -b` → limpo.
 - **Gotchas**: telas clássicas em quarenta (`ui/src/screens/SimpleDesk.tsx`/`Monitor.tsx`) também assinam sem limpar — intocado (fora do app). Troca de universo no DESK segue last-wins, como a issue previa.
 - **Próximo**: nil — fechada. Confirmar no app real (verificação visual acumulada).
 
 ## Contexto
 
-O `subscribe` de canais é por conexão (a última vence — `crates/protocol/README.md`) e não há unsubscribe: nenhuma das duas telas que assinam limpa a assinatura ao sair.
+O `subscribe` de canais é por conexão (a última vence — `packages/protocol/README.md`) e não há unsubscribe: nenhuma das duas telas que assinam limpa a assinatura ao sair.
 
 ## Achados (QA 26/nov/2026)
 
@@ -30,4 +30,4 @@ O `subscribe` de canais é por conexão (a última vence — `crates/protocol/RE
 
 - Sair do EDIT/DESK → nenhum `channels.values` periódico chega (teste de UI com mock do client + comando de limpeza).
 
-Refs: `issues/27-desk-setup-tecnico.md`, `crates/protocol/README.md` (transporte `subscribe`).
+Refs: `issues/27-desk-setup-tecnico.md`, `packages/protocol/README.md` (transporte `subscribe`).

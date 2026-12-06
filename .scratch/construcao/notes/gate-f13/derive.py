@@ -11,7 +11,7 @@ Uso: python3 derive.py  (de dentro de .scratch/construcao/notes/gate-f13/)
 from pathlib import Path
 
 HERE = Path(__file__).parent
-CORPUS = HERE.parent.parent.parent.parent / "crates/engine/testdata/Legacy.qxw"
+CORPUS = HERE.parent.parent.parent.parent / "packages/engine/testdata/Legacy.qxw"
 
 src = CORPUS.read_text()
 collection = """  <Function ID="30" Type="Collection" Name="Sine over ON">

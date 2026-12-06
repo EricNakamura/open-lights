@@ -16,11 +16,11 @@ só o segundo clique inicia.
 
 Evidência:
 
-- `crates/engine/src/rgbmatrix.rs:658-663` — `check_next_step()` false → `write`
+- `packages/engine/src/rgbmatrix.rs:658-663` — `check_next_step()` false → `write`
   devolve false.
-- `crates/engine/src/mastertimer.rs:1835-1837` — `entry.stopped = true`;
+- `packages/engine/src/mastertimer.rs:1835-1837` — `entry.stopped = true`;
   `:1860-1870` — `post_run_entry` no tick seguinte (fade-out).
-- `crates/protocol/src/dispatch.rs:397-427` — `function.state` só nasce de
+- `packages/protocol/src/dispatch.rs:397-427` — `function.state` só nasce de
   `function.set_status`; `cli/src/lib.rs:810` (`timer.tick`) não compara o conjunto
   de rodando.
 - `ui/src/store.ts:294-302` — só `function.state` mexe em `running`;

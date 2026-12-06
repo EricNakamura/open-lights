@@ -7,7 +7,7 @@ Effort: S
 
 ## Relato
 
-`RgbMatrix::write` (`crates/engine/src/rgbmatrix.rs`) devolvia `true` quando a
+`RgbMatrix::write` (`packages/engine/src/rgbmatrix.rs`) devolvia `true` quando a
 duração efetiva era 0: a matriz ficava `running=true`, fase 0 e **nada** escrito
 na saída, indefinidamente ("rodando mudo"). Medido no harness: `function.set_speed
 {duration:0}` → `running` true, sum 0, fase 0 para sempre — sem erro.

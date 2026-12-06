@@ -7,7 +7,7 @@ Effort: S
 
 ## Relato
 
-`rgbmatrix_set_option` (`crates/engine/src/edit.rs`) criava `<BlendMode>` como
+`rgbmatrix_set_option` (`packages/engine/src/edit.rs`) criava `<BlendMode>` como
 **filho** do `<Function>`, mas `RgbMatrix::from_element` lê o **atributo**
 (`rgbmatrix.rs`). O CLI contornava o problema escrevendo o atributo direto no
 host, então o protocolo funcionava — qualquer outro chamador (teste, futura tela)

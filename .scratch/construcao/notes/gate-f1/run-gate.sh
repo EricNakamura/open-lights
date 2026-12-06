@@ -46,7 +46,7 @@ mkdir -p scripts
 cp "$HOME/Library/Application Support/QLC+/RGBScripts/sine.lua" scripts/sine.lua
 (cd "$REPO" && cargo build -q -p openlights-cli -p openlights-conformance)
 "$REPO/target/debug/openlights" serve --project "$PWD/oracle-f1.qxw" \
-  --fixtures "$REPO/crates/engine/testdata" --scripts "$PWD/scripts" \
+  --fixtures "$REPO/packages/engine/testdata" --scripts "$PWD/scripts" \
   --port 19780 --token gate-f1 --operate > serve.log 2>&1 &
 SERVE=$!
 sleep 1.5

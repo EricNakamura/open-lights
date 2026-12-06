@@ -14,9 +14,9 @@ Status: done
   fader), o host cria a Scene base + um EFX (algoritmo/Width/Height/Duration/
   StartOffset/Direction e fixtures) e agrupa os dois numa **Collection**
   (`edit::collection_create`), vinculando a Collection ao destino.
-- **Arquivos**: `crates/engine/src/{programmer,mastertimer,edit}.rs`,
-  `crates/protocol/src/{schema,dispatch}.rs` + `README.md`,
-  `crates/cli/src/lib.rs`, `ui/src/console/drawer/ProgrammerDrawer.tsx`,
+- **Arquivos**: `packages/engine/src/{programmer,mastertimer,edit}.rs`,
+  `packages/protocol/src/{schema,dispatch}.rs` + `README.md`,
+  `apps/cli/src/lib.rs`, `ui/src/console/drawer/ProgrammerDrawer.tsx`,
   `ui/src/{protocol,store}.ts` (+ testes).
 - **Verificação**: `cargo test --workspace` verde; UI 143.
 - **Próximo**: validar no app real selecionar movings, aplicar Ciano, ativar

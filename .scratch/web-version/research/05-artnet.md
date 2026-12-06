@@ -215,7 +215,7 @@ O `outputmap/*` é um "patch default" que o app grava ao patchear no I/O manager
 3. Na carga do projeto, a resolução é **UID → nome → índice**: UID vazio (Art-Net nunca define) ⇒ tenta `outputs().indexOf(Name)`; se não achar, **fica com o `Line` do arquivo** (`inputoutputmap.cpp:502-522`). O fork **não avisa** quando cai no índice.
 4. `ArtNetPlugin/ifacewait` (default 0) faz o `requestLine` re-escanear as interfaces por até N segundos ao abrir uma linha que ainda não existe (`artnetplugin.cpp:109-126`) — útil quando o adaptador de rede sobe depois do app.
 
-**O que o módulo Rust faz (implementado na F0.5/2026-11-16 — `crates/artnet/src/interface.rs`)**
+**O que o módulo Rust faz (implementado na F0.5/2026-11-16 — `packages/artnet/src/interface.rs`)**
 
 - A lista e a resolução (`Line` → índice da lista lexical) replicadas, porque é o que faz o
   mesmo `.qxw` abrir igual nos dois engines. O `Name` é **rótulo**: nunca é destino (a versão
@@ -235,7 +235,7 @@ O `outputmap/*` é um "patch default" que o app grava ao patchear no I/O manager
 - Expor a lista de linhas com um id estável para a UI (o IP) e o índice como detalhe — a UI do patch de saída do v1 (ticket 04) escolhe a linha por IP.
 - `ifacewait`: replicar como `artnet.iface_wait_s` (default 0). Sem isso, abrir em máquina cujo adaptador Ethernet sobe depois do app dá a mesma falha silenciosa do fork.
 
-**Evidência** (`crates/artnet/src/interface.rs` + `crates/cli`):
+**Evidência** (`packages/artnet/src/interface.rs` + `apps/cli`):
 
 - 9 testes no crate (broadcast por netmask/SO, ordem lexical, `Line`, override, auto-pick,
   destino/legado/inválido, loopback ponta-a-ponta, broadcast dirigido ponta-a-ponta) + 4 no CLI

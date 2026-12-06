@@ -15,7 +15,7 @@ a cor 2/3/4 é placebo — a única coisa que muda é o `<Color Index>` do `.qxw
 
 Evidência:
 
-- `crates/engine/src/rgbmatrix.rs:416-446` — `calculate_color_delta` só olha
+- `packages/engine/src/rgbmatrix.rs:416-446` — `calculate_color_delta` só olha
   `colors[1]`; `color_for_step` = `start + delta*idx/(n-1)`.
 - `.scratch/construcao/notes/f13b-semantica-rgbmatrix.md` §2.1–2.2 — 5 slots
   existem no fork, mas a interpolação é start→end e `acceptColors()=2` para script.

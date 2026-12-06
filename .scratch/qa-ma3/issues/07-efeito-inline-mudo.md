@@ -24,7 +24,7 @@ const EFFECTS: ... = [
 ```
 No engine, o efeito é só **guardado** — nunca consultado no cálculo:
 
-`crates/engine/src/programmer.rs:34-40,108-118`
+`packages/engine/src/programmer.rs:34-40,108-118`
 ```rust
 pub struct ProgrammerEffect {
     pub kind: String, pub size: f64, pub speed: f64,
@@ -34,13 +34,13 @@ pub struct ProgrammerEffect {
 pub fn effect(&self) -> Option<&ProgrammerEffect> { self.effect.as_ref() }
 pub fn set_effect(&mut self, effect: ProgrammerEffect) { self.effect = Some(effect); }
 ```
-`crates/engine/src/mastertimer.rs:1057-1085` (`programmer_tick`) percorre
+`packages/engine/src/mastertimer.rs:1057-1085` (`programmer_tick`) percorre
 apenas `self.programmer.values()`; não há leitura de `programmer.effect()`.
 `programmer_set_effect` (`mastertimer.rs:849-851`) só delega para o `set_effect`
 e **não** marca `programmer_changed`.
 
 O único consumidor real é o STORE: com `effect`, o host cria um EFX e uma
-Collection (`crates/cli/src/lib.rs:2022-2058` e `:2121-2157`). Ou seja: até
+Collection (`apps/cli/src/lib.rs:2022-2058` e `:2121-2157`). Ou seja: até
 gravar, apertar Circle não move nada; mexer em Size/Speed/Phase/Direction não
 muda o palco. O operador não vê na tela que o efeito é “intenção de STORE”.
 

@@ -20,7 +20,7 @@ O header da referência tem `BPM 128.4` e o drawer TEMPO tem os botões `128` (t
 - Semântica exata do beat no fork (o harness já usa `beat` no `Tick`?) — conferir `mastertimer`/`function` do fork (Beats + `incrementElapsedBeats`).
 - O que "BPM global" faz num show sem funções em beats (só exibir?).
 
-Refs: `crates/engine/src/clock.rs` (Tick.beat), `scene.rs` do fork (`tempoType`).
+Refs: `packages/engine/src/clock.rs` (Tick.beat), `scene.rs` do fork (`tempoType`).
 
 ## Entrega (22/nov/2026)
 

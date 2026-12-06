@@ -1,6 +1,6 @@
 # Gate da F0 — resultados
 
-> 2026-11-16 · harness: `tools/conformance` + `run` do `openlights-cli` + a captura da PoC (`research/02-poc/capture.py`).
+> 2026-11-16 · harness: `apps/conformance` + `run` do `openlights-cli` + a captura da PoC (`research/02-poc/capture.py`).
 
 ## Cenários e artefatos
 
@@ -30,7 +30,7 @@ A primeira rodada do fade deu 2 divergências em 150 frames:
 1. **Início de rampa** de um canal lento (Blue, 0→64 em 1000 ms): o C++ ainda em 0 (elapsed real de 14,6 ms no primeiro frame) e o Rust em 1 (20 ms) — era exigido exato.
 2. **4 LSB** de jitter acumulado contra tolerância 3 (`ceil(0,255 × 10)`).
 
-Os dois estão dentro do que a própria PoC mediu (máximo **4 LSB** num fade de 1 s; dt do fork 14–25 ms). Contrato ajustado (`tools/conformance` + `SPEC.md`):
+Os dois estão dentro do que a própria PoC mediu (máximo **4 LSB** num fade de 1 s; dt do fork 14–25 ms). Contrato ajustado (`apps/conformance` + `SPEC.md`):
 
 - exato: platôs (valor repetindo com os **dois** vizinhos) e **chegada de rampa** (o valor-alvo no mesmo índice);
 - início/meio de rampa: `|Δ| ≤ max(1, ceil(LSB/ms × 15 ms))`.
@@ -40,4 +40,4 @@ Os dois estão dentro do que a própria PoC mediu (máximo **4 LSB** num fade de
 - O `oracle-fade.qxw` original do ticket 02 usa um **Chaser** (fora do v1) — o gate da F0 usa o cenário de fade por cena; o Chaser fica para o gate da fase F2.
 - O `run` emite o **frame 0** (estado inicial) para o alinhamento por primeira mudança.
 - A rota completa no lado Rust: `.qxw` → runtime de fixtures (`Doc`) → `Scene` → faders → universos → codec ArtDmx → captura.
-- Pendência registrada: golden do **datagrama cru** no harness (o codec tem golden de bytes próprio em testes; o smoke de socket real está em `crates/artnet`).
+- Pendência registrada: golden do **datagrama cru** no harness (o codec tem golden de bytes próprio em testes; o smoke de socket real está em `packages/artnet`).

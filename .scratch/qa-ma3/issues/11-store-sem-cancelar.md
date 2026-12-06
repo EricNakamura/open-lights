@@ -35,7 +35,7 @@ No fader, a mesma ação tem confirmação `Merge`/`Overwrite`
 (`ui/src/console/bank/Bank.tsx:136-160` + `StoreConfirm`), então o caminho da
 célula é o único que sobrescreve sem perguntar. O handler `programmer.store` do
 host **reusa** a cena da célula e limpa os valores antes de gravar
-(`crates/cli/src/lib.rs:2093-2107`), então a cue antiga é perdida de fato.
+(`apps/cli/src/lib.rs:2093-2107`), então a cue antiga é perdida de fato.
 
 **Cenário real:** no meio da passagem de som, o operador arma STORE para criar
 uma cena nova, se distrai e dá um toque numa célula que já era a “ABERTURA” com

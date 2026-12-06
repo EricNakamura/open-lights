@@ -38,7 +38,7 @@ Funções, com o palco/grade visíveis:
 
 `efx.add_selection {id}` (host expande seleção × heads), `efx.set_member
 {id, fixture, head, direction, start_offset}` e, opcional,
-`query.efx_preview` → `efx.trail`. Atualizar `crates/protocol/README.md`.
+`query.efx_preview` → `efx.trail`. Atualizar `packages/protocol/README.md`.
 
 ## Aceite
 

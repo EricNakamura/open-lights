@@ -407,7 +407,7 @@ Canais **1..5** das fixtures: a matriz não escreve; a cena escreve só o 1 (`0`
   e `<Engine Autostart="30">`.
 - **Rust**: `openlights-cli run --project X.qxw --fixtures <dir> --scripts <dir> --ticks N --mode Full --capture out.csv` — o autostart aceita cena, RGBMatrix e Collection (F1.3c).
 - **Script = estado externo**: o `.qxw` referencia o script pelo **nome declarado**; a cópia instalada no usuário (`~/Library/Application Support/QLC+/RGBScripts/`) pode ser uma versão **diferente** da do repo (= `resources/rgbscripts/`). Para o gate, **pine a cópia usada** nos dois lados (o gate-f13 usou a instalada, que era a versão antiga: sem `resolution`, `x-1`, `sin(gp - lp)`, sem resscale). Os vetores do §8 valem para a cópia **do repo** (a nova).
-- **Faltas no engine Rust hoje** (verificadas; **resolvidas na F1.3c**): `Doc` não tem `FixtureGroup`/heads (o `fixture_def.rs` já parseia `heads` e tem o teste do MiniLED, `fixture_def.rs:33,98-101,223`); `Universe::write_blended` ignora o modo (`crates/engine/src/universe.rs:206-213`, `_blend` não usado) e `GenericFader` só implementa `NormalBlend` (`genericfader.rs:259-264`) ⇒ **Subtractive é obrigatório** para este corpus. (F1.3c: blends completos + `FixtureGroup`/heads no `Doc`.)
+- **Faltas no engine Rust hoje** (verificadas; **resolvidas na F1.3c**): `Doc` não tem `FixtureGroup`/heads (o `fixture_def.rs` já parseia `heads` e tem o teste do MiniLED, `fixture_def.rs:33,98-101,223`); `Universe::write_blended` ignora o modo (`packages/engine/src/universe.rs:206-213`, `_blend` não usado) e `GenericFader` só implementa `NormalBlend` (`genericfader.rs:259-264`) ⇒ **Subtractive é obrigatório** para este corpus. (F1.3c: blends completos + `FixtureGroup`/heads no `Doc`.)
 - Cenários extras recomendados (todos no corpus, sem co-escritor, portanto **visíveis**): **ID 8** (`ControlMode White`, `NormalBlend`, `mult 2`, `Duration 1078`, `resolution 16`) escreve o cinza no **canal 5** de cada head; **ID 15** (`SingleShot`, `Duration 465`, `FadeIn 1`, `FadeOut 0`) testa o `stop` no fim dos 16 passos + o fade-out de 20 ms do fork; e um `.qxw` sintético com `<Color Index="1">` para exercitar a interpolação de cor (§2.3) — nenhum dos 3 RGBMatrix do corpus tem 2 cores.
 
 ---
@@ -524,9 +524,9 @@ Fork `qlcplus-LEGACY` @ `93dbe6f7c` (somente leitura):
 
 Corpus e harness:
 
-- `crates/engine/testdata/Legacy.qxw:20-171` (fixtures, grupo 0, Function ID 4), `:172-183` (Scene 5), `:208-218` (Function 8), `:291-302` (Function 15), `testdata/Generic-MiniLED.qxf`, `testdata/sine.lua` (= `qlcplus-LEGACY/resources/rgbscripts/sine.lua`, `name = "Onda Sine Continua"`).
+- `packages/engine/testdata/Legacy.qxw:20-171` (fixtures, grupo 0, Function ID 4), `:172-183` (Scene 5), `:208-218` (Function 8), `:291-302` (Function 15), `testdata/Generic-MiniLED.qxf`, `testdata/sine.lua` (= `qlcplus-LEGACY/resources/rgbscripts/sine.lua`, `name = "Onda Sine Continua"`).
 - `.scratch/web-version/research/05-luajit.md` §1–2 (contrato Lua, fase); `.scratch/construcao/notes/f04-semantica-nucleo.md` §2.2/§3.2/§5.3/§6/§7/§8; `.scratch/construcao/notes/gate-f0/README.md` (receita oráculo + CLI).
-- `crates/cli/src/main.rs:189-208` (autostart só de cena); `crates/engine/src/universe.rs:206-213` (`_blend` ignorado); `crates/engine/src/genericfader.rs:259-264` (só `NormalBlend`); `crates/engine/src/fixture_def.rs:33,98-101,223` (heads parseados, teste do MiniLED).
+- `apps/cli/src/main.rs:189-208` (autostart só de cena); `packages/engine/src/universe.rs:206-213` (`_blend` ignorado); `packages/engine/src/genericfader.rs:259-264` (só `NormalBlend`); `packages/engine/src/fixture_def.rs:33,98-101,223` (heads parseados, teste do MiniLED).
 - Números verificados nesta sessão com o LuaJIT do sistema (`2.1.1794214635`) rodando `sine.lua` com a fase acumulada na ordem do C++ (`(20.0/818.0)*0.9`, wrap por `while`) e com réplica `clang -O0`/double da fase (mesmos valores); scripts temporários em `/private/var/folders/.../opencode/f13b-*.lua|.c`. Nada foi escrito nos repositórios.
 
 ---

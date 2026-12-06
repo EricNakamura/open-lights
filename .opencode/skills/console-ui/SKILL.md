@@ -15,7 +15,7 @@ Trabalho na UI do console (redesenho): SHOW/SETUP, pools, grade, bancadas, progr
 
 1. **Issue primeiro** — a fatia vira `.scratch/console-redesign/issues/NN-<slug>.md` (`Type:`/`Status:`/`Blocked by:` no topo; convenções em `docs/agents/issue-tracker.md`). Destino e decisões fechadas em `.scratch/console-redesign/map.md`.
 2. **Componente** — em `ui/src/console/` ou `ui/src/setup/`, por área (`pools/`, `grid/`, `bank/`, `drawer/`, `modals/`, `patch/`, `tech/`, `menus/`).
-3. **Estilo** — Tailwind v4. Tokens do design em `@theme` (`ui/src/styles.css`), extraídos de `ui_ux/referencia.xml` (papéis em `.scratch/console-redesign/research/01-referencia.md`). **Sem CSS por classe novo.**
+3. **Estilo** — Tailwind v4. Tokens do design em `@theme` (`ui/src/styles.css`), extraídos do design (fonte em `docs/design.md`; papéis em `.scratch/console-redesign/research/01-referencia.md`). **Sem CSS por classe novo.**
 4. **Copy** — pt-BR exatamente como no design (exceções registradas no mapa).
 5. **Teste** — vitest (`*.test.tsx` na área). Compare tela a tela com os renders da referência (sem pixel-diff).
 6. **Fora de escopo** — vira TODO desabilitado na UI (não some com o buraco).
@@ -27,7 +27,7 @@ Duas coisas quebram o DnD nativo do console — as duas já morderam:
 1. **O Tauri engole o DnD HTML5.** O handler de drag-drop do Tauri (arquivos do
    SO) substitui o do WKWebView/WebView2 e o `dragstart` interno nunca chega ao
    conteúdo. A janela nasce com `.disable_drag_drop_handler()` em
-   `crates/app/src/main.rs`; não remova sem trocar o DnD por outra coisa (o app
+   `apps/desktop/src/main.rs`; não remova sem trocar o DnD por outra coisa (o app
    não usa drop de arquivos — a Library usa o seletor nativo).
 2. **A caixa de seleção da grade rouba o gesto.** O `PlaybackGrid` arma a caixa
    no `pointerdown`; num gesto que começa numa célula arrastável o
@@ -39,7 +39,7 @@ Duas coisas quebram o DnD nativo do console — as duas já morderam:
 Regra: fonte de arraste = `<button draggable>` (o `draggable` basta: o WebKit
 converte para `-webkit-user-drag: element`); alvo = `onDragOver` com
 `preventDefault` quando o MIME bate + `onDrop`. Valide no app real
-(`./openlights`), não só no `vite dev`.
+(no app), não só no `vite dev`.
 
 ## Regras
 

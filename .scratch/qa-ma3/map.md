@@ -23,7 +23,7 @@ DMX e em cenas — issue 23; limpar só `outputUni` — issue 47; GDTF; Pan/Tilt
    `ui/src/setup/` (Simples, Técnico, Desk, Fixtures, Funções, modais).
 3. Cruzamento sistemático:
    - cada `client.send({ cmd })` contra os braços de
-     `crates/protocol/src/dispatch.rs` (119 envios; `hello`/`subscribe` são
+     `packages/protocol/src/dispatch.rs` (119 envios; `hello`/`subscribe` são
      transporte e todo o resto tem braço — o problema está na semântica, não no
      fio);
    - cada `Event` do `schema.rs` contra o `switch` de `ui/src/store.ts` (37
@@ -93,7 +93,7 @@ DMX e em cenas — issue 23; limpar só `outputUni` — issue 47; GDTF; Pan/Tilt
 Cada issue traz um **Cenário de Teste Prático** e um **Aceite** verificável.
 Os gates de UI (`npm --prefix ui test`, `npx tsc -b` em `ui/`) não foram
 rodados porque este lote não altera código; a validação de operação é no app
-real (`./openlights`) com o `Templo 1.qxw`.
+real (no app) com o `Templo 1.qxw`.
 
 ## Fechamento (05/dez/2026)
 

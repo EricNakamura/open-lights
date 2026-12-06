@@ -12,9 +12,9 @@ ROOT=../../..
 QLC="$HOME/www/qlcplus-LEGACY/build/main/qlcplus"
 POC=$ROOT/web-version/research/02-poc/capture.py
 REPO=../../../..
-FIXTURES="$REPO/crates/engine/testdata"
+FIXTURES="$REPO/packages/engine/testdata"
 
-cp "$REPO/crates/engine/testdata/Legacy.qxw" edited.qxw
+cp "$REPO/packages/engine/testdata/Legacy.qxw" edited.qxw
 
 echo "== edição pelo protocolo (serve)"
 (cd "$REPO" && cargo build -q -p openlights-cli)
