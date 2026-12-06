@@ -1574,9 +1574,10 @@ impl MasterTimer {
     }
 
     /// Issue 05: os tempos da função mudaram (edição) — a base de cada fader de
-    /// velocidade do id passa a ser `novo_tempo × fator_atual` (o mapa aplica
-    /// `tempo / fator`), então o próximo movimento parte do valor editado em vez
-    /// de ressuscitar a base antiga. `value`/`touched` ficam como estão.
+    /// velocidade do id passa a ser o tempo **editado** (sem o recorte do fader)
+    /// e o recorte é reaplicado no template/run, para a matriz não voltar à
+    /// velocidade nominal ao editar cor/ordem no meio do show. `value`/`touched`
+    /// ficam como estão; sem fader movido o recorte é identidade.
     fn refresh_speed_base(&mut self, id: u32) {
         let times = self
             .scene_defs
@@ -1590,18 +1591,23 @@ impl MasterTimer {
         let Some((fade_in, fade_out, duration)) = times else {
             return;
         };
+        let base = SpeedBase {
+            fade_in,
+            fade_out,
+            duration,
+        };
+        let mut trims: Vec<(SpeedBase, f64)> = Vec::new();
         for fader in &mut self.console_faders {
             if fader.mode != ConsoleFaderMode::Speed || fader.function != id {
                 continue;
             }
-            let factor = speed_factor(fader.value);
-            let base =
-                |value: u32| (value as f64 * factor).round().clamp(0.0, u32::MAX as f64) as u32;
-            fader.speed_base = Some(SpeedBase {
-                fade_in: base(fade_in),
-                fade_out: base(fade_out),
-                duration: base(duration),
-            });
+            fader.speed_base = Some(base);
+            if fader.touched > 0 {
+                trims.push((base, speed_factor(fader.value)));
+            }
+        }
+        for (base, factor) in trims {
+            self.apply_speed_factor(id, base, factor);
         }
     }
 
@@ -4024,6 +4030,44 @@ mod tests {
             2500,
             "base recapturada: 5000/2 (a base velha daria 409)"
         );
+    }
+
+    /// Issue 05: um recorte de velocidade ativo não se perde ao editar outra
+    /// propriedade — o reload relê o template do `.qxw` e o trim é reaplicado
+    /// com a base nova (sem voltar à velocidade nominal no meio do show).
+    #[test]
+    fn speed_fader_trim_survives_non_temporal_reload() {
+        let xml = LEGACY.replace(
+            "<Engine>",
+            "<Engine><ConsoleFaders><Fader Slot=\"1\" Function=\"4\" Mode=\"speed\"/></ConsoleFaders>",
+        );
+        let workspace = Workspace::load(&xml).unwrap();
+        let mut timer = MasterTimer::new(&workspace, &defs(), &scripts());
+        timer.set_mode(Mode::Operate);
+        timer.start_function(4);
+        timer.tick(20);
+
+        assert!(timer.console_fader_value(1, 192)); // 2×
+        timer.tick(20);
+        assert_eq!(timer.matrix_template(4).unwrap().duration, 409);
+
+        // Edição que não mexe em tempo (cor): o XML de origem tem 818 de novo.
+        let edited = LEGACY.replace(
+            "<Color Index=\"0\">4294967295</Color>",
+            "<Color Index=\"0\">4294901760</Color>",
+        );
+        timer.reload_matrix(&function_element(&edited, 4), &scripts());
+        assert_eq!(
+            timer.matrix_template(4).unwrap().duration,
+            409,
+            "recorte 2× reaplicado sobre a base editada"
+        );
+        assert_eq!(timer.running_matrix(4).unwrap().duration, 409);
+
+        // Devolver o fader a 1× parte da base editada (818), não da recortada.
+        assert!(timer.console_fader_value(1, 128));
+        timer.tick(20);
+        assert_eq!(timer.matrix_template(4).unwrap().duration, 818);
     }
 
     /// B1/issue 11: o SpeedDial aceita o id em **texto** (formato do `.qxw`).

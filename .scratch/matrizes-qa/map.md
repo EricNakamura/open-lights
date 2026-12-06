@@ -203,7 +203,7 @@ Fechadas no worktree `matrizes-fix-engine` (issues com `## Answer`):
 | Issue | O que fechou |
 |---|---|
 | **01** | `MasterTimer::reload_matrix` sincroniza o run (`RgbMatrix::apply_edits_from`): Duração, Tempo, Fades, Ordem, Direção, Blend, ControlMode, Cores 0–2, `properties` e `steps_count` ao vivo, sem reiniciar fase/passo. |
-| **05** | FaderVelocidade **acelera ao subir** (`duração = base / fator`) e recaptura a base quando os tempos mudam (`refresh_speed_base` no reload) — a Duração editada não é mais engolida. |
+| **05** | FaderVelocidade **acelera ao subir** (`duração = base / fator`) e recaptura a base quando os tempos mudam (`refresh_speed_base` no reload) — a Duração editada não é mais engolida, e o **recorte sobrevive a um reload não-temporal** (editar cor não volta a matriz para 1×). |
 | **04** | `rgbmatrix.state` ganhou `paused` e `effective_speed` (base × Speed Master; do run quando roda). UI no branch dela. |
 | **03** | **Parte host pronta**: `run_loop` compara o conjunto de funções rodando antes/depois do tick e emite `function.state` só para diferenças (SingleShot para sem clique). A reconciliação de `running` em `functions.list` e o badge da UI ficam com o worker da UI. |
 | **11** | SpeedDial da VC aceita o id em **texto**; dials 9/20/23 do corpus voltam a ter 1 função e mudam a duração da matriz. |

@@ -110,9 +110,8 @@ Resolvido em 06/dez/2026.
 - Testes: `speed_fader_2x_halves_duration`,
   `speed_fader_refreshes_base_after_duration_edit` e o harness
   `per_function_speed_fader_accelerates_and_refreshes_base`.
-- Limitação conhecida: **qualquer** reload (mesmo de uma edição que não é de
-  tempo, ex.: cor) recarrega os tempos do `.qxw`, então o recorte do fader volta
-  ao valor do arquivo até o próximo movimento (que agora parte da base
-  recapturada). Reprogramar o fader logo depois resolve; separar "edição de
-  tempo" de "outra edição" no `reload_matrix` fica como follow-up se doer na
-  operação.
+- Limitação **resolvida na integração**: `refresh_speed_base` passou a capturar a
+  base **sem** o recorte (`base = tempo editado`) e a **reaplicar** o recorte no
+  template/run quando o fader foi movido (`touched > 0`); editar só a cor mantém
+  a matriz em 2× (409 ms), e devolver o fader a 1× parte de 818, não da base
+  recortada. Teste: `speed_fader_trim_survives_non_temporal_reload`.
