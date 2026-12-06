@@ -8,6 +8,7 @@ import type { EngineClient } from "../../protocol";
 import { Modal } from "../../setup/modals/Modal";
 import { AppStore } from "../../store";
 import { SpeedInput } from "../SpeedInput";
+import { MatrixPropertyInput } from "../MatrixPropertyInput";
 import { convertDuration, previewStep, speedNote } from "../matrixPreview";
 
 export function MatrixEditor({
@@ -33,21 +34,25 @@ export function MatrixEditor({
     if (!matrix) client.send({ cmd: "query.rgbmatrix", id });
   }, [id, client, matrix]);
 
-  // Preview a 120 ms com o passo do tempo efetivo (issue 02).
+  // Preview a 50 ms com o tempo real decorrido (issue 02), igual à galeria.
   useEffect(() => {
     if (!matrix || !playing) return;
+    let previous = Date.now();
     const timer = setInterval(() => {
+      const now = Date.now();
+      const elapsed = now - previous;
+      previous = now;
       const snapshot = store.getSnapshot();
       const current = snapshot.matrixStates[id];
       if (!current) return;
-      const step = previewStep(current, snapshot.bpm);
+      const step = previewStep(current, snapshot.bpm, elapsed);
       if (step <= 0) return;
       const phase = ((snapshot.matrixMaps[id]?.phase ?? 0) + step) % 1;
       client.send({ cmd: "rgbmatrix.preview", id, phase });
-    }, 120);
+    }, 50);
     return () => clearInterval(timer);
     // `map` vai por ref: o preview atualiza o store a cada tick e recriar o
-    // intervalo aqui faria o timer reiniciar a cada 120 ms (item 4, issue 38).
+    // intervalo aqui faria o timer reiniciar a cada tick (item 4, issue 38).
   }, [client, id, matrix, playing, store]);
 
   useEffect(() => {
@@ -252,8 +257,8 @@ export function MatrixEditor({
                   className="flex items-center gap-1 text-[9px] tracking-[0.08em] text-dim uppercase"
                 >
                   {property.name}
-                  <PropertyInput
-                    value={property.value}
+                  <MatrixPropertyInput
+                    property={property}
                     onCommit={(value) =>
                       client.send({ cmd: "rgbmatrix.set_property", id, name: property.name, value })
                     }
@@ -374,30 +379,6 @@ function NumberInput({
         className="h-6 w-[52px] rounded border border-line bg-field px-1 text-right font-mono text-[10px] text-ink"
       />
     </label>
-  );
-}
-
-/// Propriedade do script Lua (ex.: `M1`, `Angle`), commit no blur.
-function PropertyInput({
-  value,
-  onCommit,
-}: {
-  value: string;
-  onCommit: (value: string) => void;
-}) {
-  const [local, setLocal] = useState(value);
-  useEffect(() => setLocal(value), [value]);
-  return (
-    <input
-      aria-label="Valor da propriedade"
-      value={local}
-      onChange={(event) => setLocal(event.target.value)}
-      onBlur={() => local !== value && onCommit(local)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" && local !== value) onCommit(local);
-      }}
-      className="h-6 w-[120px] rounded border border-line bg-field px-1 font-mono text-[10px] text-ink"
-    />
   );
 }
 

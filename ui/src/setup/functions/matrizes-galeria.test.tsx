@@ -280,20 +280,20 @@ describe("SETUP · Funções · Matrizes", () => {
       matrixState(store); // Tempo · 1000 ms · 1× · mapa na fase 0,25
       sent.length = 0;
 
-      act(() => vi.advanceTimersByTime(120));
-      expect(previews(sent).at(-1)?.phase).toBeCloseTo(0.37, 3); // 120/1000
+      act(() => vi.advanceTimersByTime(50));
+      expect(previews(sent).at(-1)?.phase).toBeCloseTo(0.3, 3); // 0,25 + 50/1000
 
       matrixState(store, { speed_multiplier: 2 });
-      act(() => vi.advanceTimersByTime(120));
-      expect(previews(sent).at(-1)?.phase).toBeCloseTo(0.49, 3); // 120/1000 × 2
+      act(() => vi.advanceTimersByTime(50));
+      expect(previews(sent).at(-1)?.phase).toBeCloseTo(0.35, 3); // 0,25 + 50/1000 × 2
 
       matrixState(store, { tempo: "Beats", duration: 1000 }); // 1 batida = 500 ms
-      act(() => vi.advanceTimersByTime(120));
-      expect(previews(sent).at(-1)?.phase).toBeCloseTo(0.49, 3);
+      act(() => vi.advanceTimersByTime(50));
+      expect(previews(sent).at(-1)?.phase).toBeCloseTo(0.35, 3);
 
       act(() => store.apply(projectState("", 240))); // 1 batida = 250 ms
-      act(() => vi.advanceTimersByTime(120));
-      expect(previews(sent).at(-1)?.phase).toBeCloseTo(0.5, 3); // 0,48 clampado em 0,25
+      act(() => vi.advanceTimersByTime(50));
+      expect(previews(sent).at(-1)?.phase).toBeCloseTo(0.45, 3); // 0,25 + 50/250
 
       // Duração 0: a prévia para (nenhum preview novo).
       matrixState(store, { duration: 0 });
@@ -440,5 +440,31 @@ describe("SETUP · Funções · Matrizes", () => {
     matrixState(store);
     act(() => button(container, "Vincular célula 01").click());
     expect(sent).toContainEqual({ cmd: "console.set_cell", page: 1, slot: 0, function: 4 });
+  });
+
+  it("propriedade list vira dropdown e envia o valor escolhido", () => {
+    const { container, sent, store } = setup();
+    selectMatrix(container, store);
+    matrixState(store, {
+      properties: [
+        {
+          name: "orientation",
+          value: "Horizontal",
+          kind: "list",
+          values: ["Horizontal", "Vertical"],
+        },
+      ],
+    });
+    const select = container.querySelector<HTMLSelectElement>(
+      'select[aria-label="Valor de orientation"]',
+    );
+    expect(select).not.toBeNull();
+    setSelect(select!, "Vertical");
+    expect(sent).toContainEqual({
+      cmd: "rgbmatrix.set_property",
+      id: 4,
+      name: "orientation",
+      value: "Vertical",
+    });
   });
 });

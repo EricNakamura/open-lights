@@ -1708,7 +1708,13 @@ fn apply_edit_with_dirs(
                 .map(|function| function.id());
             let (id, created) = match existing {
                 Some(id) => (id, false),
-                None => match edit::rgbmatrix_create(workspace, &name, group, &script) {
+                None => match edit::rgbmatrix_create(
+                    workspace,
+                    &name,
+                    group,
+                    &script,
+                    &scripts.declared_properties(&script),
+                ) {
                     Ok(id) => (id, true),
                     Err(edit_error) => return error(edit_error.to_string()),
                 },
@@ -2910,7 +2916,13 @@ fn scene_wizard_generate(
             let name = format!("{} · {}", group.name, script);
             let matrix = match find_function(workspace, &name, FunctionKind::RgbMatrix) {
                 Some(id) => id,
-                None => match edit::rgbmatrix_create(workspace, &name, group.id, script) {
+                None => match edit::rgbmatrix_create(
+                    workspace,
+                    &name,
+                    group.id,
+                    script,
+                    &scripts.declared_properties(script),
+                ) {
                     Ok(id) => id,
                     Err(edit_error) => return error(edit_error.to_string()),
                 },
@@ -3557,11 +3569,13 @@ fn matrix_state_event(timer: &MasterTimer, id: u32) -> Event {
             })
             .collect(),
         properties: matrix
-            .properties()
-            .iter()
-            .map(|(name, value)| openlights_protocol::schema::PropertyInfo {
-                name: name.clone(),
-                value: value.clone(),
+            .property_specs()
+            .into_iter()
+            .map(|property| openlights_protocol::schema::PropertyInfo {
+                name: property.name,
+                value: property.value,
+                kind: property.kind,
+                values: property.values,
             })
             .collect(),
     }
@@ -3650,11 +3664,14 @@ fn load_defs_dir(cache: &mut FixtureDefCache, dir: &std::path::Path, recursive: 
 }
 
 /// Scripts Lua do RGBMatrix (cache por nome declarado; `name = "..."`).
-pub fn load_scripts(dir: Option<&str>) -> ScriptCache {
-    let Some(dir) = dir else {
+/// `--scripts` aceita vários diretórios separados pelo separador do sistema
+/// (`:` no Unix) — os embutidos vêm primeiro e o usuário ganha no fim.
+pub fn load_scripts(dirs: Option<&str>) -> ScriptCache {
+    let Some(dirs) = dirs else {
         return ScriptCache::default();
     };
-    ScriptCache::load_dirs(&[std::path::PathBuf::from(dir)])
+    let paths: Vec<std::path::PathBuf> = std::env::split_paths(dirs).collect();
+    ScriptCache::load_dirs(&paths)
 }
 
 /// Opções de rede do Art-Net (CLI/shell).
@@ -4849,6 +4866,25 @@ mod tests {
         timer.programmer_clear_selection();
         timer.programmer_select(&[], &[id], false).unwrap();
         assert_eq!(timer.programmer().selection(), &[2]);
+    }
+
+    #[test]
+    fn load_scripts_accepts_several_directories_in_order() {
+        let bundled = std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../resources/rgbscripts"
+        ));
+        let user = std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../engine/testdata"
+        ));
+        let dirs = std::env::join_paths([bundled, user]).unwrap();
+        let cache = load_scripts(Some(dirs.to_str().unwrap()));
+        assert!(cache.get("Stripes").is_some(), "embutido não carregou");
+        assert!(
+            cache.get("Onda Sine Continua").is_some(),
+            "diretório seguinte não carregou"
+        );
     }
 
     #[test]

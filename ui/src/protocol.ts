@@ -56,6 +56,10 @@ export interface ColorInfo {
 export interface PropertyInfo {
   name: string;
   value: string;
+  /** `range`, `list`, `float` ou `string`; ausente em scripts antigos. */
+  kind?: string;
+  /** Valores aceitos quando `kind === "list"`. */
+  values?: string[];
 }
 
 export interface FixtureInfo {

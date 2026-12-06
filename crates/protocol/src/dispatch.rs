@@ -2305,11 +2305,13 @@ fn matrix_state(timer: &MasterTimer, id: u32) -> Event {
             })
             .collect(),
         properties: matrix
-            .properties()
-            .iter()
-            .map(|(name, value)| PropertyInfo {
-                name: name.clone(),
-                value: value.clone(),
+            .property_specs()
+            .into_iter()
+            .map(|property| PropertyInfo {
+                name: property.name,
+                value: property.value,
+                kind: property.kind,
+                values: property.values,
             })
             .collect(),
     }

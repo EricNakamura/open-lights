@@ -2192,6 +2192,7 @@ pub fn rgbmatrix_create(
     name: &str,
     fixture_group: u32,
     script: &str,
+    properties: &[(String, String)],
 ) -> Result<u32, EditError> {
     if !workspace
         .engine
@@ -2252,6 +2253,15 @@ pub fn rgbmatrix_create(
     let mut group = Element::new("FixtureGroup");
     group.children.push(Node::Text(fixture_group.to_string()));
     element.children.push(Node::Element(group));
+
+    // Defaults declarados no script: sem `<Property>` a galeria não mostra os
+    // controles (orientação, direção, cauda…) e os modos ficam inacessíveis.
+    for (property_name, property_value) in properties {
+        let mut property = Element::new("Property");
+        property.attrs.push(("Name".into(), property_name.clone()));
+        property.attrs.push(("Value".into(), property_value.clone()));
+        element.children.push(Node::Element(property));
+    }
 
     workspace.engine.functions.push(Function {
         element,
@@ -2812,7 +2822,7 @@ mod tests {
     #[test]
     fn rgbmatrix_create_builds_a_playable_matrix() {
         let mut workspace = legacy();
-        let id = rgbmatrix_create(&mut workspace, "Piso · Onda", 0, "Onda Sine Continua").unwrap();
+        let id = rgbmatrix_create(&mut workspace, "Piso · Onda", 0, "Onda Sine Continua", &[]).unwrap();
         let element = function_element(&workspace, id);
         assert_eq!(element.attr("Type"), Some("RGBMatrix"));
         assert_eq!(element.attr("Name"), Some("Piso · Onda"));
@@ -2845,8 +2855,35 @@ mod tests {
         assert_eq!(matrix.duration, 1000);
 
         // Grupo inexistente e script vazio são recusados.
-        assert!(rgbmatrix_create(&mut workspace, "X", 99, "Onda Sine Continua").is_err());
-        assert!(rgbmatrix_create(&mut workspace, "X", 0, " ").is_err());
+        assert!(rgbmatrix_create(&mut workspace, "X", 99, "Onda Sine Continua", &[]).is_err());
+        assert!(rgbmatrix_create(&mut workspace, "X", 0, " ", &[]).is_err());
+    }
+
+    #[test]
+    fn rgbmatrix_create_seeds_declared_properties() {
+        use crate::rgbmatrix::ScriptCache;
+
+        let mut workspace = legacy();
+        let scripts = ScriptCache::load_dirs(&[std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata"
+        ))]);
+        let properties = scripts.declared_properties("Onda Sine Continua");
+        assert_eq!(properties.len(), 2, "o script declara orientation/resolution");
+
+        let id =
+            rgbmatrix_create(&mut workspace, "Piso", 0, "Onda Sine Continua", &properties).unwrap();
+        let element = function_element(&workspace, id);
+        let seeded: Vec<(String, String)> = element
+            .children_named("Property")
+            .map(|property| {
+                (
+                    property.attr("Name").unwrap().to_string(),
+                    property.attr("Value").unwrap().to_string(),
+                )
+            })
+            .collect();
+        assert_eq!(seeded, properties);
     }
 
     #[test]

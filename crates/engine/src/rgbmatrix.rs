@@ -95,6 +95,14 @@ impl ScriptCache {
         LuaScript::load(self.scripts.get(name)?)
     }
 
+    /// Defaults das propriedades declaradas pelo script (para criar a matriz
+    /// já com os controles visíveis no editor).
+    pub fn declared_properties(&self, name: &str) -> Vec<(String, String)> {
+        self.load(name)
+            .map(|script| script.declared_properties())
+            .unwrap_or_default()
+    }
+
     /// Nomes declarados dos scripts disponíveis (wizard de cenas), ordenados.
     pub fn names(&self) -> Vec<String> {
         let mut names: Vec<String> = self.scripts.keys().cloned().collect();
@@ -115,6 +123,16 @@ fn declared_name(path: &Path) -> Option<String> {
         }
     }
     None
+}
+
+/// Propriedade efetiva da matriz + descritor do script (tipo/valores).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PropertySpec {
+    pub name: String,
+    pub value: String,
+    /// `range`, `list`, `float`, `string`; vazio = script antigo sem descritor.
+    pub kind: String,
+    pub values: Vec<String>,
 }
 
 pub struct RgbMatrix {
@@ -291,7 +309,7 @@ impl RgbMatrix {
             }
         }
 
-        let properties: Vec<(String, String)> = element
+        let mut properties: Vec<(String, String)> = element
             .children_named("Property")
             .filter_map(|property| {
                 Some((
@@ -300,6 +318,15 @@ impl RgbMatrix {
                 ))
             })
             .collect();
+        // Scripts declaram os modos (orientação/direção/…) em `properties`;
+        // matrizes antigas sem `<Property>` ainda mostram os defaults no editor.
+        if let Some(script) = &script {
+            for (name, value) in script.declared_properties() {
+                if !properties.iter().any(|(existing, _)| existing == &name) {
+                    properties.push((name, value));
+                }
+            }
+        }
         if let Some(script) = &script {
             for (name, value) in &properties {
                 script.set_property(name, value);
@@ -378,6 +405,30 @@ impl RgbMatrix {
 
     pub fn properties(&self) -> &[(String, String)] {
         &self.properties
+    }
+
+    /// Propriedade efetiva (salva ou default) + descritor do script, para a UI
+    /// renderizar dropdown (`list`) ou campo numérico (`range`/`float`).
+    pub fn property_specs(&self) -> Vec<PropertySpec> {
+        let descriptors = self
+            .script
+            .as_ref()
+            .map(LuaScript::property_descriptors)
+            .unwrap_or_default();
+        self.properties
+            .iter()
+            .map(|(name, value)| {
+                let descriptor = descriptors.iter().find(|entry| &entry.name == name);
+                PropertySpec {
+                    name: name.clone(),
+                    value: value.clone(),
+                    kind: descriptor.map(|entry| entry.kind.clone()).unwrap_or_default(),
+                    values: descriptor
+                        .map(|entry| entry.values.clone())
+                        .unwrap_or_default(),
+                }
+            })
+            .collect()
     }
 
     pub fn script_name(&self) -> Option<&str> {
@@ -905,6 +956,19 @@ mod tests {
         assert_eq!(matrix.blend_mode, BlendMode::Subtractive);
         assert_eq!(matrix.control_mode, ControlMode::Dimmer);
         assert_eq!(matrix.script.as_ref().unwrap().name(), "Onda Sine Continua");
+        // Propriedades do script aparecem no estado mesmo sem `<Property>`
+        // (matrizes antigas); o valor salvo tem precedência.
+        assert_eq!(
+            matrix.properties(),
+            &[
+                ("resolution".to_string(), "12".to_string()),
+                ("orientation".to_string(), "Horizontal".to_string()),
+            ]
+        );
+        let specs = matrix.property_specs();
+        assert_eq!(specs[1].kind, "list");
+        assert_eq!(specs[1].values, vec!["Horizontal", "Vertical"]);
+        assert_eq!(specs[0].kind, "range");
         matrix.refresh_steps_count(8, 1);
         assert_eq!(matrix.steps_count, 12); // resolution=12
         assert_eq!(matrix.script.as_ref().unwrap().rgb_map_step_count(8, 1), 12);
