@@ -19,6 +19,9 @@
     "active": true,
     "targets": ["app", "dmg"],
     "category": "Utility",
+    "resources": {
+      "../../resources/rgbscripts/*.lua": "rgbscripts/"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

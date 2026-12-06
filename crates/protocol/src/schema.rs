@@ -1105,6 +1105,12 @@ pub struct ColorInfo {
 pub struct PropertyInfo {
     pub name: String,
     pub value: String,
+    /// `range`, `list`, `float` ou `string`; vazio em scripts antigos.
+    #[serde(default)]
+    pub kind: String,
+    /// Valores aceitos quando `kind == "list"`.
+    #[serde(default)]
+    pub values: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

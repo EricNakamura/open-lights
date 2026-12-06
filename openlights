@@ -114,9 +114,11 @@ state_set project "$project"
 # fabricante) do diretório do usuário (Fixtures, onde salvamos).
 qlc="$HOME/Library/Application Support/QLC+"
 fixtures="$qlc/Fixtures"
-scripts="$qlc/RGBScripts"
+scripts_user="$qlc/RGBScripts"
 [ -d "$fixtures" ] || fixtures="crates/engine/testdata"
-[ -d "$scripts" ] || scripts="crates/engine/testdata"
+[ -d "$scripts_user" ] || scripts_user="crates/engine/testdata"
+# Embutidos do repo primeiro; o diretório do usuário ganha no mesmo nome.
+scripts="resources/rgbscripts:$scripts_user"
 fixtures_lib=""
 for candidate in "$HOME/QLC+.app/Contents/Resources/Fixtures" \
                  "/Applications/QLC+.app/Contents/Resources/Fixtures" \

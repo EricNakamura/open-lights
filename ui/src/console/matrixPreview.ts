@@ -4,7 +4,14 @@
 
 import type { RgbMatrixStateEvent } from "../protocol";
 
-type Timing = Pick<RgbMatrixStateEvent, "tempo" | "duration" | "speed_multiplier">;
+type Timing = Pick<
+  RgbMatrixStateEvent,
+  "tempo" | "duration" | "speed_multiplier"
+> & {
+  paused?: boolean;
+  /// base × Speed Master; quando ausente (show antigo) usa a base.
+  effective_speed?: number;
+};
 
 /// Duração efetiva do passo em ms: em Batidas, `duration` é em milésimos de
 /// batida (`× 60000/BPM`, BPM 0 = 120); em Tempo, já é ms.
@@ -17,12 +24,18 @@ export function effectiveDurationMs(
     : Math.max(1, matrix.duration);
 }
 
-/// Passo da fase por tick de 120 ms, fiel ao palco; 0 = prévia parada
-/// (Duração 0). O clamp de 0,25 evita pular passos do script.
-export function previewStep(matrix: Timing, bpm: number): number {
-  if (matrix.duration <= 0) return 0;
-  const step = (120 / effectiveDurationMs(matrix, bpm)) * matrix.speed_multiplier;
-  return Math.max(0, Math.min(0.25, step));
+/// Passo da fase por `elapsedMs` medido (padrão: tick antigo de 120 ms),
+/// fiel ao palco: usa o `effective_speed` (Speed Master/fader) e para quando
+/// `paused` ou Duração 0. O clamp de 0,5 só protege contra um tick atrasado.
+export function previewStep(
+  matrix: Timing,
+  bpm: number,
+  elapsedMs = 120,
+): number {
+  if (matrix.duration <= 0 || matrix.paused) return 0;
+  const speed = matrix.effective_speed ?? matrix.speed_multiplier;
+  const step = (elapsedMs / effectiveDurationMs(matrix, bpm)) * speed;
+  return Math.max(0, Math.min(0.5, step));
 }
 
 /// Texto do valor efetivo perto de "Velocidade ×" (issue 04): o campo segue
