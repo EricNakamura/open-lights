@@ -14,11 +14,12 @@
 //! `+` das paletas virou menu (Nova… / Capturar do programmer…), sem Dimmer 0.
 
 import { useState, useSyncExternalStore } from "react";
-import type { FixtureInfo, GroupInfo, PaletteInfo } from "../../protocol";
+import type { FixtureInfo, GroupHeadInfo, GroupInfo, PaletteInfo } from "../../protocol";
 import { useContextMenu, ContextMenu } from "@openlights/context-menu";
 import { SectionHead } from "../SectionHead";
 import { GROUP_MIME, PALETTE_MIME } from "../grid/drag";
 import { useConsole } from "../ConsoleContext";
+import { GroupGrid } from "./GroupGrid";
 
 const noopSubscribe = () => () => {};
 
@@ -70,6 +71,8 @@ export function Pools({
   onRenameGroup,
   onDeleteGroup,
   onSetGroupFixtures,
+  onSetGroupLayout,
+  onSelectFixtures,
   palettes,
   activePalette,
   onApplyPalette,
@@ -88,6 +91,14 @@ export function Pools({
   onRenameGroup: (id: number, name: string) => void;
   onDeleteGroup: (id: number) => void;
   onSetGroupFixtures: (id: number, fixtures: number[]) => void;
+  /// Grade do grupo: tamanho X×Y + posição de cada head (troca/reorganiza).
+  onSetGroupLayout: (
+    id: number,
+    size: { x: number; y: number },
+    heads: GroupHeadInfo[],
+  ) => void;
+  /// Seleção pela grade (célula/linha/coluna) → programmer.
+  onSelectFixtures: (fixtures: number[], additive: boolean) => void;
   palettes: PaletteInfo[];
   /// Última paleta aplicada na seleção (issue 03); `null` = nenhuma.
   activePalette: number | null;
@@ -115,6 +126,9 @@ export function Pools({
   const [renaming, setRenaming] = useState<{ id: number; name: string } | null>(null);
   const [deleting, setDeleting] = useState<GroupInfo | null>(null);
   const [editing, setEditing] = useState<GroupInfo | null>(null);
+  // Grade aberta por id: o grupo vem de `groups` (acompanha o groups.list).
+  const [gridFor, setGridFor] = useState<number | null>(null);
+  const gridGroup = gridFor === null ? null : groups.find((group) => group.id === gridFor);
   const [draft, setDraft] = useState<Set<number>>(new Set());
   const colors = palettes.filter((palette) => palette.type === "Color");
   const positions = palettes.filter((palette) => palette.type !== "Color");
@@ -364,6 +378,7 @@ export function Pools({
                       event.shiftKey || event.metaKey || event.ctrlKey,
                     )
                   }
+                  onDoubleClick={() => setGridFor(group.id)}
                   disabled={group.fixtures.length === 0}
                   title={
                     group.fixtures.length === 0
@@ -379,7 +394,7 @@ export function Pools({
                 >
                   <span className="min-w-0 truncate">{group.name}</span>
                   <span className="shrink-0 font-mono text-[8px] text-dim">
-                    {group.fixtures.length}
+                    {(group.size.x || group.fixtures.length) || 0}×{group.size.y || 1}
                   </span>
                 </button>
               );
@@ -388,7 +403,8 @@ export function Pools({
           </div>
         )}
         <p className="text-[9px] leading-tight text-dim">
-          clique seleciona o grupo · shift soma · botão direito edita
+          clique seleciona o grupo · shift soma · botão direito edita · duplo clique abre
+          a grade
         </p>
         {menu && (
           <ContextMenu
@@ -409,6 +425,10 @@ export function Pools({
                   setEditing(menu.payload);
                   setDraft(new Set(menu.payload.fixtures));
                 },
+              },
+              {
+                label: "Grade do grupo…",
+                onSelect: () => setGridFor(menu.payload.id),
               },
               { label: "Apagar", danger: true, onSelect: () => setDeleting(menu.payload) },
             ]}
@@ -477,6 +497,16 @@ export function Pools({
               </div>
             </div>
           </div>
+        )}
+        {gridGroup && (
+          <GroupGrid
+            group={gridGroup}
+            fixtures={fixtures}
+            selection={selection}
+            onClose={() => setGridFor(null)}
+            onSelect={onSelectFixtures}
+            onSetLayout={(size, heads) => onSetGroupLayout(gridGroup.id, size, heads)}
+          />
         )}
       </section>
 

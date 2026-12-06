@@ -1939,6 +1939,20 @@ fn apply_edit_with_dirs(
                 Err(edit_error) => error(edit_error.to_string()),
             }
         }
+        EditRequest::GroupSetLayout { id, size, heads } => {
+            let heads: Vec<(u32, u32, u32, u32)> = heads
+                .iter()
+                .map(|head| (head.x, head.y, head.fixture, head.head))
+                .collect();
+            match edit::group_set_layout(workspace, id, (size.x, size.y), &heads) {
+                Ok(()) => {
+                    timer.reload_fixture_groups(workspace);
+                    timer.set_project_dirty(true);
+                    vec![groups_list(timer, workspace)]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
         EditRequest::GroupDelete { id } => match edit::group_delete(workspace, id) {
             Ok(()) => {
                 timer.reload_fixture_groups(workspace);
@@ -4849,6 +4863,47 @@ mod tests {
         timer.programmer_clear_selection();
         timer.programmer_select(&[], &[id], false).unwrap();
         assert_eq!(timer.programmer().selection(), &[2]);
+
+        // Grade explícita (X×Y + heads) também recarrega o Doc: posições e
+        // seleção vêm do runtime, não do XML cru.
+        apply_edit(
+            EditRequest::GroupSetLayout {
+                id,
+                size: openlights_protocol::schema::GroupSize { x: 2, y: 2 },
+                heads: vec![
+                    openlights_protocol::schema::GroupHeadInfo {
+                        x: 0,
+                        y: 0,
+                        fixture: 2,
+                        head: 0,
+                    },
+                    openlights_protocol::schema::GroupHeadInfo {
+                        x: 1,
+                        y: 1,
+                        fixture: 3,
+                        head: 0,
+                    },
+                ],
+            },
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
+        let typed = timer.doc.fixture_group(id).expect("grupo no Doc");
+        assert_eq!(typed.size, (2, 2));
+        assert_eq!(
+            typed
+                .heads
+                .iter()
+                .map(|head| (head.x, head.y, head.fixture))
+                .collect::<Vec<_>>(),
+            vec![(0, 0, 2), (1, 1, 3)]
+        );
+        timer.programmer_clear_selection();
+        timer.programmer_select(&[], &[id], false).unwrap();
+        assert_eq!(timer.programmer().selection(), &[2, 3]);
     }
 
     #[test]

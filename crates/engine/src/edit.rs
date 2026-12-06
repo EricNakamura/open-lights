@@ -697,9 +697,70 @@ pub fn group_create(workspace: &mut Workspace, name: &str) -> u32 {
     id
 }
 
-/// Define as fixtures do grupo: um `<Head>` por fixture (grade `n × 1`, como o
-/// grid do fork), na ordem dada; duplicatas são ignoradas. Fixtures inexistentes
-/// são erro.
+/// Lê o tamanho e os heads crus do grupo (mesma ordem do `<Head>` no XML).
+fn group_heads(element: &Element) -> (u32, u32, Vec<(u32, u32, u32, u32)>) {
+    let size = element.child("Size");
+    let dimension = |name: &str| {
+        size.and_then(|size| size.attr(name))
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0)
+    };
+    let heads = element
+        .children_named("Head")
+        .filter_map(|head| {
+            Some((
+                head.attr("X")?.parse().ok()?,
+                head.attr("Y")?.parse().ok()?,
+                head.attr("Fixture")?.parse().ok()?,
+                head.text().trim().parse().ok()?,
+            ))
+        })
+        .collect();
+    (dimension("X"), dimension("Y"), heads)
+}
+
+/// Grava `<Size>` e os `<Head>` (substitui os existentes) na ordem dada.
+fn group_write_layout(
+    group: &mut Element,
+    size: (u32, u32),
+    heads: &[(u32, u32, u32, u32)],
+) {
+    group
+        .children
+        .retain(|node| !matches!(node, Node::Element(child) if child.name == "Head"));
+    let position = group
+        .children
+        .iter()
+        .position(|node| matches!(node, Node::Element(child) if child.name == "Size"));
+    match position {
+        Some(index) => {
+            if let Node::Element(size_child) = &mut group.children[index] {
+                set_attr(size_child, "X", &size.0.to_string());
+                set_attr(size_child, "Y", &size.1.to_string());
+            }
+        }
+        None => {
+            let mut size_child = Element::new("Size");
+            size_child.attrs.push(("X".into(), size.0.to_string()));
+            size_child.attrs.push(("Y".into(), size.1.to_string()));
+            group.children.push(Node::Element(size_child));
+        }
+    }
+    for (x, y, fixture, head) in heads {
+        let mut element = Element::new("Head");
+        element.attrs.push(("X".into(), x.to_string()));
+        element.attrs.push(("Y".into(), y.to_string()));
+        element.attrs.push(("Fixture".into(), fixture.to_string()));
+        element.children.push(Node::Text(head.to_string()));
+        group.children.push(Node::Element(element));
+    }
+}
+
+/// Define as fixtures do grupo preservando a **largura** da grade e as posições
+/// existentes (a edição de composição não reescreve a matriz): heads das
+/// fixtures mantidas ficam onde estão, as novas ocupam a primeira célula livre
+/// e a altura cresce se faltar espaço. Duplicatas são ignoradas; fixtures
+/// inexistentes são erro.
 pub fn group_set_fixtures(
     workspace: &mut Workspace,
     id: u32,
@@ -716,44 +777,104 @@ pub fn group_set_fixtures(
         .iter_mut()
         .find(|group| group_id(group) == Some(id))
         .ok_or_else(|| EditError::Invalid(format!("grupo {id} não existe")))?;
-    group
-        .children
-        .retain(|node| !matches!(node, Node::Element(child) if child.name == "Head"));
     let mut unique: Vec<u32> = Vec::new();
     for fixture in fixtures {
         if !unique.contains(fixture) {
             unique.push(*fixture);
         }
     }
-    let position = group
-        .children
-        .iter()
-        .position(|node| matches!(node, Node::Element(child) if child.name == "Size"));
-    match position {
-        Some(index) => {
-            if let Node::Element(size) = &mut group.children[index] {
-                set_attr(size, "X", &unique.len().to_string());
-                set_attr(size, "Y", if unique.is_empty() { "0" } else { "1" });
+    let (mut width, mut height, existing) = group_heads(group);
+    let had_size = width > 0;
+    // Grupo novo (sem grade) nasce numa linha; mantém o tamanho se já existe.
+    if width == 0 {
+        width = unique.len().max(1) as u32;
+        height = 1;
+    }
+    height = height.max(1);
+    let mut heads: Vec<(u32, u32, u32, u32)> = existing
+        .into_iter()
+        .filter(|(_, _, fixture, _)| unique.contains(fixture))
+        .collect();
+    for fixture in &unique {
+        if heads.iter().any(|(_, _, kept, _)| kept == fixture) {
+            continue;
+        }
+        // Primeira célula livre, varrendo a grade em (y, x); cresce em Y.
+        let mut slot = None;
+        'scan: for y in 0.. {
+            for x in 0..width {
+                if !heads.iter().any(|(hx, hy, _, _)| *hx == x && *hy == y) {
+                    slot = Some((x, y));
+                    break 'scan;
+                }
             }
+            height = height.max(y + 2);
         }
-        None => {
-            let mut size = Element::new("Size");
-            size.attrs.push(("X".into(), unique.len().to_string()));
-            size.attrs.push((
-                "Y".into(),
-                (if unique.is_empty() { "0" } else { "1" }).into(),
-            ));
-            group.children.push(Node::Element(size));
+        if let Some((x, y)) = slot {
+            // shortcut: fixture nova entra só com o head 0; multi-head no
+            // editor de composição fica para quando o console precisar.
+            heads.push((x, y, *fixture, 0));
+            height = height.max(y + 1);
         }
     }
-    for (index, fixture) in unique.iter().enumerate() {
-        let mut head = Element::new("Head");
-        head.attrs.push(("X".into(), index.to_string()));
-        head.attrs.push(("Y".into(), "0".into()));
-        head.attrs.push(("Fixture".into(), fixture.to_string()));
-        head.children.push(Node::Text("0".into()));
-        group.children.push(Node::Element(head));
+    if heads.is_empty() {
+        height = 0;
+        if !had_size {
+            width = 0;
+        }
     }
+    heads.sort_by_key(|(x, y, _, _)| (*y, *x));
+    group_write_layout(group, (width, height), &heads);
+    Ok(())
+}
+
+/// Define a grade explícita do grupo (X×Y + posição de cada head). Usado pela
+/// grade do console: trocar células e reorganizar em X colunas. Células fora do
+/// tamanho, posições repetidas, heads repetidos e fixtures inexistentes são
+/// erro.
+pub fn group_set_layout(
+    workspace: &mut Workspace,
+    id: u32,
+    size: (u32, u32),
+    heads: &[(u32, u32, u32, u32)],
+) -> Result<(), EditError> {
+    for (_, _, fixture, _) in heads {
+        if !workspace.engine.fixtures.iter().any(|f| f.id() == *fixture) {
+            return Err(EditError::Invalid(format!("fixture {fixture} não existe")));
+        }
+    }
+    if !heads.is_empty() && (size.0 == 0 || size.1 == 0) {
+        return Err(EditError::Invalid("grade sem tamanho".into()));
+    }
+    for (index, (x, y, fixture, head)) in heads.iter().enumerate() {
+        if *x >= size.0 || *y >= size.1 {
+            return Err(EditError::Invalid(format!(
+                "head {fixture}/{head} fora da grade {}(x)×{}(y)",
+                size.0, size.1
+            )));
+        }
+        if heads[..index]
+            .iter()
+            .any(|(px, py, _, _)| px == x && py == y)
+        {
+            return Err(EditError::Invalid(format!("célula {x},{y} repetida")));
+        }
+        if heads[..index]
+            .iter()
+            .any(|(_, _, pf, ph)| pf == fixture && ph == head)
+        {
+            return Err(EditError::Invalid(format!("head {fixture}/{head} repetido")));
+        }
+    }
+    let group = workspace
+        .engine
+        .fixture_groups
+        .iter_mut()
+        .find(|group| group_id(group) == Some(id))
+        .ok_or_else(|| EditError::Invalid(format!("grupo {id} não existe")))?;
+    let mut heads = heads.to_vec();
+    heads.sort_by_key(|(x, y, _, _)| (*y, *x));
+    group_write_layout(group, size, &heads);
     Ok(())
 }
 
@@ -3423,6 +3544,76 @@ mod tests {
                 .all(|group| group_id(group) != Some(id))
         );
         assert!(group_delete(&mut workspace, id).is_err());
+    }
+
+    #[test]
+    fn group_set_layout_and_membership_preserve_matrix() {
+        let mut workspace = legacy();
+        let id = group_create(&mut workspace, "Grade");
+        group_set_layout(
+            &mut workspace,
+            id,
+            (2, 2),
+            &[(0, 0, 0, 0), (1, 0, 1, 0), (0, 1, 2, 0)],
+        )
+        .unwrap();
+        let element = group_of(&workspace, id);
+        assert_eq!(element.child("Size").unwrap().attr("X"), Some("2"));
+        assert_eq!(element.child("Size").unwrap().attr("Y"), Some("2"));
+        assert_eq!(element.children_named("Head").count(), 3);
+
+        // Round-trip: tamanho e posições sobrevivem ao save/load.
+        let reloaded = Workspace::load(&workspace.save()).unwrap();
+        let typed = crate::doc::fixture_group_from_element(&group_of(&reloaded, id));
+        assert_eq!(typed.size, (2, 2));
+        assert_eq!(
+            typed
+                .heads
+                .iter()
+                .map(|head| (head.x, head.y, head.fixture, head.head))
+                .collect::<Vec<_>>(),
+            vec![(0, 0, 0, 0), (1, 0, 1, 0), (0, 1, 2, 0)]
+        );
+
+        // Editar a composição mantém a grade: a fixture 1 sai e a 3 ocupa a
+        // primeira célula livre (1,0); a fixture 2 fica onde estava.
+        group_set_fixtures(&mut workspace, id, &[0, 2, 3]).unwrap();
+        let element = group_of(&workspace, id);
+        assert_eq!(element.child("Size").unwrap().attr("X"), Some("2"));
+        assert_eq!(element.child("Size").unwrap().attr("Y"), Some("2"));
+        assert_eq!(
+            element
+                .children_named("Head")
+                .map(|head| (
+                    head.attr("X"),
+                    head.attr("Y"),
+                    head.attr("Fixture"),
+                    head.text()
+                ))
+                .collect::<Vec<_>>(),
+            vec![
+                (Some("0"), Some("0"), Some("0"), "0".into()),
+                (Some("1"), Some("0"), Some("3"), "0".into()),
+                (Some("0"), Some("1"), Some("2"), "0".into()),
+            ]
+        );
+
+        // Grade explícita inválida: fora do tamanho, célula repetida, head
+        // repetido, fixture inexistente e grade zerada com head.
+        assert!(group_set_layout(&mut workspace, id, (1, 1), &[(1, 0, 0, 0)]).is_err());
+        assert!(
+            group_set_layout(&mut workspace, id, (2, 2), &[(0, 0, 0, 0), (0, 0, 1, 0)]).is_err()
+        );
+        assert!(
+            group_set_layout(&mut workspace, id, (2, 2), &[(0, 0, 0, 0), (1, 0, 0, 0)]).is_err()
+        );
+        assert!(group_set_layout(&mut workspace, id, (2, 2), &[(0, 0, 999, 0)]).is_err());
+        assert!(group_set_layout(&mut workspace, id, (0, 0), &[(0, 0, 0, 0)]).is_err());
+        assert!(group_set_layout(&mut workspace, 99, (1, 1), &[]).is_err());
+
+        // Grade vazia é válida (limpa a matriz, mantém o tamanho).
+        group_set_layout(&mut workspace, id, (2, 2), &[]).unwrap();
+        assert_eq!(group_of(&workspace, id).children_named("Head").count(), 0);
     }
 
     #[test]

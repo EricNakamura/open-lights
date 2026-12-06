@@ -68,6 +68,10 @@ _Avoid_: configuração, ajustes
 As listas do console — GRUPOS, CORES e POSIÇÕES & EFEITOS — que alimentam a grade e o programmer.
 _Avoid_: biblioteca (reservado ao painel da VC clássica)
 
+**Grade do grupo**:
+A matriz X×Y de heads de um grupo (`<FixtureGroup><Size/><Head X Y/>` do `.qxw`); cada célula é um head e, numa RGBMatrix, um pixel. No console é também o visualizador/editor (seleção por célula/linha/coluna, arraste para trocar).
+_Avoid_: matriz (reservado à RGBMatrix)
+
 **Célula** (cena):
 Um slot da grade PLAYBACK; aponta para uma Scene/RGBMatrix. `GRAVAR AQUI` é o STORE armado gravando o programmer numa célula vazia.
 _Avoid_: botão (o widget da VC clássica)
