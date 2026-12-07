@@ -45,6 +45,8 @@ Ao concluir, grave o mesmo retrato em três lugares (curto — a próxima sessã
 3. **No `HANDOFF.md`** — "Feito nesta sessão" + "Próximo passo exato".
 4. **Status** da issue (`done`, `in progress`, …).
 
+Feature ou tela nova: o relatório inclui o **veredito do qa3** (`open-lights-ma3-qa`) — o que aprovou, o atrito que ficou e o cenário de teste usado.
+
 ## Regras
 
 - O mini-relatório descreve **o que os comandos/testes mostraram**, não o que se pretendia. Sem resultado forçado.

@@ -26,6 +26,7 @@ Antes de alterar código, leia nesta ordem:
 
 - Antes de editar muitos arquivos, apresente um plano curto com os arquivos impactados (baseado no grafo).
 - Ambiguidade com impacto arquitetural: pergunte, ou explicite a suposição adotada.
+- **Pedido de feature = engine + UI + QA de UX**: implemente os dois lados no mesmo pedido (comando/evento, estado de volta e a tela que o opera) e passe a tela pela skill `open-lights-ma3-qa` antes de fechar. Fluxo na skill `feature-padrao`.
 - Crie testes para o resultado esperado de funcionamento com maximo de cenários possiveis
 - Ao concluir: resuma o que mudou, os arquivos tocados e o que precisa ser verificado/testado — e grave o mini-relatório (skill `retomar`: issue + `map.md` + `HANDOFF.md`). É o que faz a próxima sessão começar sem re-pesquisar.
 - Nada fora do escopo.
@@ -38,5 +39,6 @@ Antes de alterar código, leia nesta ordem:
 
 ## Skills
 
-- Fluxo recorrente (ex.: comando/evento no protocolo, edição no `.qxw`, fatia do console): carregue a skill correspondente em `.opencode/skills/` **antes** de escrever código.
+- Fluxo recorrente (ex.: comando/evento no protocolo, edição no `.qxw`, fatia do console): carregue a skill correspondente em `.opencode/skills/` **antes** de escrever código. Feature nova começa por `feature-padrao`.
+- Toda tela nova ou alterada passa pela skill `open-lights-ma3-qa` (qa3) antes do fechamento — é o portão de UX em `.opencode/skills/feature-padrao/SKILL.md`.
 - Um fluxo que se repetiu duas ou mais vezes e ainda não tem skill vira uma: `.opencode/skills/<nome>/SKILL.md` com objetivo, quando usar, estrutura esperada, regras de código e checklist de verificação.
