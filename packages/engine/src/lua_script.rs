@@ -55,6 +55,17 @@ pub struct LuaScript {
     watchdog: Arc<Watchdog>,
 }
 
+/// Descritor de uma propriedade declarada pelo script (`properties`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PropertyDescriptor {
+    pub name: String,
+    /// `range`, `list`, `float` ou `string` (ausente → `string`).
+    pub kind: String,
+    /// Valores aceitos quando `kind == "list"`.
+    pub values: Vec<String>,
+    pub default: String,
+}
+
 impl LuaScript {
     /// Carrega de um `.lua` (bytes crus, como o `luaL_dofile` do fork).
     /// `None` = descartado (sem `rgbMap`, `apiVersion <= 0` ou erro de carga).
@@ -147,6 +158,53 @@ impl LuaScript {
             let default: Value = entry.get("default").unwrap_or(Value::Nil);
             self.set_global_property(&name, default);
         }
+    }
+
+    /// Propriedades declaradas (`name` + `default`) para o `.qxw` — a galeria e
+    /// o editor só mostram os controles de um script se houver `<Property>`.
+    pub fn declared_properties(&self) -> Vec<(String, String)> {
+        self.property_descriptors()
+            .into_iter()
+            .map(|descriptor| (descriptor.name, descriptor.default))
+            .collect()
+    }
+
+    /// Descritores completos (tipo e valores) para a UI escolher dropdown/número.
+    pub fn property_descriptors(&self) -> Vec<PropertyDescriptor> {
+        let Ok(props) = self.lua.globals().get::<Table>("properties") else {
+            return Vec::new();
+        };
+        let mut declared = Vec::new();
+        for index in 1..=props.raw_len() {
+            let Ok(entry) = props.raw_get::<Table>(index) else {
+                continue;
+            };
+            let Ok(name) = entry.get::<String>("name") else {
+                continue;
+            };
+            let kind = entry
+                .get::<String>("type")
+                .unwrap_or_else(|_| "string".into());
+            let values = entry
+                .get::<String>("values")
+                .map(|raw| {
+                    raw.split(',')
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let default: Value = entry.get("default").unwrap_or(Value::Nil);
+            let default = value_to_string(&default).unwrap_or_default();
+            declared.push(PropertyDescriptor {
+                name,
+                kind,
+                values,
+                default,
+            });
+        }
+        declared
     }
 
     fn set_global_property(&self, name: &str, value: Value) {
@@ -371,6 +429,33 @@ mod tests {
         let mut map = vec![vec![7u32]];
         assert!(!script.rgb_map(1, 1, 0, &mut map));
         assert_eq!(map, vec![vec![7u32]]);
+    }
+
+    #[test]
+    fn declared_properties_expose_name_and_default() {
+        let sine = LuaScript::from_source(SINE).unwrap();
+        assert_eq!(
+            sine.declared_properties(),
+            vec![
+                ("orientation".into(), "Horizontal".into()),
+                ("resolution".into(), "16".into()),
+            ]
+        );
+        let descriptors = sine.property_descriptors();
+        assert_eq!(descriptors.len(), 2);
+        assert_eq!(descriptors[0].kind, "list");
+        assert_eq!(descriptors[0].values, vec!["Horizontal", "Vertical"]);
+        assert_eq!(descriptors[1].kind, "range");
+        assert!(descriptors[1].values.is_empty());
+
+        let sweep = LuaScript::from_source(TEST_SCRIPT).unwrap();
+        assert_eq!(
+            sweep.declared_properties(),
+            vec![
+                ("orientation".into(), "Horizontal".into()),
+                ("tail".into(), "4".into()),
+            ]
+        );
     }
 
     #[test]

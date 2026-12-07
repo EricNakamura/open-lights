@@ -13,7 +13,7 @@ use crate::schema::{
     AttributeInfo, AttributePageInfo, AttributeValueInfo, ChaserStepInfo, ColorInfo, Command,
     ConsoleCellInfo, ConsoleFaderInfo, ConsoleFaderMode, ConsolePageInfo, ConsoleStoreMode,
     CueLook, DialValue, EfxTrailMember, EngineMode, Event, FixtureAttributeInfo, FixtureInfo,
-    FrameValue, FunctionInfo, FunctionStatus, GroupInfo, GroupSize, MatricksDirection,
+    FrameValue, FunctionInfo, FunctionStatus, GroupHeadInfo, GroupInfo, GroupSize, MatricksDirection,
     MatricksInfo, PaletteInfo, ProgrammerEffectInfo, ProgrammerFixtureValues, ProgrammerValue,
     ProjectInfo, PropertyInfo, SceneValueInfo, SpeeddialAction, UniversePatchInfo, WidgetValue,
 };
@@ -237,6 +237,11 @@ pub enum EditRequest {
     GroupSetFixtures {
         id: u32,
         fixtures: Vec<u32>,
+    },
+    GroupSetLayout {
+        id: u32,
+        size: GroupSize,
+        heads: Vec<GroupHeadInfo>,
     },
     GroupDelete {
         id: u32,
@@ -1098,6 +1103,21 @@ pub fn apply_command_ctx(
                 context.request = Some(ProjectRequest::Edit(EditRequest::GroupSetFixtures {
                     id: *id,
                     fixtures: fixtures.clone(),
+                }));
+            }
+        }
+        Command::GroupSetLayout { id, size, heads } => {
+            if !context
+                .fixture_groups
+                .iter()
+                .any(|group| group_has_id(group, *id))
+            {
+                error(&mut events, format!("grupo {id} não existe"));
+            } else {
+                context.request = Some(ProjectRequest::Edit(EditRequest::GroupSetLayout {
+                    id: *id,
+                    size: *size,
+                    heads: heads.clone(),
                 }));
             }
         }
@@ -1984,6 +2004,16 @@ pub fn group_info(element: &Element) -> GroupInfo {
             x: group.size.0,
             y: group.size.1,
         },
+        heads: group
+            .heads
+            .iter()
+            .map(|head| GroupHeadInfo {
+                x: head.x,
+                y: head.y,
+                fixture: head.fixture,
+                head: head.head,
+            })
+            .collect(),
         master: 255,
         matrix: false,
     }
@@ -2305,11 +2335,13 @@ fn matrix_state(timer: &MasterTimer, id: u32) -> Event {
             })
             .collect(),
         properties: matrix
-            .properties()
-            .iter()
-            .map(|(name, value)| PropertyInfo {
-                name: name.clone(),
-                value: value.clone(),
+            .property_specs()
+            .into_iter()
+            .map(|property| PropertyInfo {
+                name: property.name,
+                value: property.value,
+                kind: property.kind,
+                values: property.values,
             })
             .collect(),
     }
@@ -2836,6 +2868,26 @@ mod tests {
                 name: "Frente".into(),
                 fixtures: vec![0, 1],
                 size: GroupSize { x: 3, y: 1 },
+                heads: vec![
+                    GroupHeadInfo {
+                        x: 0,
+                        y: 0,
+                        fixture: 0,
+                        head: 0,
+                    },
+                    GroupHeadInfo {
+                        x: 1,
+                        y: 0,
+                        fixture: 1,
+                        head: 0,
+                    },
+                    GroupHeadInfo {
+                        x: 2,
+                        y: 0,
+                        fixture: 0,
+                        head: 0,
+                    },
+                ],
                 master: 255,
                 matrix: false,
             }]
@@ -2889,6 +2941,54 @@ mod tests {
                 fixtures: vec![0, 1]
             }))
         );
+
+        // Grade explícita (X×Y + heads) → pedido tipado; grupo inexistente é erro.
+        context.request = None;
+        let heads = vec![
+            GroupHeadInfo {
+                x: 0,
+                y: 0,
+                fixture: 0,
+                head: 0,
+            },
+            GroupHeadInfo {
+                x: 1,
+                y: 0,
+                fixture: 1,
+                head: 0,
+            },
+        ];
+        apply_command_ctx(
+            &Command::GroupSetLayout {
+                id: 0,
+                size: GroupSize { x: 2, y: 1 },
+                heads: heads.clone(),
+            },
+            &mut timer,
+            &mut context,
+            3,
+        );
+        assert_eq!(
+            context.request,
+            Some(ProjectRequest::Edit(EditRequest::GroupSetLayout {
+                id: 0,
+                size: GroupSize { x: 2, y: 1 },
+                heads,
+            }))
+        );
+        context.request = None;
+        let events = apply_command_ctx(
+            &Command::GroupSetLayout {
+                id: 9,
+                size: GroupSize { x: 1, y: 1 },
+                heads: vec![],
+            },
+            &mut timer,
+            &mut context,
+            3,
+        );
+        assert!(events.iter().any(|e| matches!(e, Event::Error { .. })));
+        assert_eq!(context.request, None);
 
         context.request = None;
         apply_command_ctx(&Command::GroupDelete { id: 0 }, &mut timer, &mut context, 4);

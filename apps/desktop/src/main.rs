@@ -103,6 +103,14 @@ fn dev_project() -> String {
     project
 }
 
+/// Junta diretórios no formato do `--scripts` (separador do sistema). O cache
+/// carrega na ordem; no mesmo nome declarado, o último diretório ganha.
+fn script_dirs(dirs: &[PathBuf]) -> Option<String> {
+    std::env::join_paths(dirs)
+        .ok()
+        .map(|paths| paths.to_string_lossy().into_owned())
+}
+
 /// Fixtures/scripts do `tauri dev`: biblioteca do QLC+ quando existir, senão o demo.
 #[cfg(debug_assertions)]
 fn dev_dirs() -> (Option<String>, Option<String>, Option<String>) {
@@ -114,10 +122,11 @@ fn dev_dirs() -> (Option<String>, Option<String>, Option<String>) {
             .display()
             .to_string()
     };
+    let bundled = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../resources/rgbscripts");
     (
         Some(dir("Fixtures")),
         qlc_app_fixtures().map(|path| path.display().to_string()),
-        Some(dir("RGBScripts")),
+        script_dirs(&[bundled, PathBuf::from(dir("RGBScripts"))]),
     )
 }
 
@@ -167,20 +176,31 @@ fn remember_project(path: &Path) {
 }
 
 /// Fixtures/scripts do bundle: destino do QLC+ do usuário (criado se faltar) e
-/// a biblioteca padrão quando o `QLC+.app` estiver instalado.
+/// a biblioteca padrão quando o `QLC+.app` estiver instalado. Os scripts
+/// embutidos (`rgbscripts/` nos recursos do app) vêm primeiro; o usuário ganha.
 #[cfg(not(debug_assertions))]
-fn release_dirs() -> (Option<String>, Option<String>, Option<String>) {
+fn release_dirs(app: &tauri::AppHandle) -> (Option<String>, Option<String>, Option<String>) {
+    use tauri::Manager;
+
     let Some(fixtures) = qlc_user_path("Fixtures") else {
         return (None, None, None);
     };
-    let scripts = qlc_user_path("RGBScripts").unwrap_or_else(|| fixtures.clone());
-    for dir in [&fixtures, &scripts] {
+    let user_scripts = qlc_user_path("RGBScripts").unwrap_or_else(|| fixtures.clone());
+    for dir in [&fixtures, &user_scripts] {
         let _ = std::fs::create_dir_all(dir);
     }
+    let mut scripts = Vec::new();
+    if let Ok(resource) = app.path().resource_dir() {
+        let bundled = resource.join("rgbscripts");
+        if bundled.is_dir() {
+            scripts.push(bundled);
+        }
+    }
+    scripts.push(user_scripts);
     (
         Some(fixtures.display().to_string()),
         qlc_app_fixtures().map(|path| path.display().to_string()),
-        Some(scripts.display().to_string()),
+        script_dirs(&scripts),
     )
 }
 
@@ -315,7 +335,7 @@ fn start_engine(app: &tauri::AppHandle, project: String, args: &[String]) {
     };
     #[cfg(not(debug_assertions))]
     let (fixtures, fixtures_lib, scripts) = {
-        let (default_fixtures, default_lib, default_scripts) = release_dirs();
+        let (default_fixtures, default_lib, default_scripts) = release_dirs(app);
         (
             flag(args, "--fixtures").or(default_fixtures),
             flag(args, "--fixtures-lib").or(default_lib),

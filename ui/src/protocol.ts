@@ -56,6 +56,10 @@ export interface ColorInfo {
 export interface PropertyInfo {
   name: string;
   value: string;
+  /** `range`, `list`, `float` ou `string`; ausente em scripts antigos. */
+  kind?: string;
+  /** Valores aceitos quando `kind === "list"`. */
+  values?: string[];
 }
 
 export interface FixtureInfo {
@@ -82,9 +86,18 @@ export interface GroupInfo {
   name: string;
   fixtures: number[];
   size: { x: number; y: number };
+  /// Posição de cada head na grade (X/Y). Opcional no estado fake dos testes.
+  heads?: GroupHeadInfo[];
   master: number;
   /// Geometria + RGB: aceita RGBMatrix animada (galeria do SETUP).
   matrix?: boolean;
+}
+
+export interface GroupHeadInfo {
+  x: number;
+  y: number;
+  fixture: number;
+  head: number;
 }
 
 export interface PaletteInfo {
@@ -581,6 +594,7 @@ export type Command =
   | { cmd: "programmer.blind"; on: boolean }
   | { cmd: "group.create"; name: string; fixtures?: number[] }
   | { cmd: "group.set_fixtures"; id: number; fixtures: number[] }
+  | { cmd: "group.set_layout"; id: number; size: { x: number; y: number }; heads: GroupHeadInfo[] }
   | { cmd: "group.delete"; id: number }
   | { cmd: "group.rename"; id: number; name: string }
   | { cmd: "group.set_master"; id: number; value: number }

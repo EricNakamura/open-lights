@@ -292,6 +292,9 @@ export function ShowScreen({
   // passam a refletir só ele); Shift/Cmd/Ctrl somam o grupo à seleção.
   const toggleGroup = (id: number, additive: boolean) =>
     client.send({ cmd: "programmer.select", groups: [id], toggle: additive });
+  // Grade do grupo: célula/linha/coluna seleciona fixtures (Shift soma/alterna).
+  const selectFixtures = (fixtures: number[], additive: boolean) =>
+    client.send({ cmd: "programmer.select", fixtures, toggle: additive });
   // E2: no LIVE (STORE desarmado, sem BLIND e sem Shift) a paleta aplica ao
   // vivo com o fade musical; no EDIT/STORE/BLIND/Shift carrega na edição.
   const applyPalette = (id: number, shift: boolean) => {
@@ -354,6 +357,10 @@ export function ShowScreen({
         onSetGroupFixtures={(id, fixtures) =>
           client.send({ cmd: "group.set_fixtures", id, fixtures })
         }
+        onSetGroupLayout={(id, size, heads) =>
+          client.send({ cmd: "group.set_layout", id, size, heads })
+        }
+        onSelectFixtures={selectFixtures}
         palettes={state.palettes}
         activePalette={activePalette}
         onApplyPalette={applyPalette}

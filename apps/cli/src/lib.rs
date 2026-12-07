@@ -1708,7 +1708,13 @@ fn apply_edit_with_dirs(
                 .map(|function| function.id());
             let (id, created) = match existing {
                 Some(id) => (id, false),
-                None => match edit::rgbmatrix_create(workspace, &name, group, &script) {
+                None => match edit::rgbmatrix_create(
+                    workspace,
+                    &name,
+                    group,
+                    &script,
+                    &scripts.declared_properties(&script),
+                ) {
                     Ok(id) => (id, true),
                     Err(edit_error) => return error(edit_error.to_string()),
                 },
@@ -1931,6 +1937,20 @@ fn apply_edit_with_dirs(
         }
         EditRequest::GroupSetFixtures { id, fixtures } => {
             match edit::group_set_fixtures(workspace, id, &fixtures) {
+                Ok(()) => {
+                    timer.reload_fixture_groups(workspace);
+                    timer.set_project_dirty(true);
+                    vec![groups_list(timer, workspace)]
+                }
+                Err(edit_error) => error(edit_error.to_string()),
+            }
+        }
+        EditRequest::GroupSetLayout { id, size, heads } => {
+            let heads: Vec<(u32, u32, u32, u32)> = heads
+                .iter()
+                .map(|head| (head.x, head.y, head.fixture, head.head))
+                .collect();
+            match edit::group_set_layout(workspace, id, (size.x, size.y), &heads) {
                 Ok(()) => {
                     timer.reload_fixture_groups(workspace);
                     timer.set_project_dirty(true);
@@ -2910,7 +2930,13 @@ fn scene_wizard_generate(
             let name = format!("{} · {}", group.name, script);
             let matrix = match find_function(workspace, &name, FunctionKind::RgbMatrix) {
                 Some(id) => id,
-                None => match edit::rgbmatrix_create(workspace, &name, group.id, script) {
+                None => match edit::rgbmatrix_create(
+                    workspace,
+                    &name,
+                    group.id,
+                    script,
+                    &scripts.declared_properties(script),
+                ) {
                     Ok(id) => id,
                     Err(edit_error) => return error(edit_error.to_string()),
                 },
@@ -3557,11 +3583,13 @@ fn matrix_state_event(timer: &MasterTimer, id: u32) -> Event {
             })
             .collect(),
         properties: matrix
-            .properties()
-            .iter()
-            .map(|(name, value)| openlights_protocol::schema::PropertyInfo {
-                name: name.clone(),
-                value: value.clone(),
+            .property_specs()
+            .into_iter()
+            .map(|property| openlights_protocol::schema::PropertyInfo {
+                name: property.name,
+                value: property.value,
+                kind: property.kind,
+                values: property.values,
             })
             .collect(),
     }
@@ -3650,11 +3678,14 @@ fn load_defs_dir(cache: &mut FixtureDefCache, dir: &std::path::Path, recursive: 
 }
 
 /// Scripts Lua do RGBMatrix (cache por nome declarado; `name = "..."`).
-pub fn load_scripts(dir: Option<&str>) -> ScriptCache {
-    let Some(dir) = dir else {
+/// `--scripts` aceita vários diretórios separados pelo separador do sistema
+/// (`:` no Unix) — os embutidos vêm primeiro e o usuário ganha no fim.
+pub fn load_scripts(dirs: Option<&str>) -> ScriptCache {
+    let Some(dirs) = dirs else {
         return ScriptCache::default();
     };
-    ScriptCache::load_dirs(&[std::path::PathBuf::from(dir)])
+    let paths: Vec<std::path::PathBuf> = std::env::split_paths(dirs).collect();
+    ScriptCache::load_dirs(&paths)
 }
 
 /// Opções de rede do Art-Net (CLI/shell).
@@ -4849,6 +4880,66 @@ mod tests {
         timer.programmer_clear_selection();
         timer.programmer_select(&[], &[id], false).unwrap();
         assert_eq!(timer.programmer().selection(), &[2]);
+
+        // Grade explícita (X×Y + heads) também recarrega o Doc: posições e
+        // seleção vêm do runtime, não do XML cru.
+        apply_edit(
+            EditRequest::GroupSetLayout {
+                id,
+                size: openlights_protocol::schema::GroupSize { x: 2, y: 2 },
+                heads: vec![
+                    openlights_protocol::schema::GroupHeadInfo {
+                        x: 0,
+                        y: 0,
+                        fixture: 2,
+                        head: 0,
+                    },
+                    openlights_protocol::schema::GroupHeadInfo {
+                        x: 1,
+                        y: 1,
+                        fixture: 3,
+                        head: 0,
+                    },
+                ],
+            },
+            &mut workspace,
+            &mut timer,
+            &mut defs,
+            &scripts,
+            None,
+        );
+        let typed = timer.doc.fixture_group(id).expect("grupo no Doc");
+        assert_eq!(typed.size, (2, 2));
+        assert_eq!(
+            typed
+                .heads
+                .iter()
+                .map(|head| (head.x, head.y, head.fixture))
+                .collect::<Vec<_>>(),
+            vec![(0, 0, 2), (1, 1, 3)]
+        );
+        timer.programmer_clear_selection();
+        timer.programmer_select(&[], &[id], false).unwrap();
+        assert_eq!(timer.programmer().selection(), &[2, 3]);
+    }
+
+    #[test]
+    fn load_scripts_accepts_several_directories_in_order() {
+        let bundled = std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../resources/rgbscripts"
+        ));
+        let user = std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../packages/engine/testdata"
+        ));
+        let dirs = std::env::join_paths([bundled, user]).unwrap();
+        let cache = load_scripts(Some(dirs.to_str().unwrap()));
+        assert!(cache.get("Stripes").is_some(), "embutido não carregou");
+        assert!(
+            cache.get("Onda Sine Continua").is_some(),
+            "diretório seguinte não carregou"
+        );
     }
 
     #[test]

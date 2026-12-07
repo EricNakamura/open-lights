@@ -39,8 +39,10 @@ O bundle resolve o show nesta ordem:
 O arquivo escolhido é gravado no `state`. Flags explícitas (`--fixtures`,
 `--fixtures-lib`, `--scripts`, `--artnet-interface`, `--operate`) continuam
 valendo; sem elas o release usa `~/Library/Application Support/QLC+/Fixtures`
-como destino de gravação, `.../QLC+/RGBScripts` para os scripts Lua e a
-biblioteca de `QLC+.app` quando instalada. Se o `.qxw` for inválido, aparece um
+como destino de gravação, a pasta de scripts embutidos do bundle
+(`Contents/Resources/rgbscripts`) mais `.../QLC+/RGBScripts` para os scripts
+Lua (o usuário ganha no mesmo nome) e a biblioteca de `QLC+.app` quando
+instalada. Se o `.qxw` for inválido, aparece um
 diálogo nativo com o erro do engine.
 
 ## Assinatura: ad-hoc
