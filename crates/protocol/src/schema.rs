@@ -253,6 +253,14 @@ pub enum Command {
     },
     #[serde(rename = "group.set_fixtures")]
     GroupSetFixtures { id: u32, fixtures: Vec<u32> },
+    /// Grade X×Y explícita do grupo: tamanho + posição de cada head (a grade do
+    /// console troca células e reorganiza em colunas).
+    #[serde(rename = "group.set_layout")]
+    GroupSetLayout {
+        id: u32,
+        size: GroupSize,
+        heads: Vec<GroupHeadInfo>,
+    },
     #[serde(rename = "group.delete")]
     GroupDelete { id: u32 },
     /// Renomeia o grupo (issue 35).
@@ -700,6 +708,7 @@ impl Command {
             Command::QueryGroups => "query.groups",
             Command::GroupCreate { .. } => "group.create",
             Command::GroupSetFixtures { .. } => "group.set_fixtures",
+            Command::GroupSetLayout { .. } => "group.set_layout",
             Command::GroupDelete { .. } => "group.delete",
             Command::GroupRename { .. } => "group.rename",
             Command::GroupSetMaster { .. } => "group.set_master",
@@ -1142,6 +1151,8 @@ pub struct GroupInfo {
     pub name: String,
     pub fixtures: Vec<u32>,
     pub size: GroupSize,
+    /// Posição de cada head na grade (X/Y); a grade do console usa as células.
+    pub heads: Vec<GroupHeadInfo>,
     /// Master dimmer do grupo (runtime; 255 = sem master).
     pub master: u8,
     /// Geometria + RGB: aceita RGBMatrix animada (galeria de matrizes).
@@ -1149,10 +1160,19 @@ pub struct GroupInfo {
     pub matrix: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 pub struct GroupSize {
     pub x: u32,
     pub y: u32,
+}
+
+/// Head posicionado na grade do grupo.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+pub struct GroupHeadInfo {
+    pub x: u32,
+    pub y: u32,
+    pub fixture: u32,
+    pub head: u32,
 }
 
 /// Paleta do `.qxw` (`<Palette ID Type Name Value/>`), valores crus.

@@ -90,7 +90,8 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 | Comando | Campos | O que faz |
 |---|---|---|
 | `group.create` | `name, fixtures?` | Cria `<FixtureGroup>` (id = maior+1) e, com `fixtures`, já as vincula no mesmo pedido |
-| `group.set_fixtures` | `id, fixtures[]` | Define as fixtures do grupo (heads 1×n) |
+| `group.set_fixtures` | `id, fixtures[]` | Define as fixtures do grupo preservando a largura e as posições da grade (heads mantidos; fixtures novas na primeira célula livre) |
+| `group.set_layout` | `id, size{x,y}, heads[{x,y,fixture,head}]` | Define a grade X×Y explícita do grupo (trocar células/reorganizar em colunas); heads fora da grade, células/heads repetidos e fixture inexistente são erro |
 | `group.delete` | `id` | Apaga o grupo |
 | `group.rename` | `id, name` | Renomeia o grupo (`<Name>` do bloco; issue 35) |
 | `group.set_master` | `id, value: 0–255` | Master dimmer do grupo (bancada; 255 = sem master) |
@@ -218,7 +219,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 
 | Evento | Campos |
 |---|---|
-| `groups.list` | `groups[{id, name, fixtures[], size{x,y}, master, matrix}]` (`matrix` = geometria + RGB: aceita RGBMatrix animada) |
+| `groups.list` | `groups[{id, name, fixtures[], size{x,y}, heads[{x,y,fixture,head}], master, matrix}]` (heads = posição de cada head na grade; `matrix` = geometria + RGB: aceita RGBMatrix animada) |
 | `group.master` | `id, value` |
 | `palettes.list` | `palettes[{id, type, name, value}]` (valor cru; `#rrggbb`/`#rrggbbwwaauv`) |
 | `programmer.state` | `selection[], values[{fixture, channel, value}], origin` (id da cena carregada ou `null`), `active_edit_target` (última cena disparada pelo operador — alvo do UPDATE rápido, E1), `effect` (efeito inline do E7 ou `null`), `blind` (issue 20), `fixture_values[{fixture, dimmer, red, green, blue, white, pan, tilt}]` (valores semânticos do drawer — pan/tilt em graus; `null` = a fixture não tem o canal ou não há valor; issue 30), `attribute_pages[{group, attributes[{attribute, label, unit, values[{fixture, head, value}]}]}]` (páginas por feature group só com os atributos da seleção; `unit` = `degrees`/`percent`) |

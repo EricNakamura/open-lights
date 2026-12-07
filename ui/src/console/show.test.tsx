@@ -2246,6 +2246,157 @@ describe("SHOW · Pools (issue 03)", () => {
     });
   });
 
+  it("grade do grupo (X×Y): célula/linha/coluna selecionam e arrastar troca", () => {
+    const { container, sent, store } = setup();
+    // Um terceiro aparelho no show fica de fora do grupo (candidato a adicionar)
+    // e a grade começa 3×1 com uma célula livre.
+    act(() =>
+      store.apply({
+        event: "fixtures.list",
+        fixtures: [
+          { id: 0, name: "Par 01", universe: 0, address: 0, channels: 7, mode: "7ch", manufacturer: "G", model: "Par" },
+          { id: 1, name: "Par 02", universe: 0, address: 7, channels: 7, mode: "7ch", manufacturer: "G", model: "Par" },
+          { id: 2, name: "Par 03", universe: 0, address: 14, channels: 7, mode: "7ch", manufacturer: "G", model: "Par" },
+        ],
+      }),
+    );
+    act(() =>
+      store.apply({
+        event: "groups.list",
+        groups: [
+          { id: 0, name: "FRONTAL", fixtures: [0, 1], size: { x: 3, y: 1 }, master: 255 },
+        ],
+      }),
+    );
+    const group = () =>
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent?.startsWith("FRONTAL"),
+      )!;
+    act(() =>
+      group().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+    );
+    act(() =>
+      ([...container.querySelectorAll('[role="menuitem"]')].find(
+        (item) => item.textContent === "Grade do grupo…",
+      ) as HTMLElement).click(),
+    );
+    const dialog = container.querySelector('[aria-label="Grade de FRONTAL"]') as HTMLElement;
+    expect(dialog).toBeTruthy();
+    expect(dialog.textContent).toContain("Par 01");
+    expect(dialog.textContent).toContain("Par 02");
+
+    // Célula seleciona a fixture; Shift alterna (toggle).
+    act(() => (dialog.querySelector('[data-cell="0,0"]') as HTMLElement).click());
+    expect(sent).toContainEqual({
+      cmd: "programmer.select",
+      fixtures: [0],
+      toggle: false,
+    });
+    act(() =>
+      (dialog.querySelector('[data-cell="1,0"]') as HTMLElement).dispatchEvent(
+        new MouseEvent("click", { bubbles: true, shiftKey: true }),
+      ),
+    );
+    expect(sent).toContainEqual({
+      cmd: "programmer.select",
+      fixtures: [1],
+      toggle: true,
+    });
+
+    // Cabeçalhos de coluna/linha e "Tudo" selecionam a faixa inteira.
+    act(() => (dialog.querySelector('[aria-label="Selecionar coluna 2"]') as HTMLElement).click());
+    expect(sent).toContainEqual({
+      cmd: "programmer.select",
+      fixtures: [1],
+      toggle: false,
+    });
+    act(() => (dialog.querySelector('[aria-label="Selecionar linha 1"]') as HTMLElement).click());
+    expect(sent).toContainEqual({
+      cmd: "programmer.select",
+      fixtures: [0, 1],
+      toggle: false,
+    });
+    act(() => (dialog.querySelector('[aria-label="Selecionar tudo"]') as HTMLElement).click());
+    expect(sent).toContainEqual({
+      cmd: "programmer.select",
+      fixtures: [0, 1],
+      toggle: false,
+    });
+
+    // X/Y + Aplicar reorganiza row-major; grupo pequeno demais avisa e não emite.
+    const input = (label: string) => dialog.querySelector(`[aria-label="${label}"]`) as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(input("Colunas"), "1");
+      input("Colunas").dispatchEvent(new Event("input", { bubbles: true }));
+      setter.call(input("Linhas"), "2");
+      input("Linhas").dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() =>
+      ([...dialog.querySelectorAll("button")].find(
+        (button) => button.textContent === "Aplicar grade",
+      ) as HTMLElement).click(),
+    );
+    expect(sent).toContainEqual({
+      cmd: "group.set_layout",
+      id: 0,
+      size: { x: 1, y: 2 },
+      heads: [
+        { x: 0, y: 0, fixture: 0, head: 0 },
+        { x: 0, y: 1, fixture: 1, head: 0 },
+      ],
+    });
+
+    // Arrastar uma célula sobre a outra troca as posições (mesmo tamanho).
+    const drop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", {
+      value: {
+        types: ["application/x-openlights-group-cell"],
+        getData: () => "0,0",
+        setData: () => {},
+        dropEffect: "move",
+        effectAllowed: "move",
+      },
+    });
+    act(() => (dialog.querySelector('[data-cell="1,0"]') as HTMLElement).dispatchEvent(drop));
+    expect(sent).toContainEqual({
+      cmd: "group.set_layout",
+      id: 0,
+      size: { x: 3, y: 1 },
+      heads: [
+        { x: 1, y: 0, fixture: 0, head: 0 },
+        { x: 0, y: 0, fixture: 1, head: 0 },
+      ],
+    });
+
+    // Adicionar aparelho do show: entra na primeira célula livre (head 0).
+    const select = dialog.querySelector('[aria-label="Adicionar aparelho"]') as HTMLSelectElement;
+    act(() => {
+      select.value = "2";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(sent).toContainEqual({
+      cmd: "group.set_layout",
+      id: 0,
+      size: { x: 3, y: 1 },
+      heads: [
+        { x: 0, y: 0, fixture: 0, head: 0 },
+        { x: 1, y: 0, fixture: 1, head: 0 },
+        { x: 2, y: 0, fixture: 2, head: 0 },
+      ],
+    });
+
+    // Escolher a célula e Remover tira o aparelho da grade (sai do grupo).
+    act(() => (dialog.querySelector('[data-cell="0,0"]') as HTMLElement).click());
+    act(() => (dialog.querySelector('[aria-label="Remover da grade"]') as HTMLElement).click());
+    expect(sent).toContainEqual({
+      cmd: "group.set_layout",
+      id: 0,
+      size: { x: 3, y: 1 },
+      heads: [{ x: 1, y: 0, fixture: 1, head: 0 }],
+    });
+  });
+
   it("arrastar paleta para o fader aplica e grava como cena nova", () => {
     const { container, sent } = setup();
     act(() =>
