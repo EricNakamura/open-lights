@@ -8,7 +8,7 @@ Effort: S
 ## Relato
 
 Todo `SpeedDial` da Virtual Console perdia a ligação com a função:
-`crates/engine/src/vc.rs::parse_speed_dial` exigia `<Function ID="…">`, mas o
+`packages/engine/src/vc.rs::parse_speed_dial` exigia `<Function ID="…">`, mas o
 fork/QLC+ grava o id como **texto** — `<Function FadeIn="0" FadeOut="0"
 Duration="6">4</Function>` (`Legacy.qxw:498`). `function.attr("ID")` devolvia
 `None` e o membro era descartado; os dials 9/20/23 do corpus ficavam com

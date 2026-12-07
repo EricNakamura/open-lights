@@ -12,12 +12,12 @@
 
 1. A VC atual é uma **tela de operação read-mostly**: o engine entrega um layout achatado (`widgets.list`) e a UI desenha geometria + 5 tipos (frame/soloframe, button, slider, speeddial, label) e manda `press`/`release`/`set_value`/`preset`.
 2. **Edição = arrastar + renomear**. Não há criação, remoção, duplicação, seleção múltipla, resize, grid/snap, alinhamento, z-order, clipboard, undo nem inspetor. O menu de contexto lista o Edit menu do QLC inteiro, mas quase tudo está `disabled` (`ui/src/ContextMenus/VCContextMenu.tsx:52-127`).
-3. **7 dos 14 tipos não têm nem render nem engine**: CueList, XYPad, Animation, Clock, AudioTriggers, Button Matrix e Slider Matrix caem no fallback `kind: "other"` (`crates/protocol/src/layout.rs:108-117`, `ui/src/screens/VirtualConsole.tsx:161-166`) e são ignorados no engine (`crates/engine/src/vc.rs:183`).
-4. Mesmo nos tipos suportados, o **modelo de propriedades é raso**: `WidgetInfo` tem 28 campos, mas não expõe flash Override/ForceLTP, StopAll fade, intensity adjust, páginas por widget, `PagesLoop`, enable/disable, ícone, limites do dial, valor dos presets nem todas as funções do SpeedDial (`crates/protocol/src/layout.rs:10-47`).
+3. **7 dos 14 tipos não têm nem render nem engine**: CueList, XYPad, Animation, Clock, AudioTriggers, Button Matrix e Slider Matrix caem no fallback `kind: "other"` (`packages/protocol/src/layout.rs:108-117`, `ui/src/screens/VirtualConsole.tsx:161-166`) e são ignorados no engine (`packages/engine/src/vc.rs:183`).
+4. Mesmo nos tipos suportados, o **modelo de propriedades é raso**: `WidgetInfo` tem 28 campos, mas não expõe flash Override/ForceLTP, StopAll fade, intensity adjust, páginas por widget, `PagesLoop`, enable/disable, ícone, limites do dial, valor dos presets nem todas as funções do SpeedDial (`packages/protocol/src/layout.rs:10-47`).
 5. **Operação**: Level/Playback/GlobalTransition, Toggle/Flash e SpeedDial (set/preset) funcionam; **Submaster é inerte**, botão Blackout/StopAll é inerte, `tap/mult/div/reset` do SpeedDial devolvem erro, não há exclusividade de SoloFrame, páginas não filtram input, disable/visible não existem no runtime.
-6. **Dois bugs de parsing atingem o `.qxw` real**: o SpeedDial e o Slider Playback só leem a função quando ela vem em `ID="…"`, mas o QLC grava o id como texto (`<Function …>4</Function>`); no corpus, o dial 9 e o slider 10 ficam sem função no engine (`crates/engine/src/vc.rs:388-395, 449-468` vs `crates/engine/testdata/Legacy.qxw:499, 536-538`).
-7. **Protocolo**: comandos de operação e 3 comandos de edição de VC (`vc.set_geometry`, `vc.set_caption`, `vc.set_function`) existem; falta todo o resto do contrato de edição (add/delete/duplicate/style/pages/z-order/grid/key/appearance) e faltam modos do GM. Eventos de widget só saem **em reação a comando** — não há push periódico, então Monitoring/páginas mudadas por tick não chegam à UI (`crates/cli/src/lib.rs:202-214`).
-8. **XML**: a VC é preservada opaca e byte-estável (`crates/engine/src/workspace.rs:9-18, 117-138, 339-345`); as edições mutam o `Element` no lugar. O round-trip é canônico (indentação de 1 espaço, comentários/whitespace descartados), não preserva formatação (`crates/engine/src/xml.rs:61-98, 143-189`).
+6. **Dois bugs de parsing atingem o `.qxw` real**: o SpeedDial e o Slider Playback só leem a função quando ela vem em `ID="…"`, mas o QLC grava o id como texto (`<Function …>4</Function>`); no corpus, o dial 9 e o slider 10 ficam sem função no engine (`packages/engine/src/vc.rs:388-395, 449-468` vs `packages/engine/testdata/Legacy.qxw:499, 536-538`).
+7. **Protocolo**: comandos de operação e 3 comandos de edição de VC (`vc.set_geometry`, `vc.set_caption`, `vc.set_function`) existem; falta todo o resto do contrato de edição (add/delete/duplicate/style/pages/z-order/grid/key/appearance) e faltam modos do GM. Eventos de widget só saem **em reação a comando** — não há push periódico, então Monitoring/páginas mudadas por tick não chegam à UI (`apps/cli/src/lib.rs:202-214`).
+8. **XML**: a VC é preservada opaca e byte-estável (`packages/engine/src/workspace.rs:9-18, 117-138, 339-345`); as edições mutam o `Element` no lugar. O round-trip é canônico (indentação de 1 espaço, comentários/whitespace descartados), não preserva formatação (`packages/engine/src/xml.rs:61-98, 143-189`).
 9. **Testes**: há boa cobertura de operação no engine (V1–V7, GM, páginas, Design/Operate) e de render do corpus (24 widgets); não há teste de Submaster, Blackout/StopAll por botão, tap/mult/div/reset, páginas na UI, edição além de geometry/caption/function, nem de nenhum dos 7 tipos ausentes.
 10. O destino (biblioteca M2 + canvas + inspetor M3 + toolbar) exige **muito mais contrato do que o atual**: a lacuna maior não é desenhar os tipos, é o **modelo de edição e de propriedades** (tickets 07/09/10/13).
 
@@ -53,9 +53,9 @@ Não há render de: CueList, XYPad, Animation, Clock, AudioTriggers, Button Matr
 ### 1.4 Interações de operação
 
 - **Botão**: `pointerdown` → `widget.press`; `pointerup`/`pointerleave` → `widget.release` (`:204-211`). O estado vem de `state.buttons` (0/127/255, `:195-196`; `store.ts:29`).
-- **Slider**: `input` → `widget.set_value` 0–255 (`:235-242`). O valor exibido vem de `state.sliders[id]`, que o engine devolve **0 para Submaster e GlobalTransition** (`crates/protocol/src/dispatch.rs:895-901`), então esses dois modos ficam travados em 0 na tela mesmo operando.
+- **Slider**: `input` → `widget.set_value` 0–255 (`:235-242`). O valor exibido vem de `state.sliders[id]`, que o engine devolve **0 para Submaster e GlobalTransition** (`packages/protocol/src/dispatch.rs:895-901`), então esses dois modos ficam travados em 0 na tela mesmo operando.
 - **SpeedDial**: range → `widget.set_value` em ms (`:269-276`); botões de preset → `widget.preset` (`:277-283`). Não há botão de tap, mult, div, reset (embora o comando exista para tap/apply, `protocol.ts:151`).
-- **Frame**: **nenhuma interação** — `frame.set_page/next/prev` existem no schema (`crates/protocol/src/schema.rs:35-40`) mas a UI nunca envia, e o `state.frames` (`store.ts:32, 165-166`) nunca é lido.
+- **Frame**: **nenhuma interação** — `frame.set_page/next/prev` existem no schema (`packages/protocol/src/schema.rs:35-40`) mas a UI nunca envia, e o `state.frames` (`store.ts:32, 165-166`) nunca é lido.
 - **Design/Operate**: a UI só troca o modo global (`App.tsx:72-85`); a tela da VC **não reage ao modo** — o toggle "editar VC" é estado local independente (`VirtualConsole.tsx:14`), e em Play/Operate continua possível entrar em edição. Tensão já registrada no ticket 06.
 - **Teclado**: nenhum handler; `key` do widget chega em `WidgetInfo.key` mas não é usado (`layout.rs:43-44`; nenhuma referência na UI).
 
@@ -97,7 +97,7 @@ Não há render de: CueList, XYPad, Animation, Clock, AudioTriggers, Button Matr
 
 ### 2.1 Comandos existentes
 
-`crates/protocol/src/schema.rs:18-187` (união TS equivalente em `ui/src/protocol.ts:143-189`).
+`packages/protocol/src/schema.rs:18-187` (união TS equivalente em `ui/src/protocol.ts:143-189`).
 
 | Domínio | Comandos | Estado |
 |---|---|---|
@@ -126,12 +126,12 @@ Não há render de: CueList, XYPad, Animation, Clock, AudioTriggers, Button Matr
 
 - f11 pede `widget.state {id, …}`; o implementado usa **quatro eventos separados** por tipo.
 - Não há evento de **modo do GM** (`gm_channel_mode`/`gm_value_mode`) em `engine.state` nem em `state`.
-- Eventos de widget são emitidos **só como resposta ao comando** (`dispatch.rs:183-298`); não há broadcast periódico de estado. Mudança de estado por tick (Monitoring, função iniciada por outro widget/chaser) não chega à UI até o próximo `query.state` ou press. O único stream periódico é `channels.values` (`crates/cli/src/lib.rs:227-241`).
+- Eventos de widget são emitidos **só como resposta ao comando** (`dispatch.rs:183-298`); não há broadcast periódico de estado. Mudança de estado por tick (Monitoring, função iniciada por outro widget/chaser) não chega à UI até o próximo `query.state` ou press. O único stream periódico é `channels.values` (`apps/cli/src/lib.rs:227-241`).
 - `engine.set` emite `FunctionState { running: true }` para todas as funções rodando (`dispatch.rs:327-329`), mas não emite `running: false` ao voltar para Design (Design não para funções, f11 §1.3).
 
 ### 2.3 `WidgetInfo` (campos e lacunas)
 
-`crates/protocol/src/layout.rs:10-47`:
+`packages/protocol/src/layout.rs:10-47`:
 
 ```
 id, kind, caption, parent, x, y, width, height, visible,
@@ -161,7 +161,7 @@ Não há:
 
 ### 3.1 Modelo
 
-`crates/engine/src/vc.rs`:
+`packages/engine/src/vc.rs`:
 
 - `ButtonAction {Toggle, Flash, Blackout, StopAll}` (`:12-18`), `ButtonState {Inactive, Monitoring, Active}` (`:22-27`), `VcButton` (`:29-38`).
 - `SliderMode::{Level{low,high,value,channels}, Playback{function}, Submaster, GlobalTransition}` (`:41-56`); `VcSlider` com `intensity`, `playback_value`, contadores (`:58-72`).
@@ -172,7 +172,7 @@ Não há:
 
 ### 3.2 O que opera
 
-`crates/engine/src/mastertimer.rs`:
+`packages/engine/src/mastertimer.rs`:
 
 | Operação | Ref | Estado |
 |---|---|---|
@@ -206,13 +206,13 @@ Fatos que afetam o aceite (não são decisão de produto):
 
 O QLC grava a função do **SpeedDial** e do **Slider Playback** como **texto**:
 
-- `<SpeedDial …><Function FadeIn="0" FadeOut="0" Duration="6">4</Function>` (`crates/engine/testdata/Legacy.qxw:499`; idem `:567`, `:610`).
+- `<SpeedDial …><Function FadeIn="0" FadeOut="0" Duration="6">4</Function>` (`packages/engine/testdata/Legacy.qxw:499`; idem `:567`, `:610`).
 - `<Playback><Function>4294967295</Function></Playback>` (`Legacy.qxw:536-538`; idem `NewProject.autosave.qxw:69-70`).
 
 O engine lê **somente** `ID="…"`:
 
-- `parse_speed_dial`: `function.attr("ID")?.parse()` (`crates/engine/src/vc.rs:449-468`).
-- `parse_slider` (Playback): `function.attr("ID")` (`crates/engine/src/vc.rs:388-395`).
+- `parse_speed_dial`: `function.attr("ID")?.parse()` (`packages/engine/src/vc.rs:449-468`).
+- `parse_slider` (Playback): `function.attr("ID")` (`packages/engine/src/vc.rs:388-395`).
 
 Consequência: no `Legacy.qxw`, o dial 9 fica com `functions: []` e o slider Playback fica com `u32::MAX` — `apply_speed_dial` não faz nada e o slider não controla função. Os testes V2/V5 passam porque usam XML sintético com `ID` (`mastertimer.rs:1419`, `dispatch.rs:1026`). O `layout.rs` já aceita as duas formas (`:176-186`), então a UI mostra a função que o engine não opera. `vc_set_function` grava **texto** no Playback (`edit.rs:904-913`), mantendo a inconsistência após reload (só o runtime em memória é atualizado por `vc_set_widget_function`, `mastertimer.rs:971-987`).
 
@@ -228,7 +228,7 @@ Consequência: no `Legacy.qxw`, o dial 9 fica com `functions: []` e o slider Pla
 
 ### 4.2 `edit.rs` — só três mutações de VC
 
-`crates/engine/src/edit.rs:780-938`:
+`packages/engine/src/edit.rs:780-938`:
 
 | Função | Ref | O que faz |
 |---|---|---|
@@ -238,7 +238,7 @@ Consequência: no `Legacy.qxw`, o dial 9 fica com `functions: []` e o slider Pla
 | `vc_set_caption` | `:841-849` | grava `Caption` sem validação |
 | `vc_set_function` | `:852-930` | valida a função; botão `<Function ID>`, slider `<Playback><Function>texto</Function>`, SpeedDial `<Function ID>` (só a primeira) |
 
-O host aplica e devolve `widgets.list` (`crates/cli/src/lib.rs:460-491, 788-801`); `VcSetFunction` também atualiza o runtime em memória (`lib.rs:482-488`). `MasterTimer::reload_vc` existe (`mastertimer.rs:966-969`) mas **não tem chamador** — não há add/delete hoje.
+O host aplica e devolve `widgets.list` (`apps/cli/src/lib.rs:460-491, 788-801`); `VcSetFunction` também atualiza o runtime em memória (`lib.rs:482-488`). `MasterTimer::reload_vc` existe (`mastertimer.rs:966-969`) mas **não tem chamador** — não há add/delete hoje.
 
 Teste: `edit.rs:1225-1257` cobre geometry/caption/function do botão e do slider Playback.
 
@@ -262,12 +262,12 @@ Teste: `edit.rs:1225-1257` cobre geometry/caption/function do botão e do slider
 
 | Arquivo | Cobertura |
 |---|---|
-| `crates/protocol/src/layout.rs:247-292` | `parses_legacy_vc_tree`: 24 widgets (18 button, 3 dial, 2 frame, 1 slider), frame 0, botão 1 (flash/função 15), dial 9 (6 presets, 2x=factor 2), slider 10 (GlobalTransition, 0–255), geometria > 0 |
-| `crates/engine/src/mastertimer.rs:1110-1660` | V1 Level clamp/escrita (`:1263`), V2 Playback (`:1295`), V3 flash LTP/HTP (`:1337`), V4 toggle (`:1244`), V5 SpeedDial Factor (`:1416`), V6a blackout (`:1450`), V6b GM Reduce/Limit (`:1469`), V6c páginas + fade-and-stop (`:1493`), V7 GlobalTransition (`:1316`), estados do botão (`:1376`), no-function/Submaster inertes (`:1399`), Design/Operate (`:1516`) |
-| `crates/protocol/src/dispatch.rs:963-1473` | press/release + eventos, set_value slider/dial, queries, modo, edição (requests), fixtures |
-| `crates/engine/src/edit.rs:940-1258` | scene values/create/delete/rename, RGBMatrix, fixtures, **VC geometry/caption/function** |
-| `crates/engine/src/workspace.rs:296-390` | load do corpus, segunda escrita byte-estável, overlap, migração, elementos desconhecidos |
-| `crates/engine/src/xml.rs:217-245` | round-trip estável, autofechamento |
+| `packages/protocol/src/layout.rs:247-292` | `parses_legacy_vc_tree`: 24 widgets (18 button, 3 dial, 2 frame, 1 slider), frame 0, botão 1 (flash/função 15), dial 9 (6 presets, 2x=factor 2), slider 10 (GlobalTransition, 0–255), geometria > 0 |
+| `packages/engine/src/mastertimer.rs:1110-1660` | V1 Level clamp/escrita (`:1263`), V2 Playback (`:1295`), V3 flash LTP/HTP (`:1337`), V4 toggle (`:1244`), V5 SpeedDial Factor (`:1416`), V6a blackout (`:1450`), V6b GM Reduce/Limit (`:1469`), V6c páginas + fade-and-stop (`:1493`), V7 GlobalTransition (`:1316`), estados do botão (`:1376`), no-function/Submaster inertes (`:1399`), Design/Operate (`:1516`) |
+| `packages/protocol/src/dispatch.rs:963-1473` | press/release + eventos, set_value slider/dial, queries, modo, edição (requests), fixtures |
+| `packages/engine/src/edit.rs:940-1258` | scene values/create/delete/rename, RGBMatrix, fixtures, **VC geometry/caption/function** |
+| `packages/engine/src/workspace.rs:296-390` | load do corpus, segunda escrita byte-estável, overlap, migração, elementos desconhecidos |
+| `packages/engine/src/xml.rs:217-245` | round-trip estável, autofechamento |
 
 ### 5.2 UI (Vitest + jsdom)
 
@@ -280,8 +280,8 @@ Teste: `edit.rs:1225-1257` cobre geometry/caption/function do botão e do slider
 ### 5.3 Fixtures
 
 - `ui/src/fixtures/legacy-layout.json` — 24 widgets extraídos do `Legacy.qxw` (18 button, 3 speeddial, 2 frame, 1 slider), usado só por `screens.test.tsx:4, 21-26`.
-- `crates/engine/testdata/Legacy.qxw` — VC em `:350-738`: 2 frames, 18 botões, 3 dials, 1 slider; `<Properties>` com Size/Grid/GrandMaster em `:731-736`.
-- `crates/engine/testdata/NewProject.autosave.qxw` — slider Playback real com função textual (`:58-70`).
+- `packages/engine/testdata/Legacy.qxw` — VC em `:350-738`: 2 frames, 18 botões, 3 dials, 1 slider; `<Properties>` com Size/Grid/GrandMaster em `:731-736`.
+- `packages/engine/testdata/NewProject.autosave.qxw` — slider Playback real com função textual (`:58-70`).
 - Nenhum fixture com CueList, XYPad, Animation, Clock, AudioTriggers, matrizes ou Label; **Label também não tem teste**.
 
 ### 5.4 O que não tem teste
@@ -365,8 +365,8 @@ Contagem do corpus: 18 botões + 3 dials + 1 slider + 2 frames = 24 (`layout.rs:
 ## 9. Fontes
 
 - UI: `ui/src/screens/VirtualConsole.tsx`; `ui/src/App.tsx`; `ui/src/store.ts`; `ui/src/protocol.ts`; `ui/src/ContextMenus/{VCContextMenu.tsx,ContextMenuRenderer.tsx,openContextMenu.tsx,contextMenusTypes.ts}`; `ui/src/styles.css`.
-- Protocolo: `crates/protocol/src/schema.rs`, `layout.rs`, `dispatch.rs`.
-- Engine: `crates/engine/src/vc.rs`, `mastertimer.rs`, `edit.rs`, `workspace.rs`, `xml.rs`.
-- Host: `crates/cli/src/lib.rs`.
-- Testes/fixtures: `crates/protocol/src/layout.rs` (teste), `crates/engine/src/mastertimer.rs` (testes), `crates/engine/src/edit.rs` (testes), `crates/engine/src/workspace.rs` (testes), `ui/src/screens/VirtualConsole.test.tsx`, `ui/src/screens/screens.test.tsx`, `ui/src/store.test.ts`, `ui/src/fixtures/legacy-layout.json`, `crates/engine/testdata/{Legacy.qxw,NewProject.autosave.qxw}`.
+- Protocolo: `packages/protocol/src/schema.rs`, `layout.rs`, `dispatch.rs`.
+- Engine: `packages/engine/src/vc.rs`, `mastertimer.rs`, `edit.rs`, `workspace.rs`, `xml.rs`.
+- Host: `apps/cli/src/lib.rs`.
+- Testes/fixtures: `packages/protocol/src/layout.rs` (teste), `packages/engine/src/mastertimer.rs` (testes), `packages/engine/src/edit.rs` (testes), `packages/engine/src/workspace.rs` (testes), `ui/src/screens/VirtualConsole.test.tsx`, `ui/src/screens/screens.test.tsx`, `ui/src/store.test.ts`, `ui/src/fixtures/legacy-layout.json`, `packages/engine/testdata/{Legacy.qxw,NewProject.autosave.qxw}`.
 - Decisões: `.scratch/construcao/notes/f11-semantica-vc.md` (operação), `.scratch/web-version/research/06-protocolo-ui-engine.md`, `SPEC.md`, `docs/plano-de-construcao.md`, tickets 02–04 e 06–17.

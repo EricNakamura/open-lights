@@ -100,7 +100,7 @@ export interface PatchConflict {
 /// Interseção de faixas no mesmo universo, por par de unidades. O vencedor é a
 /// fixture **primeira na ordem do arquivo** (`order` = a lista na ordem em que
 /// o engine emite `fixtures.list`) — a mesma regra da saída DMX ("a primária
-/// define o canal", `crates/engine/src/doc.rs`), não o maior endereço.
+/// define o canal", `packages/engine/src/doc.rs`), não o maior endereço.
 export function overlaps(cards: PatchCard[], order: FixtureInfo[]): PatchConflict[] {
   const fileOrder = new Map(order.map((fixture, index) => [fixture.id, index]));
   const rank = (id: number) => fileOrder.get(id) ?? Number.MAX_SAFE_INTEGER;

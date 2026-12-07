@@ -13,7 +13,7 @@ o chaser):
 import sys
 from pathlib import Path
 
-CORPUS = Path(__file__).parent.parent.parent.parent.parent / "crates/engine/testdata/Legacy.qxw"
+CORPUS = Path(__file__).parent.parent.parent.parent.parent / "packages/engine/testdata/Legacy.qxw"
 HERE = Path(__file__).parent
 OUT = HERE / "cenarios"
 OUT.mkdir(exist_ok=True)

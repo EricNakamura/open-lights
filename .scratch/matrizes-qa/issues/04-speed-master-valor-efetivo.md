@@ -15,11 +15,11 @@ master subir). O hint "50% = 1×" também não é exato: 128/255 dá ~0,995×.
 
 Evidência:
 
-- `crates/engine/src/mastertimer.rs:1823-1829` — a cada tick
+- `packages/engine/src/mastertimer.rs:1823-1829` — a cada tick
   `matrix.speed_multiplier = base * speed_master; matrix.paused = speed_master <= 0`.
-- `crates/engine/src/mastertimer.rs:171-178` — `master_speed_factor`: 0 → 0,
+- `packages/engine/src/mastertimer.rs:171-178` — `master_speed_factor`: 0 → 0,
   255 → 4×; 128 → `4^(-2/255) ≈ 0,9945`.
-- `crates/protocol/src/dispatch.rs:2291` — `rgbmatrix.state.speed_multiplier` é o
+- `packages/protocol/src/dispatch.rs:2291` — `rgbmatrix.state.speed_multiplier` é o
   do **template** (não multiplicado, sem `paused`).
 - `ui/src/setup/functions/MatrixGallery.tsx:405` e
   `ui/src/console/modals/MatrixEditor.tsx:110` — mostram o nominal.
@@ -77,7 +77,7 @@ Resolvido em 06/dez/2026 (engine + protocolo + host + UI).
 
 - `rgbmatrix.state` ganhou **`paused: bool`** e **`effective_speed: f64`**;
   `speed_multiplier` continua a **base** editável (`schema.rs` → `dispatch.rs` →
-  `matrix_state_event` no host → `crates/protocol/README.md`).
+  `matrix_state_event` no host → `packages/protocol/README.md`).
 - Preenchimento em `MasterTimer::matrix_effective_speed`: do run quando a matriz
   está rodando (`paused`/`speed_multiplier` já com base × master por tick) e do
   template × Speed Master quando parada (0 com o master em 0).

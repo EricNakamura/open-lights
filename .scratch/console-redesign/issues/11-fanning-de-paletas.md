@@ -10,7 +10,7 @@ Blocked by: —
 - **Posições**: `Doc` parseia `<Monitor><FxItem>` (item base: sem `Head`/`Linked`) → `fixture_position(id)`; sem `<FxItem>` a posição é a origem (mesmo comportamento do `MonitorProperties` vazio do fork).
 - **Atributos**: `Palette` lê `Fan`/`Layout`/`Amount`/`FanValue` (`from_element`); defaults do fork (Flat/XAscending/100).
 - **Decisão**: UI de defs de fanning fica **fora do v1** (o design não tem; paletas com fanning vêm do `.qxw` e agora aplicam certo). Sem mudança de protocolo.
-- **Arquivos**: `crates/engine/src/palette.rs`, `crates/engine/src/doc.rs` (+ testes).
+- **Arquivos**: `packages/engine/src/palette.rs`, `packages/engine/src/doc.rs` (+ testes).
 - **Verificação**: `cargo test --workspace` → engine 131 (5 testes novos: parse dos atributos, Linear dimmer com ordem por posição, Color interpolada, Centered, Pan com offset), demais crates inalterados.
 - **Gotchas**: divergência segura documentada no código — `sort_by` estável (o `std::sort` do fork não é); o caso "fixture tipo Dimmer → canal 0" do fork não foi portado (nosso `master_intensity_channel` cobre dimmers sem def).
 - **Próximo**: issue 14 (assistente).

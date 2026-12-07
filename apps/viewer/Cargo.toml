@@ -9,7 +9,7 @@ name = "artnet-viewer"
 path = "src/main.rs"
 
 [dependencies]
-openlights-artnet = { path = "../../crates/artnet" }
+openlights-artnet = { path = "../../packages/artnet" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

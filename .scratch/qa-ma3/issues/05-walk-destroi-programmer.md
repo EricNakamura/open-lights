@@ -41,10 +41,10 @@ conferir um aparelho, ao sair perde valores e seleção. Não há aviso nem undo
 client.send({ cmd: "programmer.set_pan_tilt", pan: 50, tilt: 50 });
 ```
 O contrato é explícito: “`programmer.set_pan_tilt` | `pan?, tilt?` (graus)”
-(`crates/protocol/README.md:78`). Num mover de PanMax 540°, 50° é ~9% do curso,
+(`packages/protocol/README.md:78`). Num mover de PanMax 540°, 50° é ~9% do curso,
 não o centro; o aparelho é conferido apontado para a borda. O
 `programmer_set_pan_tilt` converte graus pela definição
-(`crates/engine/src/mastertimer.rs:802-814`).
+(`packages/engine/src/mastertimer.rs:802-814`).
 
 O teste `show.test.tsx:1722-1768` fixa `pan: 50` como esperado, então o bug
 está “congelado” no teste e não aparece no CI.

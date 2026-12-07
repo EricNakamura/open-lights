@@ -268,7 +268,7 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 2. **`src/dispatch.rs`**: o braço em `apply_command_ctx` — muta o runtime
    (`timer...`) e/ou emite eventos; para editar o documento,
    `context.request = Some(ProjectRequest::Edit(EditRequest::Novo { .. }))`.
-3. **`crates/cli/src/lib.rs`**: se editar documento, o braço em `apply_edit`
+3. **`apps/cli/src/lib.rs`**: se editar documento, o braço em `apply_edit`
    (mutação no `Workspace` + `reload_*` + `set_project_dirty(true)` + eventos).
 4. **`ui/src/protocol.ts`**: união `Command`/`Event`.
 5. **`ui/src/store.ts`**: reduzir o evento (se houver).
@@ -279,8 +279,8 @@ comando/evento novo não estiver documentado aqui. O espelho do cliente é
 
 ```bash
 # engine headless (sem a janela); imprime a porta
-cargo run -p openlights-cli -- serve --project crates/engine/testdata/Legacy.qxw \
-  --fixtures crates/engine/testdata --scripts crates/engine/testdata --operate \
+cargo run -p openlights-cli -- serve --project packages/engine/testdata/Legacy.qxw \
+  --fixtures packages/engine/testdata --scripts packages/engine/testdata --operate \
   --commands /tmp/cmds.jsonl
 ```
 

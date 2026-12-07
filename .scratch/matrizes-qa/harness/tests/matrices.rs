@@ -11,7 +11,7 @@ use openlights_engine::rgbmatrix::{RgbMatrix, ScriptCache};
 use openlights_engine::workspace::Workspace;
 
 fn testdata() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../crates/engine/testdata")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../packages/engine/testdata")
 }
 
 fn legacy() -> String {

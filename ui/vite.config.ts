@@ -26,7 +26,7 @@ export default defineConfig({
       port:1421
     } : undefined,
     watch: {
-      ignored:["**/crates/**"]
+      ignored:["**/packages/**", "**/apps/**"]
     }
   },
   envPrefix: ["VITE_", "TAURI_ENV_*"],

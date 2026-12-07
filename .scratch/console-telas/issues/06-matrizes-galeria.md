@@ -12,10 +12,10 @@ Hoje a matriz só tem o `MatrixEditor` (modal 640 px) aberto pelo menu da célul
 — uma ficha técnica, não um instrumento. E o modelo real do engine é:
 
 - a animação é gravada em `<Algorithm Type="RGBLua">` **na criação**
-  (`crates/engine/src/edit.rs`); `rgbmatrix_set_property` só mexe em
+  (`packages/engine/src/edit.rs`); `rgbmatrix_set_property` só mexe em
   `<Property>`/`<Tempo>`;
 - logo **matriz = (grupo × animação)** e "outra animação" é outra função — o
-  wizard já cria uma por script por grupo (`crates/cli/src/lib.rs`).
+  wizard já cria uma por script por grupo (`apps/cli/src/lib.rs`).
 
 ## Proposta
 

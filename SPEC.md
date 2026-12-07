@@ -21,7 +21,7 @@ A versão web do fork LEGACY do QLC+ (Qt Widgets, 4.14.x): controle de iluminaç
 ## Arquitetura (resumo — detalhe em [`research/05-arquitetura-engine-rust.md`](.scratch/web-version/research/05-arquitetura-engine-rust.md))
 
 - **Filosofia**: porte estrutural do núcleo semântico (ADR-0004); Rust idiomático nas bordas; divergências só na direção segura e com aviso.
-- **Workspace**: `crates/{engine, artnet, cli, app}` + `ui/` (React+Vite) + `resources/` (dados do fork) + `tools/conformance`.
+- **Workspace**: `packages/{engine, artnet}` + `apps/{cli, desktop}` + `ui/` (React+Vite) + `resources/` (dados do fork) + `apps/conformance`.
 - **Tempo**: o engine não conhece relógio — recebe `Tick {index, period_ms, frame_dt_ms, beat}`; driver real (deadline absoluto + re-base, sem rajada; Windows 10 1803+ com timers de alta resolução) e driver virtual (dt fixo ou replay do CSV do oráculo).
 - **`.qxw`/`.qxf`**: round-trip semântico R1–R5 (R5: conteúdo legível-mas-não-modelado volta como XML opaco); ids preservados; catálogo de presets portado verbatim; resolução usuário→sistema→pasta do projeto; scripts por nome declarado.
 - **Funções v1**: Scene (CrossFade/preGMValue, fade mínimo de 1 tick, transição global) + RGBMatrix (fase contínua, `SpeedMultiplier`); as demais ficam opacas até suas fases.

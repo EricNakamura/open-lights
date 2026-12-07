@@ -5,10 +5,12 @@
 
 ## Antes do culto
 
-1. **App** (um comando): `./openlights ~/Documents/SeuShow.qxw --artnet-interface 10.0.0.2`
-   Faz o build (UI + release), roda em **Operate** e lembra o projeto/interface
-   para as próximas vezes (depois basta `./openlights`). Em background:
-   `./openlights -d` (log em `$TMPDIR/openlights-app.log`) e `./openlights stop`.
+1. **App**: `npx --prefix ui tauri dev` para operar com hot reload (último projeto
+   lembrado ou o demo) ou `npx --prefix ui tauri build` para o bundle. Ctrl+C
+   para parar. Só o binário release (sem bundle):
+   `npm --prefix ui run build` e
+   `cargo build --release -p openlights-app --features custom-protocol`, depois
+   `target/release/openlights-app --operate`.
    As pastas de fixtures/scripts vêm da biblioteca do QLC+ por padrão.
 2. Verifique no app: `cliente conectado (control)`; a VC renderiza o layout
    real; o projeto é o certo (nome no cabeçalho).

@@ -1,6 +1,6 @@
 # Gate da F1.3c — RGBMatrix + Collection (a sine por cima da cena)
 
-> 2026-11-16 · harness: `tools/conformance` + `run` do `openlights-cli` + a captura da PoC (`research/02-poc/capture.py`).
+> 2026-11-16 · harness: `apps/conformance` + `run` do `openlights-cli` + a captura da PoC (`research/02-poc/capture.py`).
 
 ## Cenário
 
@@ -18,7 +18,7 @@ visível por cima da cena que acende os 8 dimmers (fixtures 0..6 e 9, endereços
 O `.qxw` referencia o `sine.lua` **pelo nome** (`Onda Sine Continua`). A cópia **instalada** em
 `~/Library/Application Support/QLC+/RGBScripts/sine.lua` era uma versão **antiga** do script
 (sem `resolution`, `x-1`, `sin(gp - lp)`, sem o resscale min/max) — e é essa que o oráculo carrega.
-O copy do repo (`crates/engine/testdata/sine.lua` = `qlcplus-LEGACY/resources/rgbscripts/sine.lua`)
+O copy do repo (`packages/engine/testdata/sine.lua` = `qlcplus-LEGACY/resources/rgbscripts/sine.lua`)
 é a versão nova. O gate **pina a cópia usada** em `scripts/sine.lua` (= a instalada) e roda o Rust
 com `--scripts scripts`; os dois engines, então, usam o mesmo arquivo. **RGBScripts são estado
 externo, como os `.qxf`.**
@@ -36,7 +36,7 @@ QT_QPA_PLATFORM=offscreen ~/www/qlcplus-LEGACY/build/main/qlcplus -n -m -o "$PWD
 
 # Rust
 cargo run -q -p openlights-cli -- run --project oracle-sine.qxw \
-  --fixtures ../../../../crates/engine/testdata --scripts scripts \
+  --fixtures ../../../../packages/engine/testdata --scripts scripts \
   --ticks 250 --mode Full --capture rust-sine.csv
 
 # Veredito (janela comum de 250 frames, baseline de ruído)

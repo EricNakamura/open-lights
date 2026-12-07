@@ -10,6 +10,6 @@ path = "src/main.rs"
 
 [dependencies]
 serde_json = "1"
-openlights-artnet = { path = "../artnet" }
-openlights-engine = { path = "../engine" }
-openlights-protocol = { path = "../protocol" }
+openlights-artnet = { path = "../../packages/artnet" }
+openlights-engine = { path = "../../packages/engine" }
+openlights-protocol = { path = "../../packages/protocol" }

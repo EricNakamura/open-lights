@@ -13,8 +13,8 @@ Status: done
 - **Bancada**: Group Masters dos grupos principais nos primeiros slots livres,
   Speed Master no slot 6 (50%) e Size Master no slot 7 (100%); nunca sobrescreve
   fader/grupo/paleta já existente.
-- **Arquivos**: `crates/protocol/src/{schema,dispatch}.rs` + `README.md`,
-  `crates/cli/src/lib.rs`, `ui/src/setup/{SetupHeader,SetupScreen}.tsx`,
+- **Arquivos**: `packages/protocol/src/{schema,dispatch}.rs` + `README.md`,
+  `apps/cli/src/lib.rs`, `ui/src/setup/{SetupHeader,SetupScreen}.tsx`,
   `ui/src/protocol.ts` (+ teste de idempotência no host).
 - **Verificação**: `cargo test --workspace` verde (cli 32); UI 143.
 - **Próximo**: validar no app real criar um show, patchar 4 Pars + 4 Movings e

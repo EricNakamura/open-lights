@@ -8,7 +8,7 @@ entregas encaixam nos slots, menus de contexto, modais e barras existentes.
 
 ## Notes
 
-- Invariantes: `crates/engine` (estado + tick 50 Hz sem UI), `crates/protocol`
+- Invariantes: `packages/engine` (estado + tick 50 Hz sem UI), `packages/protocol`
   (`schema.rs`/`dispatch.rs` = fonte da verdade Rust↔TS) e `ui/src/console`
   (React + WebSocket).
 - `.qxw`: extensões degradam graciosamente ou persistem em nós/atributos

@@ -1,8 +1,8 @@
 # Auditoria empírica do motor — RGBMatrix
 
 Worktree de auditoria (`matrizes-qa-engine`). Nada de código de produção foi alterado; os testes
-que produziram os números abaixo eram temporários (`crates/engine/tests/audit_matrizes.rs`,
-`crates/protocol/tests/audit_matrizes_protocol.rs`) e foram removidos. Todos os números vêm de
+que produziram os números abaixo eram temporários (`packages/engine/tests/audit_matrizes.rs`,
+`packages/protocol/tests/audit_matrizes_protocol.rs`) e foram removidos. Todos os números vêm de
 execução real com `Legacy.qxw` + `Generic-MiniLED.qxf` + `sine.lua` (`Onda Sine Continua`).
 
 Harness: `MasterTimer::new(workspace, defs, scripts)`, `tick(20)` (20 ms = 1 tick, 50 Hz nominal),
@@ -54,7 +54,7 @@ Matrizes usadas: `4 Sine` (dur 818, base 0.9, **Subtractive**, ControlMode Dimme
 
 ### B1 — Todo SpeedDial da VC perde a ligação com a função (o “modificador de velocidade” não responde)
 
-`crates/engine/src/vc.rs:452-456` exige `<Function ID="…">`, mas o fork/QLC+ grava o id como
+`packages/engine/src/vc.rs:452-456` exige `<Function ID="…">`, mas o fork/QLC+ grava o id como
 **texto**: `<Function FadeIn="0" FadeOut="0" Duration="6">4</Function>` (`Legacy.qxw:498`).
 `function.attr("ID")?` devolve `None` e o membro é descartado. Bias/slider usam atributo
 (`<Function ID="17"/>`) — por isso o SpeedDial é o único quebrado.
@@ -69,9 +69,9 @@ e `Legacy.qxw` → `dial 9.functions.len() == 1`.
 
 ### B2 — `reload_matrix` só troca o template: as edições do SETUP não chegam à matriz rodando
 
-`crates/engine/src/mastertimer.rs:2309-2314` substitui `matrix_defs[id]`; a instância em
+`packages/engine/src/mastertimer.rs:2309-2314` substitui `matrix_defs[id]`; a instância em
 `running` é um **clone** (`prepare_and_push` :1913-1922) e `RgbMatrix::write`
-(`crates/engine/src/rgbmatrix.rs:610-666`) lê `self.duration`, `self.tempo`, `self.step_color` e as
+(`packages/engine/src/rgbmatrix.rs:610-666`) lê `self.duration`, `self.tempo`, `self.step_color` e as
 propriedades do próprio script. O único campo ressincronizado por tick é `speed_multiplier`
 (`mastertimer.rs:1823-1830`) — por isso **velocidade responde e o resto não**.
 
@@ -168,7 +168,7 @@ Option<f64>` no evento (engine: `running_matrix(id).speed_multiplier`).
 
 ## 3. Regressões de teste que deveriam existir
 
-Engine (`crates/engine`):
+Engine (`packages/engine`):
 
 1. `speed_dial_binds_function_by_text` — `<SpeedDial><Function …>4</Function></SpeedDial>`;
    `dial.functions[0].function == 4`; `Legacy.qxw` → dial 9 tem 1 função. (falha hoje)
@@ -204,7 +204,7 @@ Engine (`crates/engine`):
 22. `rgbmatrix_set_option_blend_mode_sets_attribute` — `from_element` do resultado tem o blend pedido
     (hoje falha: vira filho).
 
-Protocolo (`crates/protocol`):
+Protocolo (`packages/protocol`):
 
 23. `matrix_state_reports_base_speed_multiplier` — `query.rgbmatrix` com Speed Master em 255 devolve
     0.9 (base), e `speed_multiplier_effective` (se B10 for feito) devolve 3.6.

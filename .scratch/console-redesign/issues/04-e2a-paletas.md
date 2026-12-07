@@ -10,7 +10,7 @@ Portar o núcleo de `QLCPalette` (ADR-0004): modelo, round-trip `.qxw` e resolu�
 
 ## Notes
 
-- **Modelo** (`crates/engine/src/palette.rs`, novo): `Palette { id, type, name, value, fanning? }` com:
+- **Modelo** (`packages/engine/src/palette.rs`, novo): `Palette { id, type, name, value, fanning? }` com:
   - `type` = `Undefined|Dimmer|Color|Pan|Tilt|PanTilt|Shutter|Gobo|Zoom|Position3D` (no C++ é bitfield `1<<n` — preservar a representação de escrita para round-trip fiel).
   - `value` cru com o formato do fork (`qlcpalette.cpp` load/save): `Color` = `#rrggbb` ou `#rrggbbwwaauv` (13 chars, rgb+WAV); `Pan/Tilt/Dimmer/Zoom` = número; `PanTilt`/`Shutter` = `a,b`; `Position3D` = `x,y,z`.
   - Fanning (`Fanning/FanLayout/FanAmount/FanValue`): parse + escrita preservados, **não aplicados** (issue 11).
@@ -32,7 +32,7 @@ Portar o núcleo de `QLCPalette` (ADR-0004): modelo, round-trip `.qxw` e resolu�
 
 ## Entrega (22/nov/2026)
 
-- **`crates/engine/src/palette.rs`**: `PaletteKind` (nomes do `Type` do fork), `Palette::from_element` (`ID` obrigatório), `rgb()` (`#rrggbb`/13 chars), `wauv()`, `level()` (Dimmer/Zoom), `pan_tilt()` e `values_from_fixtures` — **Dimmer** (master + dimmers de head) e **Color** (RGB, CMY convertido e W/A/UV via `head_channel_number(Group::Intensity, Colour)`), sem fanning. Pan/Tilt ficam vazios até a issue 21 (degrees→DMX).
+- **`packages/engine/src/palette.rs`**: `PaletteKind` (nomes do `Type` do fork), `Palette::from_element` (`ID` obrigatório), `rgb()` (`#rrggbb`/13 chars), `wauv()`, `level()` (Dimmer/Zoom), `pan_tilt()` e `values_from_fixtures` — **Dimmer** (master + dimmers de head) e **Color** (RGB, CMY convertido e W/A/UV via `head_channel_number(Group::Intensity, Colour)`), sem fanning. Pan/Tilt ficam vazios até a issue 21 (degrees→DMX).
 - **Protocolo**: `query.palettes` → `palettes.list {id, type, name, value}` (valores crus); `palettes` no `DispatchContext`, refrescado no setup/load/edit como o patch e os grupos.
 - **UI**: `Pools` consome `palettes.list` — CORES como swatches 36×36 (6 colunas, `#rrggbb` do Value) e POSIÇÕES & EFEITOS como linhas 254×30 (todos os tipos ≠ Color, incl. Dimmer na v1); seleção visual (âmbar) como os grupos, sem aplicar ainda (E2b). `query.palettes` no welcome.
 - **Testes**: 3 engine (parse/valores R1/R3 + `values_from_fixtures` no MiniLED 6ch + round-trip do `<Palette>`), 1 protocolo (`palettes.list`) e 1 UI (`show.test` swatches/linha de posição). Rust 186 verdes; UI 24 verdes.

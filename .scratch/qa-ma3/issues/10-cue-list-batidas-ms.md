@@ -24,13 +24,13 @@ tempo seguem com sufixo `ms` e valores em milissegundos, sem conversão:
 No engine, em `Tempo::Beats`, o `hold`/`duration` são **milésimos de batida**,
 não ms:
 
-`crates/engine/src/chaser.rs:58-71`
+`packages/engine/src/chaser.rs:58-71`
 ```rust
 /// `Hold` do `<Step>` (ms no tempo Time; milésimos de batida no Beats).
 ...
 pub duration: u32,
 ```
-`crates/engine/src/chaser.rs:330-350`
+`packages/engine/src/chaser.rs:330-350`
 ```rust
 let tempo = self.template.tempo;
 ...

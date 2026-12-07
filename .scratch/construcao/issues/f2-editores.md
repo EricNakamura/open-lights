@@ -12,7 +12,7 @@ aplicável (dump/edição via round-trip + DMX). Ref.: `docs/plano-de-construcao
 
 ## Notes
 
-- **Engine (`crates/engine/src/edit.rs`)**: mutações tipadas que preservam o XML
+- **Engine (`packages/engine/src/edit.rs`)**: mutações tipadas que preservam o XML
   (R1/R5) — `scene_create` (ID = maior+1, nome único), `scene_set_value/remove_value`
   (pares ordenados, `<FixtureVal>` some quando vazio), `function_delete/rename/set_speed`,
   `rgbmatrix_set_property/color/speed_multiplier/option` (ordem de gravação do fork:
@@ -32,7 +32,7 @@ aplicável (dump/edição via round-trip + DMX). Ref.: `docs/plano-de-construcao
   `vc.set_*`, `dmxdump.to_scene`, `fixture.set_patch`, `patch.set_output`;
   queries `query.scene/rgbmatrix/fixtures/patch`; eventos `scene.state`,
   `rgbmatrix.state`, `rgbmatrix.map`, `fixtures.list`, `patch.list`.
-  O host (`crates/cli/src/lib.rs`) aplica via `EditRequest` e recarrega.
+  O host (`apps/cli/src/lib.rs`) aplica via `EditRequest` e recarrega.
 - **UI (`ui/src/screens/Editors.tsx`)**: abas Cenas (grid por fixture × canal,
   remover valor, velocidades, rename/deletar, dump), Matrizes (opções
   modo/ordem/blend/direção, cores com remoção, propriedades do script, preview

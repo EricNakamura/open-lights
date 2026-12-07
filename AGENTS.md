@@ -18,7 +18,7 @@ Antes de alterar código, leia nesta ordem:
 
 1. `docs/memory/HANDOFF.md` — estado atual, o que foi feito/descartado e o próximo passo.
 2. `docs/adr/` — decisões arquiteturais (não contradiga sem registrar um ADR novo).
-3. `docs/graph/PROJECT_GRAPH.md` — mapa de crates/módulos e dependências, para medir impacto antes de abrir vários arquivos.
+3. `docs/graph/PROJECT_GRAPH.md` — mapa de crates e módulos e dependências, para medir impacto antes de abrir vários arquivos.
 4. `.opencode/skills/` — carregue a skill do fluxo da tarefa (ver *Skills* abaixo).
 5. Tarefas pendentes ("seguir com as pendentes")? Use a skill `retomar` — ela lê o HANDOFF, o mapa do esforço e o último relatório **antes** de abrir código, e define o mini-relatório de fechamento.
 

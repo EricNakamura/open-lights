@@ -27,7 +27,7 @@ const locateOn = () =>
 ```
 O engine confirma que é camada que vence tudo: “Fader próprio na prioridade
 `Locate` (extensão; vence tudo): os dimmers das fixtures testadas vão a 255”
-(`crates/engine/src/mastertimer.rs:1244-1245`).
+(`packages/engine/src/mastertimer.rs:1244-1245`).
 
 **Simple Desk** (prioridade `SimpleDesk`, valor cru por canal):
 - o DESK escreve com `simpledesk.set_channel`

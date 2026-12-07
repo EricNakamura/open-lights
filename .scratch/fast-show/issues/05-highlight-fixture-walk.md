@@ -13,9 +13,9 @@ Status: done
 - **Engine**: `fixture.set_invert { id, pan, tilt, swap }` grava um override
   runtime em `RuntimeFixture.invert` (não vai para o `.qxw`) e
   `position_to_values` aplica swap/invert; `fixtures.list` expõe `invert`.
-- **Arquivos**: `crates/engine/src/{doc,mastertimer}.rs`,
-  `crates/protocol/src/{schema,dispatch}.rs` + `README.md`,
-  `crates/cli/src/lib.rs`, `ui/src/console/{TopBar,ShowScreen}.tsx`,
+- **Arquivos**: `packages/engine/src/{doc,mastertimer}.rs`,
+  `packages/protocol/src/{schema,dispatch}.rs` + `README.md`,
+  `apps/cli/src/lib.rs`, `ui/src/console/{TopBar,ShowScreen}.tsx`,
   `ui/src/console/ConsoleContext.tsx`, `ui/src/protocol.ts` (+ testes).
 - **Verificação**: `cargo test --workspace` verde; UI 143.
 - **Próximo**: validar no app real com 8 movings (→ oito vezes) e inverter o

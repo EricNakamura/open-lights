@@ -3826,7 +3826,7 @@ mod tests {
     use openlights_artnet::controller::UdpSink;
     use openlights_engine::edit;
 
-    const PROJECT: &str = "../engine/testdata/Legacy.qxw";
+    const PROJECT: &str = "../../packages/engine/testdata/Legacy.qxw";
 
     /// Sink que só grava os datagramas (destino incluído).
     #[derive(Default)]
@@ -3882,7 +3882,7 @@ mod tests {
 
     /// Corpus real (`Legacy.qxw`) como `Workspace` (fonte embutida, como o engine).
     fn legacy_workspace() -> Workspace {
-        Workspace::load(include_str!("../../engine/testdata/Legacy.qxw")).unwrap()
+        Workspace::load(include_str!("../../../packages/engine/testdata/Legacy.qxw")).unwrap()
     }
 
     fn destinations(sink: &RecordingSink) -> Vec<std::net::SocketAddr> {
@@ -4018,9 +4018,9 @@ mod tests {
     fn host_starts_on_ephemeral_port_and_stops() {
         let handle = spawn_host(HostConfig {
             project: PROJECT.into(),
-            fixtures_dir: Some("../engine/testdata".into()),
+            fixtures_dir: Some("../../packages/engine/testdata".into()),
             fixtures_lib: None,
-            scripts_dir: Some("../engine/testdata".into()),
+            scripts_dir: Some("../../packages/engine/testdata".into()),
             port: 0,
             token: "test".into(),
             operate: false,
@@ -4415,7 +4415,7 @@ mod tests {
         let mut defs = FixtureDefCache::new();
         defs.insert(
             ("Generic".into(), "MiniLED".into()),
-            FixtureDef::load(include_str!("../../engine/testdata/Generic-MiniLED.qxf")).unwrap(),
+            FixtureDef::load(include_str!("../../../packages/engine/testdata/Generic-MiniLED.qxf")).unwrap(),
         );
         let scripts = ScriptCache::default();
         let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
@@ -4931,7 +4931,7 @@ mod tests {
         ));
         let user = std::path::PathBuf::from(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../engine/testdata"
+            "/../../packages/engine/testdata"
         ));
         let dirs = std::env::join_paths([bundled, user]).unwrap();
         let cache = load_scripts(Some(dirs.to_str().unwrap()));
@@ -5441,9 +5441,9 @@ mod tests {
         let mut defs = FixtureDefCache::new();
         defs.insert(
             ("Generic".into(), "MiniLED".into()),
-            FixtureDef::load(include_str!("../../engine/testdata/Generic-MiniLED.qxf")).unwrap(),
+            FixtureDef::load(include_str!("../../../packages/engine/testdata/Generic-MiniLED.qxf")).unwrap(),
         );
-        let scripts = ScriptCache::load_dirs(&[std::path::PathBuf::from("../engine/testdata")]);
+        let scripts = ScriptCache::load_dirs(&[std::path::PathBuf::from("../../packages/engine/testdata")]);
         let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
 
         let request = EditRequest::SceneWizardGenerate {
@@ -5598,7 +5598,7 @@ mod tests {
     fn rgbmatrix_create_is_idempotent_and_lists_existing() {
         let mut workspace = legacy_workspace();
         let mut defs = FixtureDefCache::new();
-        let scripts = ScriptCache::load_dirs(&[std::path::PathBuf::from("../engine/testdata")]);
+        let scripts = ScriptCache::load_dirs(&[std::path::PathBuf::from("../../packages/engine/testdata")]);
         let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
         let before = workspace.engine.functions.len();
 
@@ -5682,9 +5682,9 @@ mod tests {
         let mut defs = FixtureDefCache::new();
         defs.insert(
             ("Generic".into(), "MiniLED".into()),
-            FixtureDef::load(include_str!("../../engine/testdata/Generic-MiniLED.qxf")).unwrap(),
+            FixtureDef::load(include_str!("../../../packages/engine/testdata/Generic-MiniLED.qxf")).unwrap(),
         );
-        let scripts = ScriptCache::load_dirs(&[std::path::PathBuf::from("../engine/testdata")]);
+        let scripts = ScriptCache::load_dirs(&[std::path::PathBuf::from("../../packages/engine/testdata")]);
         let id = edit::group_create(&mut workspace, "Piso");
         edit::group_set_fixtures(&mut workspace, id, &[0, 1]).unwrap();
         let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
@@ -5734,7 +5734,7 @@ mod tests {
         let mut defs = FixtureDefCache::new();
         defs.insert(
             ("Generic".into(), "MiniLED".into()),
-            FixtureDef::load(include_str!("../../engine/testdata/Generic-MiniLED.qxf")).unwrap(),
+            FixtureDef::load(include_str!("../../../packages/engine/testdata/Generic-MiniLED.qxf")).unwrap(),
         );
         let scripts = ScriptCache::default();
         let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
@@ -5867,9 +5867,9 @@ mod tests {
         let mut defs = FixtureDefCache::new();
         defs.insert(
             ("Generic".into(), "MiniLED".into()),
-            FixtureDef::load(include_str!("../../engine/testdata/Generic-MiniLED.qxf")).unwrap(),
+            FixtureDef::load(include_str!("../../../packages/engine/testdata/Generic-MiniLED.qxf")).unwrap(),
         );
-        let scripts = ScriptCache::load_dirs(&[std::path::PathBuf::from("../engine/testdata")]);
+        let scripts = ScriptCache::load_dirs(&[std::path::PathBuf::from("../../packages/engine/testdata")]);
         let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
         let events = apply_edit(
             EditRequest::SceneWizardGenerate {
@@ -5928,11 +5928,11 @@ mod tests {
         let mut defs = FixtureDefCache::new();
         defs.insert(
             ("Generic".into(), "MiniLED".into()),
-            FixtureDef::load(include_str!("../../engine/testdata/Generic-MiniLED.qxf")).unwrap(),
+            FixtureDef::load(include_str!("../../../packages/engine/testdata/Generic-MiniLED.qxf")).unwrap(),
         );
         defs.insert(
             ("China".into(), "MiniLed RGBW".into()),
-            FixtureDef::load(include_str!("../../engine/testdata/china-miniled.qxf")).unwrap(),
+            FixtureDef::load(include_str!("../../../packages/engine/testdata/china-miniled.qxf")).unwrap(),
         );
         let scripts = ScriptCache::default();
         let mut timer = MasterTimer::new(&workspace, &defs, &scripts);
@@ -5981,7 +5981,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let dir_string = dir.to_string_lossy().to_string();
-        let content = include_str!("../../engine/testdata/Generic-MiniLED.qxf");
+        let content = include_str!("../../../packages/engine/testdata/Generic-MiniLED.qxf");
 
         let events = apply_edit(
             EditRequest::FixtureDefImport {
@@ -6051,10 +6051,10 @@ mod tests {
     #[test]
     fn single_shot_stop_emits_one_function_state() {
         let def =
-            FixtureDef::load(include_str!("../../engine/testdata/Generic-MiniLED.qxf")).unwrap();
+            FixtureDef::load(include_str!("../../../packages/engine/testdata/Generic-MiniLED.qxf")).unwrap();
         let mut defs = FixtureDefCache::new();
         defs.insert(("Generic".to_string(), "MiniLED".to_string()), def);
-        let scripts = ScriptCache::load_dirs(&[std::path::PathBuf::from("../engine/testdata")]);
+        let scripts = ScriptCache::load_dirs(&[std::path::PathBuf::from("../../packages/engine/testdata")]);
         let mut timer = MasterTimer::new(&legacy_workspace(), &defs, &scripts);
         timer.set_mode(Mode::Operate);
         timer.start_function(15); // White Pulse: SingleShot 16 × 465 ms

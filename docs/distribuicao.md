@@ -30,8 +30,8 @@ O build é para a arquitetura da máquina (Apple Silicon → `aarch64`). Para um
 
 O bundle resolve o show nesta ordem:
 
-1. `project=` em `~/Library/Application Support/OpenLights/state` (mesmo
-   arquivo que o `./openlights` usa); caminho relativo vale do diretório do
+1. `project=` em `~/Library/Application Support/OpenLights/state` (o mesmo
+   arquivo que o app usa); caminho relativo vale do diretório do
    executável (`Contents/MacOS`);
 2. o único `*.qxw` em `~/Documents`;
 3. seletor nativo de arquivo (Cancelar sai sem janela, código 0).

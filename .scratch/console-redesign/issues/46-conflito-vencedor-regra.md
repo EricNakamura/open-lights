@@ -15,7 +15,7 @@ Blocked by: —
 ## Achado (QA de interface, 26/nov/2026 — verificado)
 
 - A UI define o vencedor do canal pelo **maior endereço** (`ui/src/lib/patch.ts:110-113`) e o alerta escreve "X sobrescreve Y" (`ui/src/setup/patch/ConflictAlert.tsx:28-35`).
-- O engine dá o canal à **primeira fixture na ordem do arquivo**: `owners.contains_key` → `continue` ("a primária define o canal", `crates/engine/src/doc.rs:336-339`; mesma regra no `edit.rs:326-327`).
+- O engine dá o canal à **primeira fixture na ordem do arquivo**: `owners.contains_key` → `continue` ("a primária define o canal", `packages/engine/src/doc.rs:336-339`; mesma regra no `edit.rs:326-327`).
 
 Quando a fixture de id menor está num endereço maior, o alerta inverte o vencedor — o operador "resolve" acreditando numa coisa e a saída segue outra.
 
@@ -29,4 +29,4 @@ Quando a fixture de id menor está num endereço maior, o alerta inverte o vence
 - Caso invertido: o alerta nomeia o mesmo vencedor que a saída DMX.
 - Teste unitário do `overlaps` (ou do engine) cobrindo a ordem.
 
-Refs: `issues/08-s3-setup-simples.md`, `crates/engine/src/doc.rs:336`, `research/01-referencia.md` (quadro 05: "Beam 7R 01 sobrescreve Par RGBW 04").
+Refs: `issues/08-s3-setup-simples.md`, `packages/engine/src/doc.rs:336`, `research/01-referencia.md` (quadro 05: "Beam 7R 01 sobrescreve Par RGBW 04").

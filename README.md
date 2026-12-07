@@ -2,15 +2,19 @@
 
 Versão web do [fork LEGACY do QLC+](https://github.com/EricNakamura/qlcplus-LEGACY): controle de iluminação ao vivo em Rust + UI web, rodando local, na rede dos equipamentos (Art-Net).
 
-**Status**: em construção — F0–F2 fechadas (engine, Art-Net, `.qxw`, VC, UI, app, editores), F3 em andamento. A UI segue o **redesenho do console** (SHOW/SETUP + programmer) em [`.scratch/console-redesign/map.md`](.scratch/console-redesign/map.md); a VC-canvas fica como tela clássica até a issue 22. O contrato UI↔engine (todos os comandos/eventos) está em [`crates/protocol/README.md`](crates/protocol/README.md). Spec em [`SPEC.md`](SPEC.md), plano em [`docs/plano-de-construcao.md`](docs/plano-de-construcao.md). O mapa do esforço vive em `.scratch/web-version/`, os gates/tickets em `.scratch/construcao/`, as decisões em `docs/adr/` e o vocabulário em `GLOSSARY.md`.
+**Status**: em construção — F0–F2 fechadas (engine, Art-Net, `.qxw`, VC, UI, app, editores), F3 em andamento. A UI segue o **redesenho do console** (SHOW/SETUP + programmer) em [`.scratch/console-redesign/map.md`](.scratch/console-redesign/map.md); a VC-canvas fica como tela clássica até a issue 22. O contrato UI↔engine (todos os comandos/eventos) está em [`packages/protocol/README.md`](packages/protocol/README.md). Spec em [`SPEC.md`](SPEC.md), plano em [`docs/plano-de-construcao.md`](docs/plano-de-construcao.md). O mapa do esforço vive em `.scratch/web-version/`, os gates/tickets em `.scratch/construcao/`, as decisões em `docs/adr/` e o vocabulário em `GLOSSARY.md`.
 
 ## Rodar
 
 ```bash
-./openlights                       # build (UI + release) e roda; lembra o último projeto
-./openlights ~/Documents/Show.qxw  # define o projeto
-./openlights --artnet-interface 10.0.0.2 --operate
-./openlights stop                  # para · ./openlights status · ./openlights help
+npm --prefix ui install                 # primeira vez
+npx --prefix ui tauri dev               # dev com hot reload (último projeto lembrado ou o demo)
+npx --prefix ui tauri build             # UI + release + bundle (.app/.dmg)
+
+# só o binário release (sem bundle):
+npm --prefix ui run build
+cargo build --release -p openlights-app --features custom-protocol
+target/release/openlights-app --operate
 ```
 
 O app roda o engine a 50 Hz + a UI no mesmo processo e transmite Art-Net do patch
@@ -21,11 +25,11 @@ mostra o plano). Os **gates de conformidade** com o fork (harness) ficam em
 ### Dev com hot reload
 
 Rode da **raiz do repo** (não de `ui/`): o CLI do Tauri acha o
-`crates/app/tauri.conf.json` nos subdiretórios e o `beforeDevCommand` sobe o
+`apps/desktop/tauri.conf.json` nos subdiretórios e o `beforeDevCommand` sobe o
 Vite em `:5174`.
 
 ```bash
-npx --prefix ui tauri dev            # último projeto do ./openlights (ou o demo)
+npx --prefix ui tauri dev            # último projeto lembrado (ou o demo)
 npx --prefix ui tauri dev -- -- --project ~/Documents/Show.qxw
 ```
 

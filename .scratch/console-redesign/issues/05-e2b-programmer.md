@@ -10,7 +10,7 @@ O "programmer" do console: seleção de fixtures, valores staged por canal, cama
 
 ## Notes
 
-- **Modelo** (`crates/engine/src/programmer.rs`, novo): `selection: Vec<u32>` (ids de fixture, ordem de seleção) e `values: HashMap<(fixture, channel), u8>`; estado puro, sem dependência de tick.
+- **Modelo** (`packages/engine/src/programmer.rs`, novo): `selection: Vec<u32>` (ids de fixture, ordem de seleção) e `values: HashMap<(fixture, channel), u8>`; estado puro, sem dependência de tick.
 - **Camada de saída**: um fader dedicado por universo na prioridade `FaderPriority::Override` (1) com flag `OVERRIDE` por canal (decisão 7 do mapa: funções Auto(0) perdem; Flash(2) e Simple Desk(3) vencem). Reescrever os canais do programmer por tick quando sujo (mesmo padrão do `simple_desk_set_channel`/`mastertimer.rs`). Testar a ordem de precedência.
 - **Semânticas**:
   - `programmer.select { fixtures?, groups?, toggle? }` — grupos resolvem para fixtures (issue 02); `programmer.clear_selection`.
@@ -29,7 +29,7 @@ O "programmer" do console: seleção de fixtures, valores staged por canal, cama
 
 ## Entrega (22/nov/2026)
 
-- **`crates/engine/src/programmer.rs`**: seleção ordenada + valores staged `(fixture, canal)`; select/toggle, clear_selection, set_value, reset_value (canal ou fixture), clear (mantém seleção).
+- **`packages/engine/src/programmer.rs`**: seleção ordenada + valores staged `(fixture, canal)`; select/toggle, clear_selection, set_value, reset_value (canal ou fixture), clear (mantém seleção).
 - **`MasterTimer`**: camada de override própria — fader por universo na prioridade `Override` (1) + flag `OVERRIDE`, re-mapeado do staged para endereços absolutos a cada mudança (funções Auto perdem; Flash 2 e Simple Desk 3 vencem). API: `programmer_select` (ids + grupos via `Doc::fixture_group`), `programmer_set_value` (valida fixture/canal), `programmer_reset_value`, `programmer_clear_values`, `programmer_values`.
 - **Setters semânticos** (o front não conhece o índice dos canais): `programmer.set_dimmer` (dimmers master+heads da seleção) e `programmer.set_color` (R/G/B/W por head, W só onde existe).
 - **Protocolo/host**: `programmer.select|clear_selection|set_value|reset_value|apply_palette|set_dimmer|set_color|clear|store` + evento `programmer.state {selection, values}`; `programmer.store` vira `EditRequest::ProgrammerStore {name, values}` e o host cria a `Scene` (`scene_create` + `scene_set_value`), recarrega e limpa o programmer.

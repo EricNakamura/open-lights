@@ -11,12 +11,12 @@ load/save de projeto, patch mínimo Art-Net, App Nap neutralizado. Ref.: `resear
 
 ## Notes
 
-- **Host extraído para lib** (`crates/cli/src/lib.rs`): `spawn_host(HostConfig)` sobe
+- **Host extraído para lib** (`apps/cli/src/lib.rs`): `spawn_host(HostConfig)` sobe
   o `MasterTimer` + `ProtocolServer` + Art-Net numa thread e devolve `HostHandle`
   (porta efêmera + `stop()`). O `serve` do CLI virou uma casca sobre isto.
   O `MasterTimer` **não é `Send`** (VMs Lua) — ele é construído **dentro** da
   thread; o chamador só valida o projeto antes de subir.
-- **App** (`crates/app`): `tauri 2` + `tauri-build`; janela criada em setup com
+- **App** (`apps/desktop`): `tauri 2` + `tauri-build`; janela criada em setup com
   `initialization_script` injetando `window.__OPENLIGHTS__ = {port, token, project}`
   antes do primeiro script da página (a UI prefere isto à query string).
 - **Token**: 128 bits do relógio + pid, por launch (loopback, 1 operador); o

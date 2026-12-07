@@ -16,9 +16,8 @@ Eric: portar o catálogo do QLC+ e distribuí-lo embutido no app.
   `Random Fill Column`, `Waves`, `Gradient`, `Fill From Center`,
   `Squares From Center` (todos `apiVersion = 2`, fase contínua).
 - `bundle.resources` copia para `Contents/Resources/rgbscripts/`; o
-  `--scripts` aceita vários diretórios (embutidos + usuário) no app, no
-  `./openlights` e no CLI.
-- Testes: `crates/engine/tests/rgb_scripts.rs` (carga, mapas em 8×8/8×1/1×8/5×3,
+  `--scripts` aceita vários diretórios (embutidos + usuário) no app e no CLI.
+- Testes: `packages/engine/tests/rgb_scripts.rs` (carga, mapas em 8×8/8×1/1×8/5×3,
   fim de ciclo cheio, cobertura de linhas/colunas) e teste de dois diretórios
   no CLI.
 - Fora do escopo: efeitos com estado pesado ou API v3 de cores (o engine não

@@ -18,13 +18,13 @@ Evidência:
 
 - `ui/src/setup/functions/MatrixGallery.tsx:131-140` — `phase + 0.03` por 120 ms.
 - `ui/src/console/modals/MatrixEditor.tsx:36-45` — idem.
-- `crates/engine/src/mastertimer.rs:2411-2433` — `preview_matrix(id, phase, step)`
+- `packages/engine/src/mastertimer.rs:2411-2433` — `preview_matrix(id, phase, step)`
   recebe a fase pronta; `duration`/`tempo`/`bpm`/`speed_multiplier` não entram.
-- `crates/engine/src/rgbmatrix.rs:390-404` — `preview_map` escolhe **um** passo
+- `packages/engine/src/rgbmatrix.rs:390-404` — `preview_map` escolhe **um** passo
   (`step`), não a cor do instante; a galeria não manda `step`, então o preview do
   loop mostra sempre o passo 0 (a cor 1/“end” nunca aparece, e Direção Backward
   só troca a cor inicial).
-- `crates/engine/src/rgbmatrix.rs:770-843` — o preview também ignora
+- `packages/engine/src/rgbmatrix.rs:770-843` — o preview também ignora
   `ControlMode`: uma matriz em White/Dimmer é desenhada colorida.
 - Teste de UI (client falso): com `speed_multiplier: 8` e `duration: 200`, os
   previews enviados em 3 ticks foram `phase 0.03, 0.06, 0.09` — o passo continua

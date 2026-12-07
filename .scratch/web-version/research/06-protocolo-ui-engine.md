@@ -22,7 +22,7 @@ Restrições herdadas: widgets leem/injetam no engine **por tick** (05 §9); tax
 - **Comandos entram numa fila e são aplicados na borda do tick** — nunca no meio de um tick. Cada comando aplicado ganha um `ack {cmd_id, applied_tick}`.
 - Estado sai por **eventos coalescidos** (última escrita ganha); a thread do WebSocket nunca bloqueia a do engine.
 - **Determinismo/replay**: em modo operação o engine grava `commands.jsonl` (comando + `tick`). O harness replaya o mesmo roteiro no engine Rust (tick-exato) e no fork C++ (via webaccess; latência medida de 2–4 frames → alinhamento por frames observados, o Rust é o relógio exato).
-- O **runner headless** (`crates/cli`, do desenho 05) expõe **o mesmo servidor** — o harness conversa com o engine como a UI conversa, sem caminho privilegiado.
+- O **runner headless** (`apps/cli`, do desenho 05) expõe **o mesmo servidor** — o harness conversa com o engine como a UI conversa, sem caminho privilegiado.
 
 ## 3. Vocabulário (espelha o webaccess)
 

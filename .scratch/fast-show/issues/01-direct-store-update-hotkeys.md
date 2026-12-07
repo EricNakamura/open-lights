@@ -34,9 +34,9 @@ Status: done
   focada; botão focado mantém a ativação por teclado). Ignora
   input/textarea/select/editável, modal da própria tela e o modo de
   configuração de teclas; no modo Atalhos as teclas do mapa do usuário vencem.
-- **Arquivos**: `crates/protocol/src/{schema,dispatch}.rs` + `README.md`,
-  `crates/engine/src/{workspace,edit,mastertimer,programmer}.rs`,
-  `crates/cli/src/lib.rs`, `ui/src/{protocol,store}.ts`,
+- **Arquivos**: `packages/protocol/src/{schema,dispatch}.rs` + `README.md`,
+  `packages/engine/src/{workspace,edit,mastertimer,programmer}.rs`,
+  `apps/cli/src/lib.rs`, `ui/src/{protocol,store}.ts`,
   `ui/src/console/{ConsoleContext,Shell,ShowScreen,SideDock}.tsx`,
   `ui/src/console/useConsoleHotkeys.ts`, `ui/src/console/bank/{Bank,FaderConfigModal}.tsx`,
   `ui/src/console/grid/{PlaybackGrid,drag,unbind}.ts`, `ui/src/console/pools/Pools.tsx`

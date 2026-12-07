@@ -4,6 +4,6 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-openlights-engine = { path = "../../../crates/engine" }
+openlights-engine = { path = "../../../packages/engine" }
 
 [workspace]

@@ -11,7 +11,7 @@ Quando o programmer tem um efeito inline (issue 07), o STORE empacota
 Scene + EFX numa Collection. No caminho da **célula já ocupada por uma Scene**,
 o host cria a Collection mas **não** vincula a célula a ela:
 
-`crates/cli/src/lib.rs:2093-2107` (reusa a cena existente)
+`apps/cli/src/lib.rs:2093-2107` (reusa a cena existente)
 ```rust
 let existing = page.zip(slot).and_then(|(page, slot)| edit::console_cell_scene(workspace, page, slot));
 let id = match existing {
@@ -19,7 +19,7 @@ let id = match existing {
     None => edit::scene_create(workspace, &name),
 };
 ```
-`crates/cli/src/lib.rs:2121-2163` (efeito)
+`apps/cli/src/lib.rs:2121-2163` (efeito)
 ```rust
 let efx = edit::efx_create(workspace, &format!("{name} · Efeito"));
 ...
@@ -33,11 +33,11 @@ continua apontando para a Scene **sem o efeito**, e a Collection/EFX recém-
 criados ficam no show sem uso. O operador vê a cena atualizada (cor/dimmer),
 mas o movimento não entra na cue.
 
-No caminho do **fader** (`crates/cli/src/lib.rs:1981-2060`), o vínculo é
+No caminho do **fader** (`apps/cli/src/lib.rs:1981-2060`), o vínculo é
 refeito para a Collection, mas a cada Merge/Overwrite com efeito cria-se **um
 novo** `efx_create` + `collection_create`. Se o fader já apontava para uma
 Collection, `console_fader_scene` devolve `None` porque só aceita Scene
-(`crates/engine/src/edit.rs:1835-1850`), então a Collection anterior e o EFX
+(`packages/engine/src/edit.rs:1835-1850`), então a Collection anterior e o EFX
 anterior ficam órfãos. Repetir “Merge” com efeito em 5 cues gera 5 EFX +
 5 Collections sem dono no grid.
 

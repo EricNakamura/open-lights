@@ -12,7 +12,7 @@ ROOT=../../..
 REPO=../../../..
 POC=$ROOT/web-version/research/02-poc/capture.py
 QLC="$HOME/www/qlcplus-LEGACY/build/main/qlcplus"
-FIXTURES="$REPO/crates/engine/testdata"
+FIXTURES="$REPO/packages/engine/testdata"
 
 cp "$FIXTURES/Legacy.qxw" patch-edited.qxw
 

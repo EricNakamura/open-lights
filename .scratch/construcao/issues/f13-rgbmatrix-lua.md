@@ -7,7 +7,7 @@ Blocked by: —
 ## Relatório — 29/nov/2026
 
 - **Mudou**: **watchdog de tempo** no runtime Lua (`lua_script.rs`) — hook de instruções do mlua (`every_nth_instruction(10_000)`) com orçamento de 50 ms armado em cada chamada (carga, `rgbMap`, `rgbMapStepCount`); estouro vira erro (script descartado na carga, frame anterior mantido no render). Teste com laço infinito na carga e dentro do `rgbMap`.
-- **HRT/empacotamento**: a receita já estava provada em `.scratch/web-version/research/05-luajit.md` §4.2/§5.3; a condição (LuaJIT com `-DLUAJIT_ENABLE_OSX_HRT` ou `jit.off()` em macOS assinado) agora está fixada em comentário no `crates/engine/Cargo.toml` para o empacotamento não tropeçar de novo. Empacotamento/assinatura do bundle segue fora do v1 (f16).
+- **HRT/empacotamento**: a receita já estava provada em `.scratch/web-version/research/05-luajit.md` §4.2/§5.3; a condição (LuaJIT com `-DLUAJIT_ENABLE_OSX_HRT` ou `jit.off()` em macOS assinado) agora está fixada em comentário no `packages/engine/Cargo.toml` para o empacotamento não tropeçar de novo. Empacotamento/assinatura do bundle segue fora do v1 (f16).
 - **Verificação**: `cargo test -p openlights-engine` → 140 verdes.
 - **Próximo**: nil — fechada.
 
