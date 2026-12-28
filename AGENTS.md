@@ -42,3 +42,19 @@ Antes de alterar código, leia nesta ordem:
 - Fluxo recorrente (ex.: comando/evento no protocolo, edição no `.qxw`, fatia do console): carregue a skill correspondente em `.opencode/skills/` **antes** de escrever código. Feature nova começa por `feature-padrao`.
 - Toda tela nova ou alterada passa pela skill `open-lights-ma3-qa` (qa3) antes do fechamento — é o portão de UX em `.opencode/skills/feature-padrao/SKILL.md`.
 - Um fluxo que se repetiu duas ou mais vezes e ainda não tem skill vira uma: `.opencode/skills/<nome>/SKILL.md` com objetivo, quando usar, estrutura esperada, regras de código e checklist de verificação.
+
+## Shell e tokens
+
+- Respostas curtas: bullets, sem repetir código ou docs; citar caminhos e linhas.
+- Explorar com `rg` e `sed -n` em intervalos; nunca `cat` de ficheiro grande inteiro.
+- Excluir `node_modules`, `.next`, `graphify-out`, `.git`, `dist` e `coverage` em buscas.
+- Só inspecionar `node_modules` quando a API não puder ser confirmada de outra forma.
+- Agrupar chamadas independentes em paralelo; truncar saídas longas com `tail` ou `head`.
+- Não colar ficheiros, planos ou logs enormes no chat; resumir.
+- Carregar skills, docs e subagentes só quando necessário; evitar extração semântica pesada sem pedido.
+- Usar `graphify query` para perguntas sobre o código e `graphify update` incremental no fim de cada fase.
+- Testar apenas o relevante e mostrar só o resultado final das verificações.
+
+## Graphify
+
+- Depois de concluir cada fase, atualizar o grafo em `graphify-out/` com o fluxo de update incremental.
